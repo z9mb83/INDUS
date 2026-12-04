@@ -15,8 +15,7 @@ const nextConfig: NextConfig = {
       './node_modules/onnxruntime-node/bin/napi-v*/darwin/**',
       './node_modules/onnxruntime-node/bin/napi-v*/win32/**',
       './node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**',
-      './node_modules/@img/**',
-      './node_modules/sharp/**',
+      // Not sharp/@img: transformers.js imports sharp at load time, even for text-only models.
     ],
   },
 };
