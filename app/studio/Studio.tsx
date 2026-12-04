@@ -116,6 +116,8 @@ export default function Studio() {
           }
           return next;
         });
+      } else if (ev.type === 'plot') {
+        if (mode === 'plan') setForm({ width: ev.plot.width, depth: ev.plot.depth, roadSide: ev.plot.roadSide, floors: ev.plot.floors });
       } else if (ev.type === 'result') {
         gotResult = true;
         const v: Version = { prompt, at: Date.now(), requirements: ev.requirements, constraints: ev.constraints, layouts: ev.layouts, citations: ev.citations, explanation: ev.explanation };
@@ -185,7 +187,12 @@ export default function Studio() {
       setCurrent(i);
       setVariant(0);
       setSelected(null);
-      setMessages((m) => [...m, { role: 'note', text: `Showing version ${i + 1}: “${versions[i].prompt}”` }]);
+      // Stepping through history replaces the previous "Showing version" note instead of stacking them.
+      setMessages((m) => {
+        const note: ChatMessage = { role: 'note', text: `Showing version ${i + 1}: “${versions[i].prompt}”` };
+        const last = m.at(-1);
+        return last?.role === 'note' && last.text.startsWith('Showing version') ? [...m.slice(0, -1), note] : [...m, note];
+      });
     },
     [versions, current],
   );
@@ -208,7 +215,7 @@ export default function Studio() {
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
 
   return (
-    <div className="flex min-h-screen flex-col lg:h-screen">
+    <div className="flex min-h-screen flex-col xl:h-screen">
       <header className="flex items-center justify-between border-b border-line bg-card px-4 py-2.5">
         <Link href="/" className="flex items-center gap-2">
           <div className="grid h-7 w-7 place-items-center rounded-md bg-ink font-display text-paper">I</div>
@@ -230,14 +237,14 @@ export default function Studio() {
         </div>
       </header>
 
-      <div className="grid flex-1 gap-0 lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)_320px]">
+      <div className="grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.05rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
         {/* Left: plot, conversation, refinements */}
         <aside className="flex flex-col border-line bg-card lg:min-h-0 lg:border-r">
           <div className="border-b border-line p-4">
             <PlotForm value={form} onChange={setForm} disabled={busy || hasPlan} />
             {hasPlan && <p className="mt-2 text-xs text-ink-3">The plot is fixed for this plan. Start a new plan to change it.</p>}
           </div>
-          <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto p-4 lg:min-h-0">
+          <div className="scrollbar-thin max-h-[45vh] flex-1 space-y-3 overflow-y-auto p-4 lg:max-h-none lg:min-h-0">
             {messages.length === 0 && !busy && (
               <p className="text-sm leading-relaxed text-ink-2">
                 Set the plot size and road side, then describe the home in the box in the middle. Values you write there (like “40x60 north facing”) override these fields.
@@ -287,7 +294,7 @@ export default function Studio() {
         </aside>
 
         {/* Centre: start, progress, plan or compare */}
-        <main className="flex min-h-[70vh] flex-col lg:min-h-0">
+        <main className="flex min-h-[75vh] flex-col lg:min-h-0">
           {hasPlan && layout ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card/60 px-3 py-2">
@@ -447,7 +454,7 @@ export default function Studio() {
         </main>
 
         {/* Right: review and agent trace */}
-        <aside className="scrollbar-thin space-y-5 border-line bg-card p-4 lg:min-h-0 lg:overflow-y-auto lg:border-l">
+        <aside className="scrollbar-thin space-y-5 border-t border-line bg-card p-4 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
           {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
                 const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
                 if (lv >= 0) setFloor(lv);

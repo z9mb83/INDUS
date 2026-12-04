@@ -2,7 +2,14 @@
 
 import { useState } from 'react';
 import type { Layout } from '@/lib/schema';
+import { plotSize } from '@/lib/solver/geometry';
 import PlanView from './PlanView';
+
+/** Same proportions as PlanView's viewBox (8 ft margin each side), so the drawing fills its frame. */
+const frame = (l: Layout) => {
+  const { W, D } = plotSize(l.plot);
+  return { aspectRatio: `${W + 16} / ${D + 16}` };
+};
 
 /** Hero drawing: a real plan produced by the solver at build time. */
 export function HeroPlan({ layout, prompt }: { layout: Layout; prompt: string }) {
@@ -13,7 +20,7 @@ export function HeroPlan({ layout, prompt }: { layout: Layout; prompt: string })
         <figcaption className="truncate pr-3 text-xs text-ink-2">“{prompt}”</figcaption>
         <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] text-accent-2">{layout.scores.overall}/100</span>
       </div>
-      <div className="aspect-[4/5] w-full">
+      <div className="w-full" style={frame(layout)}>
         <PlanView layout={layout} floor={0} showFurniture={furniture} />
       </div>
       <label className="mt-2 flex cursor-pointer items-center gap-1.5 px-1 text-xs text-ink-3">
@@ -56,7 +63,7 @@ export function RefineDemo({ before, after, change }: { before: Layout; after: L
           </div>
         </dl>
       </div>
-      <div className="aspect-[4/5] w-full rounded-2xl border border-line bg-card p-3">
+      <div className="w-full rounded-2xl border border-line bg-card p-3" style={frame(shown)}>
         <PlanView layout={shown} floor={0} showFurniture />
       </div>
     </div>

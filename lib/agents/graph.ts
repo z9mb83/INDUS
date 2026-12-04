@@ -74,9 +74,11 @@ async function parseNode(state: S, config: LangGraphRunnableConfig): Promise<Par
     // Hard facts (plot, bedrooms, parking/lawn only if mentioned) are checked by rules; see applyRuleGuards.
     const req = applyRuleGuards(input.prompt, normalizeParsed(raw, base), base);
     const summary = summarizeReq(req);
+    emit(config, { type: 'plot', plot: req.plot });
     step(config, 'parse', 'done', summary);
     return { requirements: req };
   } catch (e) {
+    emit(config, { type: 'plot', plot: base.plot });
     step(config, 'parse', 'done', `LLM unavailable (${shortErr(e)}); used the rule-based parser. ${summarizeReq(base)}`);
     return { requirements: base };
   }

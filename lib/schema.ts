@@ -261,6 +261,7 @@ export interface Citation {
 /** Events streamed from /api/plan and /api/refine. */
 export type AgentEvent =
   | { type: 'step'; node: string; status: 'start' | 'done' | 'error'; detail?: string }
+  | { type: 'plot'; plot: Requirements['plot'] }
   | {
       type: 'result';
       requirements: Requirements;
