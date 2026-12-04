@@ -49,7 +49,9 @@ async function embedWithTimeout(text: string, ms: number): Promise<number[] | nu
       new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
     ]);
     return result;
-  } catch {
+  } catch (e) {
+    // Keyword search still works; log why embeddings failed so it shows in the host's logs.
+    console.warn('[rag] embeddings unavailable, using keywords only:', (e as Error)?.stack ?? e);
     return null;
   }
 }
