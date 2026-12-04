@@ -3,35 +3,35 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Columns3, Download, History, Library, Loader2, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { ArrowUp, Columns3, Download, History, Library, Loader2, Pencil, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
+import type { FormState } from '../components/PlotForm';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
 import RoomDetails from '../components/RoomDetails';
-import PlotForm, { type FormState } from '../components/PlotForm';
+import PlotForm from '../components/PlotForm';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
 import ReviewPanel from '../components/ReviewPanel';
 import AgentBuild, { CatalogPanel } from '../components/AgentBuild';
 import { DraftBoard, LiveCursors } from '../components/LiveAgents';
+import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
 import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
-const EXAMPLES = [
-  '30x40 east-facing 2BHK, kitchen in southeast, bigger lawn',
-  '40x60 north-facing 3BHK with pooja room and study, attached bathrooms, 1 car parking',
-  '30x50 west-facing 4BHK duplex, 2 car parking separate from lawn',
-];
-
 const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
-const DEFAULT_FORM: FormState = { width: 30, depth: 40, roadSide: 'E', floors: 1 };
 
 export default function Studio() {
   const params = useSearchParams();
   const [sessionId, setSessionId] = useState(newId);
   const [createdAt, setCreatedAt] = useState(() => Date.now());
-  const [form, setForm] = useState<FormState>(DEFAULT_FORM);
-  const [input, setInput] = useState(params.get('prompt') ?? '');
+  // Setup answers; the plot part of them is the form the API reads. A prompt from the landing page prefills the steps.
+  const [setup, setSetup] = useState<Setup>(() => (params.get('prompt') ? setupFromPrompt(params.get('prompt')!) : DEFAULT_SETUP));
+  const form: FormState = useMemo(() => ({ width: setup.width, depth: setup.depth, roadSide: setup.roadSide, floors: setup.floors }), [setup]);
+  const setForm = useCallback((f: FormState) => setSetup((s) => ({ ...s, ...f })), []);
+  // Setup questions over an existing plan, to edit its brief.
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [current, setCurrent] = useState(-1);
@@ -62,6 +62,7 @@ export default function Studio() {
 
   // ---- persistence: restore the last plan on load (unless a new prompt came in the URL), autosave after changes ----
   const restore = useCallback((s: Session) => {
+    setEditing(false);
     setSessionId(s.id);
     setCreatedAt(s.createdAt);
     setForm(s.form);
@@ -77,7 +78,7 @@ export default function Studio() {
 
   useEffect(() => {
     const id = params.get('session');
-    const s = id ? loadSession(id) : params.get('prompt') ? undefined : latestSession();
+    const s = id ? loadSession(id) : params.get('prompt') || params.get('new') ? undefined : latestSession();
     if (s) restore(s);
     setRecent(listSessions());
     fetch('/api/health')
@@ -98,7 +99,7 @@ export default function Studio() {
   }, [messages, busy]);
 
   // ---- running the agents ----
-  async function run(text: string, mode: 'plan' | 'refine') {
+  async function run(text: string, mode: 'plan' | 'refine', opts: { edited?: boolean; setup?: Setup } = {}) {
     const prompt = text.trim();
     if (!prompt || busy) return;
     const base = version;
@@ -109,7 +110,8 @@ export default function Studio() {
     setTrace([]);
     setSelected(null);
     setCompare(false);
-    setMessages((m) => [...m, { role: 'user', text: prompt }]);
+    setEditing(false);
+    setMessages((m) => [...m, { role: 'user', text: opts.edited ? `Edited brief: ${prompt}` : prompt, ...(mode === 'plan' ? { brief: true, setup: opts.setup } : {}) }]);
     let gotResult = false;
     const onEvent = (ev: AgentEvent) => {
       if (ev.type === 'step') {
@@ -130,13 +132,14 @@ export default function Studio() {
         const v: Version = { prompt, at: Date.now(), requirements: ev.requirements, constraints: ev.constraints, layouts: ev.layouts, citations: ev.citations, explanation: ev.explanation };
         // A change made from an older version replaces the versions after it, like undo in an editor.
         setVersions((vs) => {
-          const kept = mode === 'refine' ? vs.slice(0, current + 1) : [];
+          // An edited brief keeps the earlier versions, so undo goes back to the plan before the edit.
+          const kept = mode === 'refine' ? vs.slice(0, current + 1) : opts.edited ? vs : [];
           setCurrent(kept.length);
           return [...kept, v];
         });
         setVariant(0);
         setFloor(0);
-        startBuild(ev.layouts[0], 0);
+        startBuild(ev.layouts[0]);
         if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
         if (ev.provider) recordDuration(ev.provider, Date.now() - t0);
@@ -176,15 +179,47 @@ export default function Studio() {
     }
   }
 
-  function startBuild(l: Layout | undefined, fl: number) {
+  /** Agents build the plan floor by floor, starting with the site and the ground floor. */
+  function startBuild(l: Layout | undefined, fl = 0) {
     if (!l || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     setPlaced(new Set());
     setCatalogOpen(false);
     setSelected(null);
+    setFloor(fl);
     setBuild({ layout: l, floor: fl, key: Date.now() });
   }
 
+  function nextFloor() {
+    if (!build) return;
+    const n = build.floor + 1;
+    if (n < build.layout.floors.length) startBuild(build.layout, n);
+    else setBuild(null);
+  }
+
+  /** Reopen the setup questions with the answers behind the current plan. */
+  function editBrief(m: ChatMessage) {
+    const notes = m.text.replace(/^Edited brief: /, '');
+    setSetup(m.setup ?? (version ? setupFromPrompt(notes, setupFromRequirements(version.requirements)) : setup));
+    setBuild(null);
+    setCatalogOpen(false);
+    setSelected(null);
+    setEditing(true);
+  }
+
+  function generateFromSetup() {
+    run(briefFrom(setup), 'plan', { edited: hasPlan, setup });
+  }
+
+  /** Leave the brief editor and put the plot fields back to the plan's plot. */
+  function cancelEdit() {
+    setEditing(false);
+    const p = version?.requirements.plot;
+    if (p) setForm({ width: p.width, depth: p.depth, roadSide: p.roadSide, floors: p.floors });
+  }
+
   function newPlan() {
+    setEditing(false);
+    setSetup(DEFAULT_SETUP);
     setSessionId(newId());
     setCreatedAt(Date.now());
     setVersions([]);
@@ -193,7 +228,6 @@ export default function Studio() {
     setTrace([]);
     setSelected(null);
     setCompare(false);
-    setForm(DEFAULT_FORM);
     setRecent(listSessions());
   }
 
@@ -230,6 +264,68 @@ export default function Studio() {
   const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
+  // The brief the current plans came from: the latest one marked as a brief (old sessions: the first user message).
+  const briefIdx = useMemo(() => {
+    const marked = messages.map((m) => !!m.brief).lastIndexOf(true);
+    return marked >= 0 ? marked : messages.findIndex((m) => m.role === 'user');
+  }, [messages]);
+
+  const setupScreen = (
+    <div className="blueprint-grid flex min-h-[80vh] flex-1 flex-col gap-4 p-4 md:flex-row lg:min-h-0 lg:p-6">
+      <div className="flex min-h-0 items-start justify-center md:w-[26rem] md:shrink-0">
+        <SetupWizard
+          key={editing ? 'edit' : 'new'}
+          value={setup}
+          onChange={setSetup}
+          onGenerate={generateFromSetup}
+          onCancel={editing ? cancelEdit : undefined}
+          editing={editing}
+          startStep={!editing && params.get('prompt') ? 4 : 0}
+          footer={
+            !editing && others.length > 0 ? (
+              <div className="border-t border-line pt-3">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">Or open a recent plan</h3>
+                <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-lg border border-line">
+                  {others.slice(0, 4).map((r) => (
+                    <li key={r.id} className="group flex items-center">
+                      <button
+                        onClick={() => {
+                          const s = loadSession(r.id);
+                          if (s) restore(s);
+                        }}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-paper"
+                      >
+                        <span className="truncate text-xs">{r.title}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-ink-3">{timeAgo(r.updatedAt)}</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          deleteSession(r.id);
+                          setRecent(listSessions());
+                        }}
+                        className="px-2 text-ink-3 opacity-0 hover:text-err group-hover:opacity-100"
+                        aria-label={`Delete ${r.title}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
+      <div className="relative min-h-[45vh] flex-1 overflow-hidden rounded-2xl border border-line/70 bg-card/40">
+        <div className="absolute inset-0">
+          <DraftBoard plot={form} steps={[]} svgRef={draftRef} />
+        </div>
+        <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">
+          Your plot to scale · {form.width}×{form.depth} ft · {form.width * form.depth} sq ft
+        </p>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
@@ -258,17 +354,28 @@ export default function Studio() {
         {/* Left: plot, conversation, refinements */}
         <aside className="flex flex-col border-line bg-card lg:min-h-0 lg:border-r">
           <div className="border-b border-line p-4">
-            <PlotForm value={form} onChange={setForm} disabled={busy || hasPlan} />
-            {hasPlan && <p className="mt-2 text-xs text-ink-3">The plot is fixed for this plan. Start a new plan to change it.</p>}
+            <PlotForm value={form} onChange={setForm} disabled={busy || (hasPlan && !editing)} />
+            {hasPlan && !editing && <p className="mt-2 text-xs text-ink-3">The plot comes from your brief. Use “Edit brief” below to change it.</p>}
           </div>
           <div className="scrollbar-thin max-h-[45vh] flex-1 space-y-3 overflow-y-auto p-4 lg:max-h-none lg:min-h-0">
             {messages.length === 0 && !busy && (
-              <p className="text-sm leading-relaxed text-ink-2">
-                Set the plot size and road side, then describe the home in the box in the middle. Values you write there (like “40x60 north facing”) override these fields.
-              </p>
+              <p className="text-sm leading-relaxed text-ink-2">Answer the questions in the middle; the plot appears to scale as you go. The agents then design the home floor by floor.</p>
             )}
             {messages.map((m, i) =>
-              m.role === 'note' ? (
+              i === briefIdx && hasPlan ? (
+                <div key={i} className="ml-8">
+                  <div className={`rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm ${editing ? 'border border-accent bg-accent-soft text-ink' : 'bg-ink text-paper'}`}>{m.text}</div>
+                  <div className="mt-1 flex justify-end">
+                    <button
+                      onClick={() => (editing ? cancelEdit() : editBrief(m))}
+                      disabled={busy}
+                      className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40"
+                    >
+                      <Pencil className="h-3 w-3" /> {editing ? 'Editing… cancel' : 'Edit brief'}
+                    </button>
+                  </div>
+                </div>
+              ) : m.role === 'note' ? (
                 <p key={i} className="text-center text-[11px] text-ink-3">
                   {m.text}
                 </p>
@@ -294,25 +401,13 @@ export default function Studio() {
             )}
             <div ref={chatEnd} />
           </div>
-          {hasPlan && (
-            <div className="border-t border-line p-3">
-              {!busy && (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {REFINE_EXAMPLES.map((e) => (
-                    <button key={e} onClick={() => run(e, 'refine')} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:text-accent">
-                      {e}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="Ask for a change, e.g. “bigger lawn, kitchen next to dining”" label="Refine plan" />
-            </div>
-          )}
         </aside>
 
         {/* Centre: start, progress, plan or compare */}
         <main className="flex min-h-[75vh] flex-col lg:min-h-0">
-          {hasPlan && layout ? (
+          {editing && hasPlan && !busy ? (
+            setupScreen
+          ) : hasPlan && layout ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card/60 px-3 py-2">
                 <div className="flex items-center gap-1">
@@ -355,11 +450,11 @@ export default function Studio() {
                     </div>
                   )}
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
-                    <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[#c2552d]" />
+                    <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[#5f7a68]" />
                     Furniture
                   </label>
                   <button
-                    onClick={() => startBuild(layout, floorIdx)}
+                    onClick={() => startBuild(layout)}
                     disabled={busy || building}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
                     title="Watch the agents build this plan again"
@@ -410,7 +505,9 @@ export default function Studio() {
                             layout={layout}
                             floor={floorIdx}
                             onPlaced={(k) => setPlaced((p) => new Set(p).add(k))}
-                            onDone={() => setBuild(null)}
+                            onDone={nextFloor}
+                            onSkip={() => setBuild(null)}
+                            title={layout.floors.length > 1 ? `Building the ${['ground', 'first', 'second', 'third'][floorIdx] ?? `level ${floorIdx}`} floor (${floorIdx + 1} of ${layout.floors.length})` : 'Agents are building'}
                           />
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
@@ -441,64 +538,35 @@ export default function Studio() {
                   </PlanCanvas>
                 </div>
               )}
+              {!building && (
+                <div className="rise border-t border-line bg-card px-3 py-2.5">
+                  <div className="mx-auto max-w-3xl">
+                    {!busy && (
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-xs font-medium text-ink-2">Want changes?</span>
+                        {REFINE_EXAMPLES.map((e) => (
+                          <button key={e} onClick={() => run(e, 'refine')} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:text-accent">
+                            {e}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="Describe a change, e.g. “bigger lawn, kitchen next to dining, add a balcony”" label="Refine plan" />
+                  </div>
+                </div>
+              )}
             </>
           ) : busy ? (
             <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
-              <DraftBoard plot={form} steps={trace} svgRef={draftRef} />
+              <div className="absolute inset-0">
+                <DraftBoard plot={form} steps={trace} svgRef={draftRef} />
+              </div>
               <div className="absolute right-3 top-3">
                 <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact title="Drafting your home" />
               </div>
             </div>
           ) : (
-            <div className="blueprint-grid flex flex-1 items-center justify-center overflow-y-auto p-6">
-              <div className="w-full max-w-2xl">
-                <h1 className="font-display text-4xl tracking-tight">Describe your home</h1>
-                <p className="mt-2 text-sm text-ink-2">Plot size, facing, rooms, where you want them, lawn and parking. The agents draw three plans with walls, doors, windows and furniture.</p>
-                <div className="mt-5 rounded-2xl border border-line bg-card p-2 shadow-sm">
-                  <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="e.g. 40x60 north-facing 3BHK with pooja room, kitchen in south-east, 1 car parking and a big lawn" label="Generate plan" big />
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {EXAMPLES.map((e) => (
-                    <button key={e} onClick={() => setInput(e)} className="rounded-full border border-line bg-card px-3 py-1.5 text-left text-xs text-ink-2 hover:border-accent hover:text-ink">
-                      {e}
-                    </button>
-                  ))}
-                </div>
-                {others.length > 0 && (
-                  <div className="mt-8">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-3">Recent plans</h2>
-                    <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
-                      {others.map((r) => (
-                        <li key={r.id} className="group flex items-center">
-                          <button
-                            onClick={() => {
-                              const s = loadSession(r.id);
-                              if (s) restore(s);
-                            }}
-                            className="flex flex-1 items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-paper"
-                          >
-                            <span className="truncate text-sm">{r.title}</span>
-                            <span className="shrink-0 font-mono text-[11px] text-ink-3">
-                              {r.form.width}×{r.form.depth} · {timeAgo(r.updatedAt)}
-                            </span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              deleteSession(r.id);
-                              setRecent(listSessions());
-                            }}
-                            className="px-3 text-ink-3 opacity-0 hover:text-err group-hover:opacity-100"
-                            aria-label={`Delete ${r.title}`}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </div>
+            setupScreen
           )}
         </main>
 

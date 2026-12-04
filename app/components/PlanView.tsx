@@ -250,14 +250,14 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           .filter((r) => r.id === highlight)
           .map((r) => {
             const i = interiors.get(r.id)!;
-            return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill="#c2552d" fillOpacity={0.08} stroke="#c2552d" strokeWidth={0.18} pointerEvents="none" />;
+            return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill="#5f7a68" fillOpacity={0.08} stroke="#5f7a68" strokeWidth={0.18} pointerEvents="none" />;
           })}
       {selected &&
         f.rooms
           .filter((r) => r.id === selected)
           .map((r) => {
             const i = interiors.get(r.id)!;
-            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill="#c2552d" fillOpacity={0.12} stroke="#c2552d" strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
+            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill="#5f7a68" fillOpacity={0.12} stroke="#5f7a68" strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
           })}
       {ground &&
         f.doors
@@ -270,7 +270,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
               textAnchor="middle"
               fontSize={0.65}
               fontWeight={700}
-              fill="#c2552d"
+              fill="#5f7a68"
               style={{ fontFamily: 'var(--font-sans)' }}
             >
               ENTRY

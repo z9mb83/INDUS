@@ -1,3 +1,4 @@
+import type { Setup } from './SetupWizard';
 import type { Citation, Constraints, Layout, Requirements } from '@/lib/schema';
 import type { FormState } from './PlotForm';
 
@@ -15,6 +16,10 @@ export interface Version {
 export interface ChatMessage {
   role: 'user' | 'agent' | 'error' | 'note';
   text: string;
+  /** The brief a plan was generated from (not a refinement); it can be edited to regenerate. */
+  brief?: boolean;
+  /** Setup answers the brief was made from, so editing reopens them. */
+  setup?: Setup;
 }
 
 /** A plan the user is working on: its versions (for undo) and the chat that produced them. */

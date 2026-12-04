@@ -24,7 +24,7 @@ export function HeroPlan({ layout, prompt }: { layout: Layout; prompt: string })
         <PlanView layout={layout} floor={0} showFurniture={furniture} />
       </div>
       <label className="mt-2 flex cursor-pointer items-center gap-1.5 px-1 text-xs text-ink-3">
-        <input type="checkbox" checked={furniture} onChange={(e) => setFurniture(e.target.checked)} className="accent-[#c2552d]" />
+        <input type="checkbox" checked={furniture} onChange={(e) => setFurniture(e.target.checked)} className="accent-[#5f7a68]" />
         Show furniture
       </label>
     </figure>

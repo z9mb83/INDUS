@@ -1,23 +1,43 @@
 import Link from 'next/link';
-import { ArrowRight, BookOpen, Compass, FileDown, Layers, MessagesSquare, Ruler, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Compass,
+  FileDown,
+  Hammer,
+  Layers,
+  ListChecks,
+  MessagesSquare,
+  MousePointer2,
+  Ruler,
+  ShieldCheck,
+  Sofa,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
 import { parseHeuristic, refineHeuristic } from '@/lib/agents/heuristic';
 import { applyAdjustments, requirementsToConstraints } from '@/lib/solver/constraints';
 import { solve } from '@/lib/solver/layout';
 import { HeroPlan, RefineDemo } from './components/LandingDemo';
 
-const steps = [
-  { icon: MessagesSquare, title: 'Read', text: 'An agent reads your request: plot size, facing, rooms, where you want them, lawn and parking. Hard facts are double-checked by rules.' },
-  { icon: BookOpen, title: 'Look up rules', text: 'RAG search over room-size standards, setback bylaws and planning norms. Every rule used is cited in the result.' },
-  { icon: Compass, title: 'Plan', text: 'Your wishes become a room graph: which rooms sit together, which stay apart, which part of the plot each one goes in.' },
-  { icon: Ruler, title: 'Draw', text: 'A solver lays out 300 candidate houses inside the setbacks, with doors, windows and furniture, and keeps the best three.' },
-  { icon: ShieldCheck, title: 'Review', text: 'Rule checks look for tight rooms, missing doors and bad neighbours. A review agent proposes fixes and the plan is redrawn.' },
-  { icon: Sparkles, title: 'Explain', text: 'You get three variants with scores, the checks, the rules applied and a plain-English explanation.' },
+/** What a user gets out of INDUS. */
+const features = [
+  { icon: Compass, title: 'Plans that fit your plot', text: 'Any plot size and road side. Rooms land in the directions you ask for, inside legal setbacks.' },
+  { icon: BookOpen, title: 'Rules, looked up and cited', text: 'Room-size standards, setbacks and Vastu guidance are searched for each plan, and every rule used is listed.' },
+  { icon: Sofa, title: 'Fully furnished', text: 'Doors, windows, beds, sofas, kitchens, rugs, plants and over a hundred other pieces, drawn to scale.' },
+  { icon: Layers, title: 'Every floor', text: 'Ground plus up to three floors, with a stair that lines up between them.' },
+  { icon: Wand2, title: 'Change it by asking', text: '“Make the lawn bigger”, “move the kitchen east”. Only what you asked for changes, and old versions are kept.' },
+  { icon: FileDown, title: 'Ready for CAD', text: 'Download a true-scale DXF for AutoCAD or LibreCAD, or a blueprint image to share.' },
 ];
 
-const examples = [
-  '30x40 east-facing 2BHK, kitchen in southeast, bigger lawn',
-  '40x60 north-facing 3BHK with pooja room and study, attached bathrooms',
-  '30x50 west-facing 4BHK duplex, parking separate from lawn',
+/** The journey from first click to finished plan. */
+const steps = [
+  { icon: ListChecks, title: 'Answer a few questions', text: 'Plot size, which side the road is on, floors, bedrooms, extras like a pooja room, parking and lawn. Then add anything specific in your own words.' },
+  { icon: MessagesSquare, title: 'Agents read your brief', text: 'A requirements agent turns your answers into hard facts. A rules agent searches building standards and Vastu notes for what applies.' },
+  { icon: Compass, title: 'They plan the layout', text: 'A planning agent decides which rooms sit together, which stay apart, and which part of the plot each one goes in.' },
+  { icon: ShieldCheck, title: 'The solver draws and checks 300 options', text: 'Every option is checked for tight rooms, missing doors and bad neighbours. A review agent fixes problems and the best three are kept.' },
+  { icon: MousePointer2, title: 'Watch them build it', text: 'Agent cursors pick rooms, doors, windows and furniture from a toolbar and place them on the canvas, floor by floor.' },
+  { icon: Sparkles, title: 'Refine and export', text: 'Ask for changes in plain words, compare versions, then download the plan.' },
 ];
 
 const HERO_PROMPT = '40x60 north-facing 3BHK with pooja room and study, 1 car parking';
@@ -33,74 +53,139 @@ function demoPlans() {
   return { hero, before: solve(before)[0], after: solve(after)[0] };
 }
 
+function BuildButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  return (
+    <Link
+      href="/studio?new=1"
+      className={`inline-flex items-center gap-2 rounded-md bg-accent font-medium text-white shadow-sm transition-colors hover:bg-accent-2 ${size === 'sm' ? 'px-4 py-2 text-sm' : 'px-6 py-3'}`}
+    >
+      <Hammer className={size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+      Build your home
+    </Link>
+  );
+}
+
+function SectionHead({ kicker, title, text }: { kicker: string; title: string; text?: string }) {
+  return (
+    <div className="max-w-2xl">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">{kicker}</p>
+      <h2 className="mt-2 font-display text-4xl tracking-tight md:text-5xl">{title}</h2>
+      {text && <p className="mt-3 text-ink-2">{text}</p>}
+    </div>
+  );
+}
+
 export default function Home() {
   const { hero, before, after } = demoPlans();
   return (
     <main className="min-h-screen">
-      <div className="blueprint-grid">
-        <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
-          <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-paper/85 backdrop-blur">
+        <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3">
+          <Link href="/" className="flex items-center gap-2">
             <div className="grid h-8 w-8 place-items-center rounded-md bg-ink font-display text-lg text-paper">I</div>
-            <span className="font-display text-xl tracking-tight">INDUS</span>
-          </div>
-          <Link href="/studio" className="rounded-full border border-ink/15 bg-card px-4 py-2 text-sm font-medium hover:border-ink/30">
-            Open studio
+            <span className="font-display text-2xl tracking-tight">INDUS</span>
           </Link>
-        </header>
+          <div className="hidden items-center gap-6 text-sm text-ink-2 md:flex">
+            <a href="#what" className="hover:text-ink">
+              What it does
+            </a>
+            <a href="#how" className="hover:text-ink">
+              How it works
+            </a>
+            <a href="#cad" className="hover:text-ink">
+              CAD export
+            </a>
+          </div>
+          <BuildButton size="sm" />
+        </nav>
+      </header>
 
-        <section className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-20 pt-8 md:pt-14 lg:grid-cols-[1.05fr_1fr]">
+      <section className="blueprint-grid">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-20 pt-12 md:pt-20 lg:grid-cols-[1.05fr_1fr]">
           <div>
-            <p className="mb-4 text-xs font-semibold uppercase tracking-[0.18em] text-accent">Intelligent Native Design &amp; Urban Structuring</p>
-            <h1 className="font-display text-4xl leading-[1.05] tracking-tight md:text-6xl">Describe your home. Get a drawn floor plan.</h1>
+            <p className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-3 py-1 text-xs text-ink-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" /> AI agents that design floor plans
+            </p>
+            <h1 className="mt-5 font-display text-5xl leading-[1.02] tracking-tight md:text-7xl">
+              Describe your home. <em className="text-accent">Watch it get built.</em>
+            </h1>
             <p className="mt-5 max-w-xl text-lg text-ink-2">
-              Tell INDUS your plot and what you want. AI agents check building rules, lay out every room with real doors, windows and furniture, review their own work and
-              explain each choice. Download it as a CAD drawing when you are done.
+              INDUS turns a few answers about your plot into a complete, furnished floor plan. A team of AI agents checks building rules, lays out every room, reviews its
+              own work and explains each choice.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/studio" className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-medium text-white shadow-sm hover:bg-accent-2">
-                Start designing <ArrowRight className="h-4 w-4" />
-              </Link>
-              <span className="text-sm text-ink-3">Free, no sign-up. Plans stay in your browser.</span>
+              <BuildButton />
+              <a href="#how" className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-5 py-3 font-medium text-ink hover:border-ink/30">
+                See how it works <ArrowRight className="h-4 w-4" />
+              </a>
             </div>
-            <div className="mt-8">
-              <p className="text-xs text-ink-3">Try one:</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {examples.map((e) => (
-                  <Link key={e} href={`/studio?prompt=${encodeURIComponent(e)}`} className="rounded-full border border-line bg-card px-3 py-1.5 text-sm text-ink-2 hover:border-accent hover:text-accent">
-                    {e}
-                  </Link>
-                ))}
-              </div>
-            </div>
+            <p className="mt-4 text-sm text-ink-3">Free, no sign-up. Your plans stay in your browser.</p>
           </div>
           <HeroPlan layout={hero} prompt={HERO_PROMPT} />
-        </section>
-      </div>
+        </div>
+      </section>
 
-      <section className="border-t border-line bg-card/70">
-        <div className="mx-auto max-w-6xl px-5 py-16">
-          <RefineDemo before={before} after={after} change={DEMO_CHANGE} />
+      <section id="what" className="scroll-mt-16 border-t border-line">
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <SectionHead kicker="What INDUS does" title="A floor plan you can actually take to an architect." text="Not a sketch generator. Every plan is solved geometry: rooms that fit, walls that line up, doors that open somewhere sensible." />
+          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {features.map((f) => (
+              <li key={f.title} className="rounded-lg border border-line bg-card p-5 shadow-sm">
+                <div className="grid h-9 w-9 place-items-center rounded-md bg-accent-soft">
+                  <f.icon className="h-4 w-4 text-accent-2" />
+                </div>
+                <h3 className="mt-4 font-semibold">{f.title}</h3>
+                <p className="mt-1.5 text-sm text-ink-2">{f.text}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section id="how" className="scroll-mt-16 border-t border-line bg-paper-2/60">
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <SectionHead
+            kicker="How it works"
+            title="From a few answers to a finished plan."
+            text="A LangGraph pipeline on free, open-source models. The language models decide; a solver guarantees the result is buildable."
+          />
+          <ol className="relative mt-12 grid gap-x-8 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
+            {steps.map((s, i) => (
+              <li key={s.title} className="relative">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-accent/40 bg-card font-mono text-sm text-accent-2">{i + 1}</span>
+                  <s.icon className="h-4 w-4 text-ink-3" />
+                </div>
+                <h3 className="mt-4 text-lg font-semibold">{s.title}</h3>
+                <p className="mt-1.5 text-sm text-ink-2">{s.text}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
       <section className="border-t border-line">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 lg:grid-cols-[1fr_1.2fr]">
-          <div>
-            <h2 className="font-display text-3xl tracking-tight">Take it to CAD.</h2>
-            <p className="mt-3 text-ink-2">
-              Export any floor as a DXF drawing that opens in AutoCAD, LibreCAD, DraftSight or BricsCAD at true scale, so an architect can pick it up from there. Or save
-              it as a blueprint image to share.
-            </p>
-          </div>
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <RefineDemo before={before} after={after} change={DEMO_CHANGE} />
+        </div>
+      </section>
+
+      <section id="cad" className="scroll-mt-16 border-t border-line bg-paper-2/60">
+        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 lg:grid-cols-[1fr_1.2fr]">
+          <SectionHead
+            kicker="CAD export"
+            title="Take it further."
+            text="Export any floor as a DXF drawing that opens in AutoCAD, LibreCAD, DraftSight or BricsCAD at true scale, so an architect can pick it up from there."
+          />
           <ul className="grid gap-3 sm:grid-cols-2">
             {[
-              { icon: Ruler, title: 'Exact dimensions', text: 'Feet-and-inches (architectural units) or millimetres, measured from the same geometry you see.' },
+              { icon: Ruler, title: 'Exact dimensions', text: 'Feet-and-inches or millimetres, measured from the same geometry you see.' },
               { icon: Layers, title: 'Proper layers', text: 'Walls, doors, glazing, stairs, furniture, text and dimensions each on their own layer.' },
-              { icon: FileDown, title: 'Drafting conventions', text: 'Walls cut at openings, door swings, window glazing lines, stair arrows, dimension strings.' },
+              { icon: FileDown, title: 'Drafting conventions', text: 'Walls cut at openings, door swings, glazing lines, stair arrows, dimension strings.' },
               { icon: Sparkles, title: 'Blueprint style', text: 'PNG or SVG in white-on-blue, or exactly as shown on screen.' },
             ].map((f) => (
-              <li key={f.title} className="rounded-xl border border-line bg-card p-4">
-                <f.icon className="h-4 w-4 text-accent" />
+              <li key={f.title} className="rounded-lg border border-line bg-card p-4">
+                <f.icon className="h-4 w-4 text-accent-2" />
                 <h3 className="mt-2 text-sm font-semibold">{f.title}</h3>
                 <p className="mt-1 text-sm text-ink-2">{f.text}</p>
               </li>
@@ -109,31 +194,22 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="border-t border-line bg-card/70">
-        <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="font-display text-3xl tracking-tight">How the agents work</h2>
-          <p className="mt-2 max-w-2xl text-ink-2">A LangGraph pipeline on free, open-source models. The language model never draws geometry; it only decides, and the solver guarantees a buildable result.</p>
-          <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {steps.map((s, i) => (
-              <li key={s.title} className="rounded-xl border border-line bg-card p-5">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
-                  <s.icon className="h-4 w-4 text-accent" />
-                  <h3 className="font-semibold">{s.title}</h3>
-                </div>
-                <p className="mt-2 text-sm text-ink-2">{s.text}</p>
-              </li>
-            ))}
-          </ol>
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <div className="blueprint-grid flex flex-col items-start justify-between gap-6 rounded-xl border border-line bg-card px-8 py-12 md:flex-row md:items-center">
+            <div>
+              <h2 className="font-display text-4xl tracking-tight">Ready to see your home?</h2>
+              <p className="mt-2 text-ink-2">Five quick questions, then the agents get to work.</p>
+            </div>
+            <BuildButton />
+          </div>
         </div>
       </section>
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-ink-3">
-          <p>INDUS makes concept plans to discuss with an architect. Setbacks and bylaws vary by city; confirm with your local authority before building.</p>
-          <Link href="/studio" className="font-medium text-accent hover:text-accent-2">
-            Open the studio →
-          </Link>
+          <p className="max-w-2xl">INDUS makes concept plans to discuss with an architect. Setbacks and bylaws vary by city; confirm with your local authority before building.</p>
+          <span className="font-display text-lg text-ink-2">INDUS</span>
         </div>
       </footer>
     </main>

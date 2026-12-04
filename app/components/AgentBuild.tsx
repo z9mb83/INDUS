@@ -203,12 +203,17 @@ export default function AgentBuild({
   floor,
   onPlaced,
   onDone,
+  onSkip,
+  title = 'Agents are building',
 }: {
   svg: RefObject<SVGSVGElement | null>;
   layout: Layout;
   floor: number;
   onPlaced: (key: string) => void;
   onDone: () => void;
+  /** Skip the rest of the build (every floor). */
+  onSkip?: () => void;
+  title?: string;
 }) {
   const seq = useMemo(() => buildSequence(layout, floor), [layout, floor]);
   const crews = useMemo(() => (Object.keys(seq.queues) as Crew[]).filter((c) => seq.queues[c]!.length), [seq]);
@@ -224,8 +229,9 @@ export default function AgentBuild({
 
   useEffect(() => {
     const longest = Math.max(...crews.map((c) => seq.queues[c]!.length), 1);
-    // Aim for ~18 s in all however big the plan is, but never so fast it becomes a blur.
-    const move = Math.min(520, Math.max(150, (18000 / longest - 260) / 2));
+    // Aim for ~18 s per plan (~12 s a floor when there are several), but never so fast it becomes a blur.
+    const budget = layout.floors.length > 1 ? 12000 : 18000;
+    const move = Math.min(520, Math.max(150, (budget / longest - 260) / 2));
     const now = performance.now();
     const agents: Agent[] = crews.map((crew, k) => ({ crew, queue: seq.queues[crew]!, i: 0, phase: 'enter', t0: now + k * 220, dur: 400, from: { slot: seq.queues[crew]![0].tool }, to: { slot: seq.queues[crew]![0].tool } }));
     let raf = 0;
@@ -301,32 +307,32 @@ export default function AgentBuild({
 
         if (a.phase === 'done') continue;
         active++;
-        if (k < 1) continue;
-        // Advance the agent's little state machine.
-        if (a.phase === 'enter') {
-          slots.current.get(item.tool)?.scrollIntoView({ block: 'nearest' });
-          go(a, 'grab', { slot: item.tool }, 140, t);
-          setCarrying((c) => ({ ...c, [a.crew]: item }));
-        } else if (a.phase === 'toTool') {
-          go(a, 'grab', { slot: item.tool }, 140, t);
-          setCarrying((c) => ({ ...c, [a.crew]: item }));
-        } else if (a.phase === 'grab') {
-          if (item.action === 'draw') go(a, 'toStart', { plan: [item.rect.x, item.rect.y] }, move, t);
-          else go(a, 'toTarget', { plan: [item.at.x, item.at.y] }, move, t);
-        } else if (a.phase === 'toStart') {
-          go(a, 'draw', { plan: [item.rect.x + item.rect.w, item.rect.y + item.rect.h] }, move * 1.3, t);
-        } else if (a.phase === 'draw' || a.phase === 'toTarget') {
-          cb.current.onPlaced(item.key);
-          setPlacedCount((n) => n + 1);
-          setCarrying((c) => ({ ...c, [a.crew]: null }));
-          go(a, 'drop', a.to, 110, t);
-        } else if (a.phase === 'drop') {
-          a.i++;
-          const next = a.queue[a.i];
-          if (next) {
-            slots.current.get(next.tool)?.scrollIntoView({ block: 'nearest' });
-            go(a, 'toTool', { slot: next.tool }, move, t);
-          } else go(a, 'done', a.to, 400, t);
+        // Advance the agent's little state machine, several steps at once if frames were skipped (e.g. a background tab),
+        // each step starting when the previous one ended so the schedule never drifts.
+        let guard = 0;
+        while ((a.phase as Phase) !== 'done' && t >= a.t0 + a.dur && guard++ < 40) {
+          const te = a.t0 + a.dur;
+          const it = a.queue[a.i];
+          if (a.phase === 'enter' || a.phase === 'toTool') {
+            slots.current.get(it.tool)?.scrollIntoView({ block: 'nearest' });
+            go(a, 'grab', { slot: it.tool }, 140, te);
+            setCarrying((c) => ({ ...c, [a.crew]: it }));
+          } else if (a.phase === 'grab') {
+            if (it.action === 'draw') go(a, 'toStart', { plan: [it.rect.x, it.rect.y] }, move, te);
+            else go(a, 'toTarget', { plan: [it.at.x, it.at.y] }, move, te);
+          } else if (a.phase === 'toStart') {
+            go(a, 'draw', { plan: [it.rect.x + it.rect.w, it.rect.y + it.rect.h] }, move * 1.3, te);
+          } else if (a.phase === 'draw' || a.phase === 'toTarget') {
+            cb.current.onPlaced(it.key);
+            setPlacedCount((n) => n + 1);
+            setCarrying((c) => ({ ...c, [a.crew]: null }));
+            go(a, 'drop', a.to, 110, te);
+          } else if (a.phase === 'drop') {
+            a.i++;
+            const next = a.queue[a.i];
+            if (next) go(a, 'toTool', { slot: next.tool }, move, te);
+            else go(a, 'done', a.to, 400, te);
+          }
         }
       }
       if (!active && !finished) {
@@ -341,6 +347,7 @@ export default function AgentBuild({
   }, [seq, crews, svg]);
 
   const skip = () => {
+    if (onSkip) return onSkip();
     for (const p of Object.values(seq.queues).flat()) cb.current.onPlaced(p.key);
     cb.current.onDone();
   };
@@ -361,7 +368,7 @@ export default function AgentBuild({
       {/* toolbar the agents pick from */}
       <div className="pointer-events-auto absolute bottom-10 left-3 top-3 flex w-52 flex-col overflow-hidden rounded-xl border border-line bg-card/95 shadow-lg backdrop-blur">
         <div className="border-b border-line px-3 py-2">
-          <p className="text-xs font-semibold">Agents are building</p>
+          <p className="text-xs font-semibold">{title}</p>
           <p className="font-mono text-[10px] text-ink-3">
             {placedCount} of {seq.total} placed · from {ALL_TOOLS.length} catalog items
           </p>

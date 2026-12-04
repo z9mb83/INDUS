@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import { Fraunces, Inter, JetBrains_Mono } from 'next/font/google';
+import { Instrument_Serif, JetBrains_Mono, Manrope } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
-const fraunces = Fraunces({ subsets: ['latin'], variable: '--font-fraunces' });
+const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope' });
+const instrument = Instrument_Serif({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-instrument' });
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jbmono' });
 
 export const metadata: Metadata = {
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${fraunces.variable} ${mono.variable}`}>
+    <html lang="en" className={`${manrope.variable} ${instrument.variable} ${mono.variable}`}>
       <body className="min-h-screen">{children}</body>
     </html>
   );
