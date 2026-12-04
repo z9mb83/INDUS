@@ -1,7 +1,7 @@
 import type { Constraints, FloorPlan, Furniture, Issue, Layout, PlacedRoom, Rect, RoomSpec, Side } from '../schema';
 import { computeWindows, furnishFloor, furnishSite } from './furniture';
 import { ROOM_DEFAULTS, dirVector } from './rules';
-import { area, center, directionOf, mulberry32, round, subtract } from './geometry';
+import { area, center, directionOf, mulberry32, plotSize, round, subtract } from './geometry';
 import { slice, sliceMulti, type SliceItem, type Strategy } from './slicing';
 import { computeSite } from './site';
 import { computeDoors, evaluate } from './score';
@@ -196,7 +196,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
     building: { x: round(building.x), y: round(building.y), w: round(building.w), h: round(building.h) },
     floors,
     open: site.open.map((o) => ({ ...o, x: round(o.x), y: round(o.y), w: round(o.w), h: round(o.h), area: round(o.area, 1) })),
-    site: furnishSite(site.open, c.parkingCars),
+    site: furnishSite(site.open, c.parkingCars, floors[0]?.doors.find((d) => d.main), building, plotSize(c.plot)),
     scores: ev.scores,
     issues: dedupeIssues(ev.issues),
     builtArea: round(area(building), 1),

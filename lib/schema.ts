@@ -195,6 +195,8 @@ export const FURNITURE_KINDS = [
   'car',
   'shrub',
   'tree',
+  'planter',
+  'decor', // any catalog item (lib/catalog/items.ts), named by `item`
 ] as const;
 export type FurnitureKind = (typeof FURNITURE_KINDS)[number];
 
@@ -207,6 +209,7 @@ export interface Furniture {
   rot: 0 | 90 | 180 | 270; // 0: back against the north side, front faces south; clockwise
   roomId?: string;
   seats?: number; // dining table
+  item?: string; // catalog id when kind is 'decor'
 }
 
 export interface Issue {
@@ -244,7 +247,7 @@ export interface Layout {
   building: Rect;
   floors: FloorPlan[];
   open: OpenSpace[];
-  site: Furniture[]; // cars, trees and shrubs outside the house
+  site: Furniture[]; // cars, trees, shrubs and planters outside the house
   scores: Scores;
   issues: Issue[];
   builtArea: number; // footprint area, sq ft

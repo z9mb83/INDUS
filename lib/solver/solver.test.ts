@@ -5,6 +5,7 @@ import { inside, overlaps, plotSize, sharedWall } from './geometry';
 import { interior } from './furniture';
 import { applyRuleGuards, explicitBedrooms, explicitPlot, parseHeuristic, refineHeuristic } from '../agents/heuristic';
 import type { Layout, Requirements } from '../schema';
+import { CATALOG, CATALOG_BY_ID } from '../catalog/items';
 
 const base: Pick<Requirements, 'plot' | 'vastu'> = {
   plot: { width: 30, depth: 40, roadSide: 'E', floors: 1 },
@@ -88,9 +89,18 @@ describe('drafting details', () => {
       const room = floor.rooms.find((r) => r.id === f.roomId)!;
       expect(inside(f, interior(room, best.building))).toBe(true);
     }
-    const solid = floor.furniture.filter((f) => !['sink_kitchen', 'hob'].includes(f.kind));
+    // Rugs lie under furniture and lamps/vases stand on it by design; everything else must not overlap.
+    const layered = (f: (typeof floor.furniture)[number]) => f.kind === 'decor' && ['under', 'on'].includes(CATALOG_BY_ID.get(f.item!)!.spot);
+    const solid = floor.furniture.filter((f) => !['sink_kitchen', 'hob'].includes(f.kind) && !layered(f));
     for (let i = 0; i < solid.length; i++)
-      for (let j = i + 1; j < solid.length; j++) expect(overlaps(solid[i], solid[j]), `${solid[i].kind} vs ${solid[j].kind}`).toBe(false);
+      for (let j = i + 1; j < solid.length; j++) expect(overlaps(solid[i], solid[j]), `${solid[i].item ?? solid[i].kind} vs ${solid[j].item ?? solid[j].kind}`).toBe(false);
+  });
+
+  it('dresses rooms with catalog decor', () => {
+    const decor = floor.furniture.filter((f) => f.kind === 'decor');
+    expect(decor.length).toBeGreaterThanOrEqual(floor.rooms.length);
+    for (const d of decor) expect(CATALOG_BY_ID.has(d.item!)).toBe(true);
+    expect(CATALOG.length).toBeGreaterThanOrEqual(100);
   });
 
   it('gives every bedroom a bed and every bathroom a WC', () => {

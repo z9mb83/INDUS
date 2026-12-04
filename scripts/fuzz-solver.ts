@@ -6,6 +6,7 @@ import { solve } from '../lib/solver/layout';
 import { inside, overlaps, mulberry32, plotSize } from '../lib/solver/geometry';
 import { interior } from '../lib/solver/furniture';
 import type { Layout } from '../lib/schema';
+import { CATALOG_BY_ID } from '../lib/catalog/items';
 
 const N = Number(process.argv[2] ?? 120);
 const rnd = mulberry32(7);
@@ -25,6 +26,8 @@ function check(l: Layout, prompt: string) {
   const plotRect = { x: 0, y: 0, w: plotSize(l.plot).W, h: plotSize(l.plot).D };
   if (!inside(l.building, plotRect)) fail('building outside plot', prompt);
   for (const o of l.open) if (overlaps(o, l.building) || !inside(o, plotRect)) fail('open space overlaps house or leaves plot', prompt);
+  for (const s of l.site) if (!inside(s, plotRect) || overlaps(s, l.building)) fail('site item outside plot or on the house', prompt);
+  for (let i = 0; i < l.site.length; i++) for (let j = i + 1; j < l.site.length; j++) if (overlaps(l.site[i], l.site[j])) fail('site items overlap', prompt);
   for (const f of l.floors) {
     const area = f.rooms.reduce((s, r) => s + r.w * r.h, 0);
     if (Math.abs(area - l.building.w * l.building.h) > 1) fail('rooms do not fill the footprint', prompt);
@@ -36,10 +39,13 @@ function check(l: Layout, prompt: string) {
       const room = f.rooms.find((r) => r.id === it.roomId);
       if (!room || !inside(it, interior(room, l.building))) fail('furniture outside its room', prompt);
     }
-    const free = f.furniture.filter((x) => x.kind !== 'sink_kitchen' && x.kind !== 'hob');
+    // Rugs lie under furniture and lamps/vases stand on it by design.
+    const layered = (x: (typeof f.furniture)[number]) => x.kind === 'decor' && ['under', 'on'].includes(CATALOG_BY_ID.get(x.item ?? '')?.spot ?? '');
+    const free = f.furniture.filter((x) => x.kind !== 'sink_kitchen' && x.kind !== 'hob' && !layered(x));
     for (let i = 0; i < free.length; i++)
       for (let j = i + 1; j < free.length; j++) if (overlaps(free[i], free[j])) fail('furniture overlaps', prompt);
     if (f.level === 0 && !f.doors.some((d) => d.main)) fail('no main door', prompt);
+    for (const it of f.furniture) if (it.kind === 'decor' && !CATALOG_BY_ID.has(it.item ?? '')) fail('unknown catalog item', prompt);
     if (!tight) for (const r of f.rooms) if (Math.min(r.w, r.h) < 3) fail('room thinner than 3 ft', prompt);
   }
   if (l.floors.length > 1) {

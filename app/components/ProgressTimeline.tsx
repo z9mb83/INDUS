@@ -41,7 +41,7 @@ function fmt(ms: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
-export default function ProgressTimeline({ steps, startedAt, provider, compact = false }: { steps: TraceStep[]; startedAt: number; provider?: string; compact?: boolean }) {
+export default function ProgressTimeline({ steps, startedAt, provider, compact = false, title = 'Updating the plan' }: { steps: TraceStep[]; startedAt: number; provider?: string; compact?: boolean; title?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -65,7 +65,7 @@ export default function ProgressTimeline({ steps, startedAt, provider, compact =
     <div className={compact ? 'w-80 rounded-xl border border-line bg-card/95 p-4 shadow-lg backdrop-blur' : 'w-full max-w-md'}>
       {!compact && <h2 className="font-display text-3xl tracking-tight">Drafting your home…</h2>}
       <div className={`${compact ? '' : 'mt-4'} flex items-baseline justify-between text-xs text-ink-2`}>
-        <span className="font-medium text-ink">{compact ? 'Updating the plan' : `${doneCount} of ${STAGES.length} steps`}</span>
+        <span className="font-medium text-ink">{compact ? title : `${doneCount} of ${STAGES.length} steps`}</span>
         <span className="font-mono">
           {fmt(elapsed)}
           {remaining > 1500 ? ` · about ${fmt(remaining)} left` : elapsed > expected ? ' · almost there' : ''}

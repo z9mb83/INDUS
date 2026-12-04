@@ -115,10 +115,12 @@ interface Props {
   onSelect?: (id: string | null) => void;
   /** Thumbnails skip dimensions, scale bar and north arrow. */
   compact?: boolean;
+  /** While agents furnish the plan: only these pieces are drawn (`f3` = floor furniture[3], `s1` = site[1]). */
+  placed?: Set<string>;
 }
 
 /** Scaled architectural plan; 1 SVG unit = 1 foot, north up. */
-const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false }, ref) {
+const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed }, ref) {
   const { plot, building } = layout;
   const f = layout.floors[floor] ?? layout.floors[0];
   const ground = f.level === 0;
@@ -136,6 +138,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
   const vertical = plot.roadSide === 'E' || plot.roadSide === 'W';
   const scaleLen = W >= 40 ? 10 : 5;
   const interiors = new Map(f.rooms.map((r) => [r.id, interior(r, building)]));
+  const shownRooms = placed ? f.rooms.filter((r) => placed.has(`r:${r.id}`)) : f.rooms;
   // dimension lines go on the sides away from the road
   const dimTop = plot.roadSide !== 'N';
   const dimLeft = plot.roadSide !== 'W';
@@ -186,7 +189,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       {/* plot, setbacks and site */}
       <rect x={0} y={0} width={W} height={D} fill="url(#setback)" stroke={INK} strokeWidth={0.12} strokeDasharray="1.2 0.4 0.2 0.4" />
       {ground &&
-        layout.open.map((o, i) => (
+        layout.open.map((o, i) => (!placed || placed.has(`o${i}`)) && (
           <g key={i}>
             <rect x={o.x} y={o.y} width={o.w} height={o.h} fill={o.kind === 'lawn' ? 'url(#lawn)' : 'url(#paving)'} stroke="#8d927f" strokeWidth={0.05} />
             <text x={o.x + 0.5} y={o.y + 1.1} fontSize={0.7} fontWeight={700} letterSpacing={0.05} fill="#3e4a35" style={{ fontFamily: 'var(--font-sans)' }}>
@@ -194,11 +197,19 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             </text>
           </g>
         ))}
-      {ground && layout.site.map((s, i) => <FurnitureSymbol key={i} f={s} />)}
+      {ground && layout.site.map((s, i) => (!placed || placed.has(`s${i}`)) && <FurnitureSymbol key={i} f={s} />)}
 
       {/* walls as solid poche: the building is filled, then each room's clear floor is cut out */}
-      <rect x={building.x} y={building.y} width={building.w} height={building.h} fill={WALL_FILL} />
-      {f.rooms.map((r) => {
+      {placed ? (
+        // While agents build: a dashed footprint, then each room's walls appear as it is drawn.
+        <>
+          <rect x={building.x} y={building.y} width={building.w} height={building.h} fill="none" stroke="#9aa0ab" strokeWidth={0.08} strokeDasharray="0.6 0.4" />
+          {f.rooms.filter((r) => placed.has(`r:${r.id}`)).map((r) => <rect key={`wall-${r.id}`} x={r.x} y={r.y} width={r.w} height={r.h} fill={WALL_FILL} />)}
+        </>
+      ) : (
+        <rect x={building.x} y={building.y} width={building.w} height={building.h} fill={WALL_FILL} />
+      )}
+      {shownRooms.map((r) => {
         const inner = interiors.get(r.id)!;
         return (
           <rect
@@ -219,24 +230,20 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       })}
 
       {/* openings */}
-      {f.windows.map((w, i) => (
-        <WindowSymbol key={`w${i}`} w={w} />
-      ))}
-      {f.doors.map((d, i) => (
-        <DoorSymbol key={`d${i}`} d={d} floorFill={FLOOR_DEFAULT} />
-      ))}
+      {f.windows.map((w, i) => (!placed || placed.has(`w${i}`)) && <WindowSymbol key={`w${i}`} w={w} />)}
+      {f.doors.map((d, i) => (!placed || placed.has(`d${i}`)) && <DoorSymbol key={`d${i}`} d={d} floorFill={FLOOR_DEFAULT} />)}
 
       {/* stairs and furniture */}
-      {f.rooms
+      {shownRooms
         .filter((r) => r.type === 'staircase')
         .map((r) => (
           <StairSymbol key={r.id} r={interiors.get(r.id)!} down={r.id.includes('@')} />
         ))}
-      {showFurniture && f.furniture.map((item, i) => <FurnitureSymbol key={i} f={item} />)}
+      {(showFurniture || placed) && f.furniture.map((item, i) => (!placed || placed.has(`f${i}`)) && <FurnitureSymbol key={i} f={item} />)}
 
       {/* labels and hover */}
-      {f.rooms.map((r) => (
-        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={showFurniture ? f.furniture.filter((x) => x.roomId === r.id) : []} />
+      {shownRooms.map((r) => (
+        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={showFurniture ? f.furniture.filter((x) => x.roomId === r.id && x.kind !== 'decor') : []} />
       ))}
       {highlight &&
         f.rooms
@@ -254,7 +261,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           })}
       {ground &&
         f.doors
-          .filter((d) => d.main)
+          .filter((d, i) => d.main && (!placed || placed.has(`d${i}`)))
           .map((d, i) => (
             <text
               key={`e${i}`}

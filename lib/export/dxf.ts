@@ -1,4 +1,5 @@
 import type { Door, Furniture, Layout, Rect, Window } from '../schema';
+import { CATALOG_BY_ID } from '../catalog/items';
 import { WALL } from '../schema';
 import { interior } from '../solver/furniture';
 import { plotSize } from '../solver/geometry';
@@ -448,6 +449,10 @@ function drawFurniture(w: Writer, it: Furniture, layer: string) {
     case 'shrub':
       w.circle(layer, cx, cy, fw / 2);
       return;
+    case 'planter':
+      w.circle(layer, cx, cy, fw / 2);
+      w.circle(layer, cx, cy, fw * 0.36);
+      return;
     case 'wc':
       w.rect(layer, back(0.6));
       w.circle(layer, cx, cy + (it.rot === 0 ? 0.25 : it.rot === 180 ? -0.25 : 0), Math.min(fw, fh) * 0.36);
@@ -505,6 +510,13 @@ function drawFurniture(w: Writer, it: Furniture, layer: string) {
       w.line(layer, x, y, x + fw, y + fh);
       w.line(layer, x + fw, y, x, y + fh);
       return;
+    case 'decor': {
+      const shape = CATALOG_BY_ID.get(it.item ?? '')?.shape;
+      const round = shape && ['pot', 'plant', 'vase', 'bowl', 'rug_round', 'lamp', 'round_table', 'stool', 'beanbag', 'basket', 'birdbath', 'umbrella', 'bin'].includes(shape);
+      if (round) w.circle(layer, cx, cy, Math.min(fw, fh) / 2);
+      else w.rect(layer, it);
+      return;
+    }
     case 'car':
       w.rect(layer, it);
       w.rect(layer, { x: x + fw * 0.15, y: y + fh * 0.2, w: fw * 0.7, h: fh * 0.6 });

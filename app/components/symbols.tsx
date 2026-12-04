@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import { CATALOG_BY_ID } from '@/lib/catalog/items';
+import { DecorBody } from './decorSymbols';
 import type { Door, Furniture, Rect, Window } from '@/lib/schema';
 import { WALL } from '@/lib/schema';
 
@@ -335,6 +337,24 @@ export function FurnitureSymbol({ f }: { f: Furniture }) {
         <g>
           <circle cx={w / 2} cy={h / 2} r={w / 2} fill="#cfe3c3" stroke="#5f7f52" strokeWidth={FINE} />
           <circle cx={w / 2} cy={h / 2} r={w / 5} fill="none" stroke="#5f7f52" strokeWidth={FINE} />
+        </g>
+      );
+      break;
+    case 'decor': {
+      const c = CATALOG_BY_ID.get(f.item ?? '');
+      if (c) body = <DecorBody shape={c.shape} tint={c.tint} w={w} h={h} />;
+      break;
+    }
+    case 'planter':
+      body = (
+        <g>
+          <circle cx={w / 2} cy={h / 2} r={w / 2} fill="#e8c9b4" stroke="#9a5a3a" strokeWidth={LINE} />
+          <circle cx={w / 2} cy={h / 2} r={w * 0.36} fill="#cfe3c3" stroke="#5f7f52" strokeWidth={FINE} />
+          {Array.from({ length: 5 }, (_, i) => {
+            const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+            return <circle key={i} cx={w / 2 + Math.cos(a) * w * 0.2} cy={h / 2 + Math.sin(a) * h * 0.2} r={w * 0.08} fill="#d9667a" />;
+          })}
+          <circle cx={w / 2} cy={h / 2} r={w * 0.07} fill="#e7b43a" />
         </g>
       );
       break;

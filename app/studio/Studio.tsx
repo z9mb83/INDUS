@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Columns3, Download, History, Loader2, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { ArrowUp, Columns3, Download, History, Library, Loader2, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
 import RoomDetails from '../components/RoomDetails';
@@ -11,6 +11,8 @@ import PlotForm, { type FormState } from '../components/PlotForm';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
 import ReviewPanel from '../components/ReviewPanel';
+import AgentBuild, { CatalogPanel } from '../components/AgentBuild';
+import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
 import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
@@ -43,8 +45,13 @@ export default function Studio() {
   const [compare, setCompare] = useState(false);
   const [showFurniture, setShowFurniture] = useState(true);
   const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
+  // Agent cursors replaying the build of a fresh plan: rooms, openings, furniture and decor dragged in from the toolbar.
+  const [build, setBuild] = useState<{ layout: Layout; floor: number; key: number } | null>(null);
+  const [placed, setPlaced] = useState<Set<string>>(new Set());
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [recent, setRecent] = useState<ReturnType<typeof listSessions>>([]);
   const svgRef = useRef<SVGSVGElement>(null);
+  const draftRef = useRef<SVGSVGElement>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
 
   const version = versions[current];
@@ -129,6 +136,7 @@ export default function Studio() {
         });
         setVariant(0);
         setFloor(0);
+        startBuild(ev.layouts[0], 0);
         if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
         if (ev.provider) recordDuration(ev.provider, Date.now() - t0);
@@ -166,6 +174,14 @@ export default function Studio() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function startBuild(l: Layout | undefined, fl: number) {
+    if (!l || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    setPlaced(new Set());
+    setCatalogOpen(false);
+    setSelected(null);
+    setBuild({ layout: l, floor: fl, key: Date.now() });
   }
 
   function newPlan() {
@@ -213,6 +229,7 @@ export default function Studio() {
   const submit = () => run(input, hasPlan ? 'refine' : 'plan');
   const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
+  const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
@@ -341,6 +358,22 @@ export default function Studio() {
                     <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[#c2552d]" />
                     Furniture
                   </label>
+                  <button
+                    onClick={() => startBuild(layout, floorIdx)}
+                    disabled={busy || building}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
+                    title="Watch the agents build this plan again"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Watch build
+                  </button>
+                  <button
+                    onClick={() => setCatalogOpen((o) => !o)}
+                    disabled={building}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-white' : 'border border-line text-ink-2 hover:border-ink/30'}`}
+                    title="Everything the agents can place"
+                  >
+                    <Library className="h-3.5 w-3.5" /> Catalog
+                  </button>
                   <Versions versions={versions} current={current} onGo={goTo} disabled={busy} />
                   <ExportMenu
                     items={[
@@ -370,17 +403,29 @@ export default function Studio() {
                     resetKey={`${current}-${variant}-${floorIdx}`}
                     overlay={
                       <>
-                        {selected && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
+                        {building && (
+                          <AgentBuild
+                            key={build!.key}
+                            svg={svgRef}
+                            layout={layout}
+                            floor={floorIdx}
+                            onPlaced={(k) => setPlaced((p) => new Set(p).add(k))}
+                            onDone={() => setBuild(null)}
+                          />
+                        )}
+                        {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
+                        {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
+                        {busy && <LiveCursors svg={svgRef} plot={layout.plot} steps={trace} />}
                         {busy && (
                           <div className="absolute left-1/2 top-3 -translate-x-1/2">
                             <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact />
                           </div>
                         )}
-                        {!selected && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
+                        {!selected && !building && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
                       </>
                     }
                   >
-                    <div className={`h-full w-full p-3 transition-opacity ${busy ? 'opacity-40' : ''}`}>
+                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building || catalogOpen ? 'pl-60' : ''}`}>
                       <PlanView
                         ref={svgRef}
                         layout={layout}
@@ -388,6 +433,7 @@ export default function Studio() {
                         highlight={hover}
                         onHover={setHover}
                         showFurniture={showFurniture}
+                        placed={building ? placed : undefined}
                         selected={selected}
                         onSelect={(id) => setSelected((s) => (s === id ? null : id))}
                       />
@@ -397,8 +443,11 @@ export default function Studio() {
               )}
             </>
           ) : busy ? (
-            <div className="blueprint-grid grid flex-1 place-items-center p-8">
-              <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} />
+            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+              <DraftBoard plot={form} steps={trace} svgRef={draftRef} />
+              <div className="absolute right-3 top-3">
+                <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact title="Drafting your home" />
+              </div>
             </div>
           ) : (
             <div className="blueprint-grid flex flex-1 items-center justify-center overflow-y-auto p-6">

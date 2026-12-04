@@ -1,5 +1,6 @@
 import { WALL, type Door, type FloorPlan, type Furniture, type FurnitureKind, type OpenSpace, type PlacedRoom, type Rect, type Window } from '../schema';
 import { overlaps } from './geometry';
+import { CATALOG, type CatalogItem } from '../catalog/items';
 
 /**
  * Drafting details for a solved floor: windows on external walls and standard
@@ -456,13 +457,15 @@ export function furnishFloor(floor: FloorPlan, building: Rect): Furniture[] {
         furnishSmall(ctx);
         break;
     }
-    all.push(...ctx.placed);
+    // Rugs go first so they draw under everything; pieces set on tables and stands go last, on top.
+    const { under, over } = decorate(ctx);
+    all.push(...under, ...ctx.placed, ...over);
   }
   return all;
 }
 
-/** Cars in the parking bay and planting in the lawn. */
-export function furnishSite(open: OpenSpace[], cars: number): Furniture[] {
+/** Cars in the parking bay, planting in the lawn, and flower pots by the main door and in the lawn. */
+export function furnishSite(open: OpenSpace[], cars: number, entry?: Door, building?: Rect, plot?: { W: number; D: number }): Furniture[] {
   const out: Furniture[] = [];
   for (const o of open) {
     if (o.kind === 'parking' && cars > 0) {
@@ -504,5 +507,191 @@ export function furnishSite(open: OpenSpace[], cars: number): Furniture[] {
       }
     }
   }
+  out.push(...planters(out, open, entry, building, plot));
+  out.push(...yardDecor(out, open));
   return out;
+}
+
+// ---------- decor agent ----------
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+const FRONT_FIRST: FurnitureKind[] = ['bed_king', 'bed_queen', 'bed_single', 'shower', 'pooja_unit'];
+
+/** Dress a furnished room from the catalog: rugs under the main piece, lamps and vases on top, plants in corners, accents on free walls. */
+function decorate(ctx: Ctx): { under: Furniture[]; over: Furniture[] } {
+  const { inner, room } = ctx;
+  const area = inner.w * inner.h;
+  const wet = room.type === 'bathroom' || room.type === 'toilet';
+  const max = wet ? 2 : Math.max(1, Math.min(7, Math.round(area / 30)));
+  const under: Furniture[] = [];
+  const over: Furniture[] = [];
+  const usedHosts = new Set<Furniture>();
+  const perCategory = new Map<string, number>();
+  const candidates = CATALOG.filter((c) => c.rooms.includes(room.type)).sort((a, b) => a.priority - b.priority || hash(a.id + room.id) - hash(b.id + room.id));
+  let count = 0;
+  const mk = (c: CatalogItem, box: Rect, rot: Furniture['rot'] = 0): Furniture => ({ kind: 'decor', item: c.id, ...box, rot, roomId: room.id });
+  const hostOf = (c: CatalogItem) => ctx.placed.find((p) => c.anchor?.includes(p.kind) && !usedHosts.has(p));
+
+  for (const c of candidates) {
+    if (count >= max) break;
+    if (c.priority === 3 && area < 110) continue;
+    if ((perCategory.get(c.category) ?? 0) >= (c.category === 'Rugs' ? 1 : 2)) continue;
+    let placed: Furniture | null = null;
+    if (c.spot === 'under') {
+      const host = ctx.placed.find((p) => c.anchor?.includes(p.kind));
+      if (!host || under.length) continue;
+      const swap = host.rot === 90 || host.rot === 270;
+      const [w, h] = c.w ? (swap ? [c.h, c.w] : [c.w, c.h]) : [host.w + 2.4, host.h + 2.4];
+      const cx = host.x + host.w / 2;
+      const cy = host.y + host.h / 2;
+      const x0 = Math.max(inner.x + 0.3, cx - w / 2);
+      const y0 = Math.max(inner.y + 0.3, cy - h / 2);
+      const x1 = Math.min(inner.x + inner.w - 0.3, cx + w / 2);
+      const y1 = Math.min(inner.y + inner.h - 0.3, cy + h / 2);
+      if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+      placed = mk(c, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      under.push(placed);
+    } else if (c.spot === 'on') {
+      const host = hostOf(c);
+      if (!host) continue;
+      const s = Math.min(c.w, host.w * 0.6, host.h * 0.6);
+      if (s < 0.4) continue;
+      // Dining and coffee tables get the piece in the middle; counters, desks and stands at one end.
+      const mid = host.kind === 'dining_table' || host.kind === 'coffee_table';
+      const x = mid ? host.x + host.w / 2 - s / 2 : host.x + Math.min(0.3, host.w - s);
+      const y = mid ? host.y + host.h / 2 - s / 2 : host.y + Math.min(0.3, host.h - s);
+      usedHosts.add(host);
+      placed = mk(c, { x, y, w: s, h: s });
+      over.push(placed);
+    } else if (c.spot === 'beside') {
+      const host = hostOf(c);
+      if (!host) continue;
+      const g = 0.2;
+      const swap = host.rot === 90 || host.rot === 270;
+      const [w, h] = swap ? [c.h, c.w] : [c.w, c.h];
+      const front: Rect =
+        host.rot === 0 ? { x: host.x + host.w / 2 - w / 2, y: host.y + host.h + g, w, h } :
+        host.rot === 180 ? { x: host.x + host.w / 2 - w / 2, y: host.y - g - h, w, h } :
+        host.rot === 90 ? { x: host.x - g - w, y: host.y + host.h / 2 - h / 2, w, h } :
+        { x: host.x + host.w + g, y: host.y + host.h / 2 - h / 2, w, h };
+      // Flanks keep the item flush with the host's back wall.
+      const flanks: Rect[] = swap
+        ? [
+            { x: host.rot === 90 ? host.x + host.w - c.h : host.x, y: host.y - g - c.w, w: c.h, h: c.w },
+            { x: host.rot === 90 ? host.x + host.w - c.h : host.x, y: host.y + host.h + g, w: c.h, h: c.w },
+          ]
+        : [
+            { x: host.x - g - c.w, y: host.rot === 0 ? host.y : host.y + host.h - c.h, w: c.w, h: c.h },
+            { x: host.x + host.w + g, y: host.rot === 0 ? host.y : host.y + host.h - c.h, w: c.w, h: c.h },
+          ];
+      const tries = FRONT_FIRST.includes(host.kind) ? [front, ...flanks] : [...flanks, front];
+      const box = tries.find((b) => free(ctx, b));
+      if (!box) continue;
+      usedHosts.add(host);
+      placed = mk(c, box, host.rot);
+      ctx.placed.push(placed);
+    } else if (c.spot === 'corner') {
+      const m = 0.15;
+      const corners: Rect[] = [
+        { x: inner.x + m, y: inner.y + m, w: c.w, h: c.h },
+        { x: inner.x + inner.w - c.w - m, y: inner.y + m, w: c.w, h: c.h },
+        { x: inner.x + m, y: inner.y + inner.h - c.h - m, w: c.w, h: c.h },
+        { x: inner.x + inner.w - c.w - m, y: inner.y + inner.h - c.h - m, w: c.w, h: c.h },
+      ];
+      const start = hash(c.id + room.id) % 4;
+      const box = [0, 1, 2, 3].map((i) => corners[(start + i) % 4]).find((b) => free(ctx, b));
+      if (!box) continue;
+      placed = mk(c, box);
+      ctx.placed.push(placed);
+    } else if (c.spot === 'wall') {
+      for (const side of wallsBy(ctx)) {
+        if (wallLen(inner, side) < c.w + 1) continue;
+        placed = placeOnWall(ctx, 'decor', side, c.w, c.h, hash(c.id + room.id) % 2 ? 'start' : 'end', { item: c.id });
+        if (placed) break;
+      }
+    }
+    if (placed) {
+      count++;
+      perCategory.set(c.category, (perCategory.get(c.category) ?? 0) + 1);
+    }
+  }
+  return { under, over };
+}
+
+/** Garden pieces from the catalog on the lawn: bench, bird bath, lanterns, swing, scaled to the lawn. */
+function yardDecor(taken: Furniture[], open: OpenSpace[]): Furniture[] {
+  const out: Furniture[] = [];
+  for (const o of open) {
+    if (o.kind !== 'lawn') continue;
+    const max = Math.min(4, Math.floor((o.w * o.h) / 90));
+    const items = CATALOG.filter((c) => c.spot === 'yard').sort((a, b) => a.priority - b.priority || hash(a.id + o.x) - hash(b.id + o.x));
+    for (const c of items) {
+      if (out.length >= max) break;
+      const horiz = o.w >= o.h;
+      const [w, h] = horiz ? [c.w, c.h] : [c.h, c.w];
+      if (w > o.w - 1 || h > o.h - 1) continue;
+      let done = false;
+      for (let dy = 0.5; dy + h <= o.h - 0.5 && !done; dy += 0.5)
+        for (let dx = 0.5; dx + w <= o.w - 0.5 && !done; dx += 0.5) {
+          const box = { x: o.x + (horiz ? dx : o.w - w - dx), y: o.y + dy, w, h };
+          const pad = { x: box.x - 0.6, y: box.y - 0.6, w: box.w + 1.2, h: box.h + 1.2 };
+          if ([...taken, ...out].some((t) => overlapsRect(pad, t))) continue;
+          out.push({ kind: 'decor', item: c.id, ...box, rot: horiz ? 0 : 90 });
+          done = true;
+        }
+    }
+  }
+  return out;
+}
+
+const POT = 1.5;
+
+/** Flower pots: a pair either side of the main door, outside, and one in each free corner of the lawn. */
+function planters(taken: Furniture[], open: OpenSpace[], entry?: Door, building?: Rect, plot?: { W: number; D: number }): Furniture[] {
+  const pots: Furniture[] = [];
+  const free = (r: Rect) =>
+    (!plot || (r.x >= 0.2 && r.y >= 0.2 && r.x + r.w <= plot.W - 0.2 && r.y + r.h <= plot.D - 0.2)) &&
+    (!building || !overlapsRect(r, building)) &&
+    ![...taken, ...pots].some((t) => overlapsRect(r, { x: t.x - 0.3, y: t.y - 0.3, w: t.w + 0.6, h: t.h + 0.6 }));
+  const add = (x: number, y: number) => {
+    const r = { kind: 'planter' as const, x, y, w: POT, h: POT, rot: 0 as const };
+    if (free(r)) pots.push(r);
+  };
+  if (entry && building) {
+    const off = entry.width / 2 + 0.9;
+    if (entry.orientation === 'h') {
+      const top = Math.abs(entry.y - building.y) < Math.abs(entry.y - (building.y + building.h));
+      const y = top ? building.y - POT - 0.3 : building.y + building.h + 0.3;
+      add(entry.x - off - POT, y);
+      add(entry.x + off, y);
+    } else {
+      const left = Math.abs(entry.x - building.x) < Math.abs(entry.x - (building.x + building.w));
+      const x = left ? building.x - POT - 0.3 : building.x + building.w + 0.3;
+      add(x, entry.y - off - POT);
+      add(x, entry.y + off);
+    }
+  }
+  for (const o of open)
+    if (o.kind === 'lawn' && o.w >= 6 && o.h >= 6) {
+      const m = 0.6;
+      for (const [x, y] of [
+        [o.x + m, o.y + m],
+        [o.x + o.w - POT - m, o.y + o.h - POT - m],
+        [o.x + m, o.y + o.h - POT - m],
+        [o.x + o.w - POT - m, o.y + m],
+      ]) {
+        if (pots.filter((p) => p.x >= o.x && p.x <= o.x + o.w && p.y >= o.y && p.y <= o.y + o.h).length >= 2) break;
+        add(x, y);
+      }
+    }
+  return pots;
+}
+
+function overlapsRect(a: Rect, b: Rect) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
