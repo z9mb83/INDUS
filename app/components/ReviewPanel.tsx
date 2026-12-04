@@ -15,7 +15,7 @@ function tone(v: number) {
   return v >= 80 ? 'bg-ok' : v >= 60 ? 'bg-warn' : 'bg-err';
 }
 
-export default function ReviewPanel({ layout, citations, onHoverRoom }: { layout: Layout; citations: Citation[]; onHoverRoom: (id: string | null) => void }) {
+export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRoom }: { layout: Layout; citations: Citation[]; onHoverRoom: (id: string | null) => void; onSelectRoom?: (id: string) => void }) {
   const [openCite, setOpenCite] = useState<string | null>(null);
   const issues = layout.issues.filter((i) => i.severity !== 'info');
   const notes = layout.issues.filter((i) => i.severity === 'info');
@@ -56,6 +56,7 @@ export default function ReviewPanel({ layout, citations, onHoverRoom }: { layout
               <li
                 key={k}
                 onMouseEnter={() => onHoverRoom(i.rooms?.[0] ?? null)}
+                onClick={() => i.rooms?.[0] && onSelectRoom?.(i.rooms[0])}
                 onMouseLeave={() => onHoverRoom(null)}
                 className={`rounded-md border-l-2 bg-paper px-2.5 py-1.5 text-xs leading-snug ${i.severity === 'error' ? 'border-err' : 'border-warn'}`}
               >
@@ -76,7 +77,7 @@ export default function ReviewPanel({ layout, citations, onHoverRoom }: { layout
         <table className="w-full text-xs">
           <tbody>
             {rooms.map((r) => (
-              <tr key={r.id} onMouseEnter={() => onHoverRoom(r.id)} onMouseLeave={() => onHoverRoom(null)} className="border-b border-line/60 last:border-0 hover:bg-paper">
+              <tr key={r.id} onMouseEnter={() => onHoverRoom(r.id)} onMouseLeave={() => onHoverRoom(null)} onClick={() => onSelectRoom?.(r.id)} className="cursor-pointer border-b border-line/60 last:border-0 hover:bg-paper">
                 <td className="py-1 pr-2">{r.label}</td>
                 <td className="py-1 pr-2 text-right font-mono text-ink-2">
                   {r.w.toFixed(1)}×{r.h.toFixed(1)}

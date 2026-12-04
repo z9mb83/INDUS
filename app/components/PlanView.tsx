@@ -4,6 +4,7 @@ import { forwardRef } from 'react';
 import type { Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
 import { interior } from '@/lib/solver/furniture';
 import { plotSize } from '@/lib/solver/geometry';
+import { ftIn } from './format';
 import { DoorSymbol, FurnitureSymbol, INK, StairSymbol, WindowSymbol } from './symbols';
 
 /** Floor finishes: plain floor for dry rooms, tile tint for wet and service rooms. */
@@ -18,12 +19,6 @@ const FLOOR_DEFAULT = '#ffffff';
 const PAPER = '#fffdf8';
 const WALL_FILL = '#2a2e37';
 
-function ftIn(ft: number) {
-  const totalIn = Math.round(ft * 12);
-  const f = Math.floor(totalIn / 12);
-  const i = totalIn % 12;
-  return `${f}'${i}"`;
-}
 
 /** Centre for a label of size w x h inside `inner`: the spot nearest the middle that covers the least furniture. */
 function labelSpot(inner: Rect, w: number, h: number, items: Rect[]): [number, number] {
@@ -116,10 +111,14 @@ interface Props {
   highlight?: string | null;
   onHover?: (id: string | null) => void;
   showFurniture?: boolean;
+  selected?: string | null;
+  onSelect?: (id: string | null) => void;
+  /** Thumbnails skip dimensions, scale bar and north arrow. */
+  compact?: boolean;
 }
 
 /** Scaled architectural plan; 1 SVG unit = 1 foot, north up. */
-const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true }, ref) {
+const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false }, ref) {
   const { plot, building } = layout;
   const f = layout.floors[floor] ?? layout.floors[0];
   const ground = f.level === 0;
@@ -211,6 +210,8 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             fill={FLOOR[r.type] ?? FLOOR_DEFAULT}
             onMouseEnter={() => onHover?.(r.id)}
             onMouseLeave={() => onHover?.(null)}
+            onClick={onSelect ? () => onSelect(r.id) : undefined}
+            style={onSelect ? { cursor: 'pointer' } : undefined}
           >
             <title>{`${r.label}: ${inner.w.toFixed(1)} x ${inner.h.toFixed(1)} ft clear (${Math.round(inner.w * inner.h)} sq ft)`}</title>
           </rect>
@@ -244,6 +245,13 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             const i = interiors.get(r.id)!;
             return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill="#c2552d" fillOpacity={0.08} stroke="#c2552d" strokeWidth={0.18} pointerEvents="none" />;
           })}
+      {selected &&
+        f.rooms
+          .filter((r) => r.id === selected)
+          .map((r) => {
+            const i = interiors.get(r.id)!;
+            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill="#c2552d" fillOpacity={0.12} stroke="#c2552d" strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
+          })}
       {ground &&
         f.doors
           .filter((d) => d.main)
@@ -262,6 +270,8 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             </text>
           ))}
 
+      {!compact && (
+      <>
       {/* dimensions */}
       <Dim
         x1={building.x}
@@ -302,6 +312,8 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           {scaleLen} ft
         </text>
       </g>
+      </>
+      )}
     </svg>
   );
 });

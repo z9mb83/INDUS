@@ -1,0 +1,107 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Maximize2, Minus, Plus } from 'lucide-react';
+
+interface View {
+  k: number;
+  x: number;
+  y: number;
+}
+
+const MIN = 0.5;
+const MAX = 8;
+const FIT: View = { k: 1, x: 0, y: 0 };
+
+/**
+ * Pan and zoom for the drawing: wheel or pinch to zoom toward the cursor, drag to pan,
+ * double-click or the fit button to reset. A drag never counts as a click on a room.
+ */
+export default function PlanCanvas({ children, resetKey, overlay }: { children: ReactNode; resetKey: string; overlay?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View>(FIT);
+  const drag = useRef<{ px: number; py: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+
+  useEffect(() => setView(FIT), [resetKey]);
+
+  const zoomAt = useCallback((factor: number, cx?: number, cy?: number) => {
+    const el = box.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = cx ?? r.width / 2;
+    const py = cy ?? r.height / 2;
+    setView((v) => {
+      const k = Math.min(MAX, Math.max(MIN, v.k * factor));
+      const s = k / v.k;
+      return { k, x: px - (px - v.x) * s, y: py - (py - v.y) * s };
+    });
+  }, []);
+
+  // Wheel needs a non-passive listener so the page does not scroll while zooming.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoomAt]);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      <div
+        ref={box}
+        className="h-full w-full touch-none select-none"
+        style={{ cursor: drag.current?.moved ? 'grabbing' : 'grab' }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          drag.current = { px: e.clientX, py: e.clientY, vx: view.x, vy: view.y, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const dx = e.clientX - d.px;
+          const dy = e.clientY - d.py;
+          if (!d.moved && Math.hypot(dx, dy) < 4) return;
+          if (!d.moved) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          d.moved = true;
+          setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+        }}
+        onPointerUp={() => {
+          suppressClick.current = !!drag.current?.moved;
+          drag.current = null;
+        }}
+        onClickCapture={(e) => {
+          if (suppressClick.current) {
+            e.stopPropagation();
+            suppressClick.current = false;
+          }
+        }}
+        onDoubleClick={() => setView(FIT)}
+      >
+        <div className="h-full w-full origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+          {children}
+        </div>
+      </div>
+      {overlay}
+      <div className="absolute right-3 top-3 flex items-center overflow-hidden rounded-lg border border-line bg-card/95 text-ink-2 shadow-sm backdrop-blur">
+        <button onClick={() => zoomAt(1 / 1.25)} className="grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom out" title="Zoom out">
+          <Minus className="h-3.5 w-3.5" />
+        </button>
+        <button onClick={() => setView(FIT)} className="h-8 min-w-12 border-x border-line px-1.5 font-mono text-[11px] hover:bg-paper-2" title="Fit to screen (double-click the plan)">
+          {Math.round(view.k * 100)}%
+        </button>
+        <button onClick={() => zoomAt(1.25)} className="grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom in" title="Zoom in">
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+        <button onClick={() => setView(FIT)} className="grid h-8 w-8 place-items-center border-l border-line hover:bg-paper-2" aria-label="Fit to screen" title="Fit to screen">
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
