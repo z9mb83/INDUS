@@ -22,10 +22,10 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
   const rooms = layout.floors.flatMap((f) => f.rooms.filter((r) => !r.id.includes('@')));
   const total = rooms.reduce((s, r) => s + r.area, 0);
   return (
-    <div className="space-y-5">
-      <section>
+    <div className="space-y-3">
+      <section className="panel">
         <div className="flex items-end justify-between">
-          <h2 className="text-sm font-semibold">{layout.name} score</h2>
+          <h2 className="kicker">{layout.name} score</h2>
           <span className="font-display text-3xl leading-none">
             {layout.scores.overall}
             <span className="text-base text-ink-3">/100</span>
@@ -46,8 +46,8 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
         </div>
       </section>
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold">Checks {issues.length ? <span className="font-normal text-ink-3">· {issues.length} to review</span> : null}</h2>
+      <section className="panel">
+        <h2 className="kicker mb-2">Checks {issues.length ? <span className="font-normal normal-case tracking-normal text-ink-3">· {issues.length} to review</span> : null}</h2>
         {issues.length === 0 ? (
           <p className="text-xs text-ok">All rule checks pass.</p>
         ) : (
@@ -72,8 +72,8 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
         ))}
       </section>
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold">Rooms <span className="font-normal text-ink-3">· {Math.round(total)} sq ft</span></h2>
+      <section className="panel">
+        <h2 className="kicker mb-2">Rooms <span className="font-normal normal-case tracking-normal text-ink-3">· {Math.round(total)} sq ft</span></h2>
         <table className="w-full text-xs">
           <tbody>
             {rooms.map((r) => (
@@ -90,8 +90,8 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
       </section>
 
       {citations.length > 0 && (
-        <section>
-          <h2 className="mb-2 text-sm font-semibold">Rules applied</h2>
+        <section className="panel">
+          <h2 className="kicker mb-2">Rules applied</h2>
           <ol className="space-y-1">
             {citations.map((c, i) => (
               <li key={c.id} className="rounded-md bg-paper">

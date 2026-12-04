@@ -31,7 +31,7 @@ function Segmented<T extends string | number>({
           aria-checked={value === o.value}
           disabled={disabled}
           onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${value === o.value ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink'} disabled:cursor-not-allowed`}
+          className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${value === o.value ? 'bg-accent text-white shadow-sm' : 'text-ink-2 hover:text-ink'} disabled:cursor-not-allowed`}
         >
           {o.label}
         </button>
@@ -66,7 +66,7 @@ export default function PlotForm({ value, onChange, disabled }: { value: FormSta
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold">Plot</h2>
+        <h2 className="kicker">Plot</h2>
         <span className="font-mono text-xs text-ink-3">{Math.round(value.width * value.depth)} sq ft</span>
       </div>
       <div className="grid grid-cols-2 gap-2">

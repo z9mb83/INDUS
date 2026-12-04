@@ -131,3 +131,19 @@ body {
     animation: none;
   }
 }
+
+/* Shared with the landing page: sage section labels and white cards on paper. */
+.kicker {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-accent-2);
+}
+.panel {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-card);
+  padding: 1rem;
+  box-shadow: 0 1px 2px rgb(26 31 46 / 0.05);
+}

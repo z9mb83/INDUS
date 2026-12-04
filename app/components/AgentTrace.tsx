@@ -21,7 +21,7 @@ const NAMES: Record<string, string> = {
 export default function AgentTrace({ steps, busy }: { steps: TraceStep[]; busy: boolean }) {
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold">Agent activity</h2>
+      <h2 className="kicker mb-2">Agent activity</h2>
       {steps.length === 0 ? (
         <p className="text-xs text-ink-3">{busy ? 'Starting…' : 'Each agent step shows up here while the plan is generated.'}</p>
       ) : (

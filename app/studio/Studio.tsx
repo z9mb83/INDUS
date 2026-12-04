@@ -284,7 +284,7 @@ export default function Studio() {
           footer={
             !editing && others.length > 0 ? (
               <div className="border-t border-line pt-3">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">Or open a recent plan</h3>
+                <h3 className="kicker">Or open a recent plan</h3>
                 <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-lg border border-line">
                   {others.slice(0, 4).map((r) => (
                     <li key={r.id} className="group flex items-center">
@@ -316,7 +316,7 @@ export default function Studio() {
           }
         />
       </div>
-      <div className="relative min-h-[45vh] flex-1 overflow-hidden rounded-2xl border border-line/70 bg-card/40">
+      <div className="relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
         <div className="absolute inset-0">
           <DraftBoard plot={form} steps={[]} svgRef={draftRef} />
         </div>
@@ -329,47 +329,55 @@ export default function Studio() {
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <header className="flex items-center justify-between border-b border-line bg-card px-4 py-2.5">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="grid h-7 w-7 place-items-center rounded-md bg-ink font-display text-paper">I</div>
-          <span className="font-display text-lg tracking-tight">INDUS</span>
-          <span className="hidden text-sm text-ink-3 sm:inline">Studio</span>
-        </Link>
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line/70 bg-paper/85 px-5 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="grid h-8 w-8 place-items-center rounded-md bg-ink font-display text-lg text-paper">I</div>
+            <span className="font-display text-2xl tracking-tight">INDUS</span>
+          </Link>
+          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-xs text-ink-2 sm:inline-flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Studio
+          </span>
+        </div>
         <div className="flex items-center gap-2 text-xs">
           {provider && (
-            <span className={`hidden rounded-full border px-2.5 py-1 sm:inline ${provider.configured ? 'border-line text-ink-2' : 'border-warn/40 text-warn'}`} title="Model serving the agents">
+            <span className={`hidden rounded-md border bg-card px-2.5 py-1 sm:inline ${provider.configured ? 'border-line text-ink-2' : 'border-warn/40 text-warn'}`} title="Model serving the agents">
               {provider.label}
               {!provider.configured && ' · key missing, using rules'}
             </span>
           )}
           {hasPlan && (
-            <button onClick={newPlan} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-ink-2 hover:border-ink/30" disabled={busy}>
-              <Plus className="h-3 w-3" /> New plan
+            <button onClick={newPlan} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-2 disabled:opacity-50" disabled={busy}>
+              <Plus className="h-3.5 w-3.5" /> New plan
             </button>
           )}
         </div>
       </header>
 
-      <div className="grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.05rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
+      <div className="grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
         {/* Left: plot, conversation, refinements */}
-        <aside className="flex flex-col border-line bg-card lg:min-h-0 lg:border-r">
-          <div className="border-b border-line p-4">
+        <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
+          <div className="panel m-3 mb-0 shrink-0">
             <PlotForm value={form} onChange={setForm} disabled={busy || (hasPlan && !editing)} />
             {hasPlan && !editing && <p className="mt-2 text-xs text-ink-3">The plot comes from your brief. Use “Edit brief” below to change it.</p>}
           </div>
-          <div className="scrollbar-thin max-h-[45vh] flex-1 space-y-3 overflow-y-auto p-4 lg:max-h-none lg:min-h-0">
+          <div className="scrollbar-thin mt-3 max-h-[45vh] flex-1 space-y-3 overflow-y-auto border-t border-line p-3 lg:max-h-none lg:min-h-0">
+            {messages.length > 0 && <p className="kicker px-1 pt-1">Conversation</p>}
             {messages.length === 0 && !busy && (
               <p className="text-sm leading-relaxed text-ink-2">Answer the questions in the middle; the plot appears to scale as you go. The agents then design the home floor by floor.</p>
             )}
             {messages.map((m, i) =>
               i === briefIdx && hasPlan ? (
                 <div key={i} className="ml-8">
-                  <div className={`rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm ${editing ? 'border border-accent bg-accent-soft text-ink' : 'bg-ink text-paper'}`}>{m.text}</div>
+                  <div className={`rounded-lg px-3.5 py-2.5 text-sm ${editing ? 'border border-accent bg-card text-ink ring-2 ring-accent/20' : 'border border-accent/25 bg-accent-soft text-ink'}`}>
+                    <span className="kicker mb-1 block">Your brief</span>
+                    {m.text}
+                  </div>
                   <div className="mt-1 flex justify-end">
                     <button
                       onClick={() => (editing ? cancelEdit() : editBrief(m))}
                       disabled={busy}
-                      className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40"
+                      className="flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40"
                     >
                       <Pencil className="h-3 w-3" /> {editing ? 'Editing… cancel' : 'Edit brief'}
                     </button>
@@ -384,10 +392,10 @@ export default function Studio() {
                   key={i}
                   className={
                     m.role === 'user'
-                      ? 'ml-8 rounded-2xl rounded-br-sm bg-ink px-3.5 py-2.5 text-sm text-paper'
+                      ? 'ml-8 rounded-lg border border-accent/25 bg-accent-soft px-3.5 py-2.5 text-sm text-ink'
                       : m.role === 'error'
-                        ? 'mr-4 rounded-2xl rounded-bl-sm border border-err/30 bg-err/5 px-3.5 py-2.5 text-sm text-err'
-                        : 'mr-4 rounded-2xl rounded-bl-sm border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink'
+                        ? 'mr-4 rounded-lg border border-err/30 bg-err/5 px-3.5 py-2.5 text-sm text-err'
+                        : 'panel mr-4 px-3.5 py-2.5 text-sm leading-relaxed text-ink'
                   }
                 >
                   {m.text}
@@ -395,7 +403,7 @@ export default function Studio() {
               ),
             )}
             {busy && hasPlan && (
-              <div className="mr-4 flex items-center gap-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink-2">
+              <div className="panel mr-4 flex items-center gap-2 px-3.5 py-2.5 text-sm text-ink-2">
                 <Loader2 className="h-4 w-4 animate-spin text-accent" /> Updating the plan…
               </div>
             )}
@@ -409,7 +417,7 @@ export default function Studio() {
             setupScreen
           ) : hasPlan && layout ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card/60 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-3 py-2">
                 <div className="flex items-center gap-1">
                   {layouts.map((l, i) => (
                     <button
@@ -419,14 +427,14 @@ export default function Studio() {
                         setSelected(null);
                         setCompare(false);
                       }}
-                      className={`rounded-lg px-3 py-1.5 text-sm ${i === variant && !compare ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-paper-2'}`}
+                      className={`rounded-md px-3 py-1.5 text-sm ${i === variant && !compare ? 'border border-line bg-card font-medium text-ink shadow-sm' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
                     >
-                      {l.name} <span className={`ml-1 font-mono text-xs ${i === variant && !compare ? 'text-paper/70' : 'text-ink-3'}`}>{l.scores.overall}</span>
+                      {l.name} <span className={`ml-1 font-mono text-xs ${i === variant && !compare ? 'text-accent-2' : 'text-ink-3'}`}>{l.scores.overall}</span>
                     </button>
                   ))}
                   <button
                     onClick={() => setCompare((c) => !c)}
-                    className={`ml-1 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-white' : 'border border-line text-ink-2 hover:border-ink/30'}`}
+                    className={`ml-1 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-white' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="See the three variants side by side"
                   >
                     <Columns3 className="h-3.5 w-3.5" /> Compare
@@ -434,7 +442,7 @@ export default function Studio() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {layout.floors.length > 1 && (
-                    <div className="flex rounded-lg border border-line p-0.5">
+                    <div className="flex rounded-md border border-line bg-card p-0.5">
                       {layout.floors.map((f) => (
                         <button
                           key={f.level}
@@ -456,7 +464,7 @@ export default function Studio() {
                   <button
                     onClick={() => startBuild(layout)}
                     disabled={busy || building}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
                     title="Watch the agents build this plan again"
                   >
                     <Play className="h-3.5 w-3.5" /> Watch build
@@ -464,7 +472,7 @@ export default function Studio() {
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
                     disabled={building}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-white' : 'border border-line text-ink-2 hover:border-ink/30'}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-white' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="Everything the agents can place"
                   >
                     <Library className="h-3.5 w-3.5" /> Catalog
@@ -539,13 +547,13 @@ export default function Studio() {
                 </div>
               )}
               {!building && (
-                <div className="rise border-t border-line bg-card px-3 py-2.5">
+                <div className="rise border-t border-line bg-paper px-3 py-3">
                   <div className="mx-auto max-w-3xl">
                     {!busy && (
                       <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                        <span className="mr-1 text-xs font-medium text-ink-2">Want changes?</span>
+                        <span className="kicker mr-1">Want changes?</span>
                         {REFINE_EXAMPLES.map((e) => (
-                          <button key={e} onClick={() => run(e, 'refine')} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:text-accent">
+                          <button key={e} onClick={() => run(e, 'refine')} className="rounded-md border border-line bg-card px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
                             {e}
                           </button>
                         ))}
@@ -571,7 +579,7 @@ export default function Studio() {
         </main>
 
         {/* Right: review and agent trace */}
-        <aside className="scrollbar-thin space-y-5 border-t border-line bg-card p-4 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
+        <aside className="scrollbar-thin space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
           {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
                 const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
                 if (lv >= 0) setFloor(lv);
@@ -579,7 +587,9 @@ export default function Studio() {
                 setSelected(id);
               }}
             />}
-          <AgentTrace steps={trace} busy={busy} />
+          <div className="panel">
+            <AgentTrace steps={trace} busy={busy} />
+          </div>
         </aside>
       </div>
     </div>
@@ -588,7 +598,7 @@ export default function Studio() {
 
 function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = false }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; placeholder: string; label: string; big?: boolean }) {
   return (
-    <div className={`flex items-end gap-2 rounded-xl bg-paper p-2 ${big ? '' : 'border border-line focus-within:border-ink/40'}`}>
+    <div className={`flex items-end gap-2 rounded-lg bg-card p-2 shadow-sm ${big ? '' : 'border border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15'}`}>
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -608,7 +618,7 @@ function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = f
       <button
         onClick={onSubmit}
         disabled={busy || !value.trim()}
-        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent font-medium text-white hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent font-medium text-white hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
         aria-label={label}
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : big ? <>{label} <ArrowUp className="h-4 w-4" /></> : <ArrowUp className="h-4 w-4" />}
@@ -623,7 +633,7 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
       {layouts.map((l, i) => {
         const issues = l.issues.filter((x) => x.severity !== 'info');
         return (
-          <button key={l.id} onClick={() => onPick(i)} className="group flex min-h-[320px] flex-col rounded-xl border border-line bg-card p-3 text-left shadow-sm hover:border-accent">
+          <button key={l.id} onClick={() => onPick(i)} className="group flex min-h-[320px] flex-col rounded-lg border border-line bg-card p-3 text-left shadow-sm hover:border-accent">
             <div className="flex items-baseline justify-between">
               <span className="font-display text-lg">{l.name}</span>
               <span className="font-display text-2xl">

@@ -126,10 +126,10 @@ export default function SetupWizard({
   const customSize = !SIZES.some(([w, d]) => w === value.width && d === value.depth);
 
   return (
-    <div className="flex max-h-full w-full max-w-md flex-col rounded-2xl border border-line bg-card/95 shadow-xl backdrop-blur md:h-[36rem]">
+    <div className="flex max-h-full w-full max-w-md flex-col rounded-lg border border-line bg-card shadow-lg md:h-[36rem]">
       <div className="border-b border-line px-5 pb-3 pt-4">
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-ink-3">
+          <p className="kicker">
             {editing ? 'Edit your brief' : 'New plan'} · step {step + 1} of {STEPS.length}
           </p>
           {onCancel && (
@@ -143,7 +143,7 @@ export default function SetupWizard({
             <button key={s} onClick={() => setStep(i)} title={s} aria-label={`Go to ${s}`} className={`h-1.5 flex-1 rounded-full transition ${i <= step ? 'bg-accent' : 'bg-paper-2'}`} />
           ))}
         </div>
-        <h2 className="mt-3 font-display text-2xl tracking-tight">{STEPS[step]}</h2>
+        <h2 className="mt-3 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -237,7 +237,7 @@ export default function SetupWizard({
                       key={e}
                       onClick={() => set({ extras: on ? value.extras.filter((x) => x !== e) : [...value.extras, e] })}
                       aria-pressed={on}
-                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition ${on ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2 hover:border-ink/30'}`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs transition ${on ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2 hover:border-ink/30'}`}
                     >
                       {on && <Check className="h-3 w-3 text-accent" />}
                       {EXTRA_LABEL[e]}
@@ -292,21 +292,21 @@ export default function SetupWizard({
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-        <button onClick={() => setStep((s) => s - 1)} disabled={step === 0} className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm text-ink-2 hover:bg-paper-2 disabled:invisible">
+        <button onClick={() => setStep((s) => s - 1)} disabled={step === 0} className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm text-ink-2 hover:bg-paper-2 disabled:invisible">
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
         <div className="flex items-center gap-2">
           {!last && (
-            <button onClick={onGenerate} className="rounded-full px-3 py-2 text-sm text-ink-2 hover:bg-paper-2" title="Use the defaults for the remaining steps">
+            <button onClick={onGenerate} className="rounded-md px-3 py-2 text-sm text-ink-2 hover:bg-paper-2" title="Use the defaults for the remaining steps">
               Generate now
             </button>
           )}
           {last ? (
-            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
               <Sparkles className="h-4 w-4" /> {editing ? 'Regenerate plan' : 'Generate plan'}
             </button>
           ) : (
-            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper hover:bg-ink/90">
+            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
               Next <ArrowRight className="h-4 w-4" />
             </button>
           )}
