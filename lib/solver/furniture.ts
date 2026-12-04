@@ -1,0 +1,508 @@
+import { WALL, type Door, type FloorPlan, type Furniture, type FurnitureKind, type OpenSpace, type PlacedRoom, type Rect, type Window } from '../schema';
+import { overlaps } from './geometry';
+
+/**
+ * Drafting details for a solved floor: windows on external walls and standard
+ * furniture placed against walls, clear of door swings. Sizes are common
+ * Indian residential sizes in feet.
+ */
+
+type WallSide = 'N' | 'E' | 'S' | 'W';
+const E = 0.05;
+
+/** Room rect minus wall thickness: external walls take 9", internal partitions split 4.5". */
+export function interior(r: Rect, building: Rect): Rect {
+  const tN = Math.abs(r.y - building.y) < E ? WALL.ext : WALL.int / 2;
+  const tS = Math.abs(r.y + r.h - (building.y + building.h)) < E ? WALL.ext : WALL.int / 2;
+  const tW = Math.abs(r.x - building.x) < E ? WALL.ext : WALL.int / 2;
+  const tE = Math.abs(r.x + r.w - (building.x + building.w)) < E ? WALL.ext : WALL.int / 2;
+  return { x: r.x + tW, y: r.y + tN, w: Math.max(0.5, r.w - tW - tE), h: Math.max(0.5, r.h - tN - tS) };
+}
+
+function externalSides(r: Rect, b: Rect): WallSide[] {
+  const s: WallSide[] = [];
+  if (Math.abs(r.y - b.y) < E) s.push('N');
+  if (Math.abs(r.y + r.h - (b.y + b.h)) < E) s.push('S');
+  if (Math.abs(r.x - b.x) < E) s.push('W');
+  if (Math.abs(r.x + r.w - (b.x + b.w)) < E) s.push('E');
+  return s;
+}
+
+/** Which wall of room `r` a door/window sits on, if any. */
+function sideOf(r: Rect, o: { x: number; y: number; orientation: 'h' | 'v' }): WallSide | null {
+  if (o.orientation === 'h') {
+    if (o.x < r.x - E || o.x > r.x + r.w + E) return null;
+    if (Math.abs(o.y - r.y) < E) return 'N';
+    if (Math.abs(o.y - (r.y + r.h)) < E) return 'S';
+  } else {
+    if (o.y < r.y - E || o.y > r.y + r.h + E) return null;
+    if (Math.abs(o.x - r.x) < E) return 'W';
+    if (Math.abs(o.x - (r.x + r.w)) < E) return 'E';
+  }
+  return null;
+}
+
+const WINDOW_RULES: Partial<Record<PlacedRoom['type'], { width: number; kind: Window['kind'] }>> = {
+  living: { width: 5, kind: 'window' },
+  dining: { width: 4, kind: 'window' },
+  kitchen: { width: 3.5, kind: 'window' },
+  master_bedroom: { width: 5, kind: 'window' },
+  bedroom: { width: 4, kind: 'window' },
+  study: { width: 4, kind: 'window' },
+  bathroom: { width: 2, kind: 'ventilator' },
+  toilet: { width: 1.5, kind: 'ventilator' },
+  utility: { width: 2, kind: 'ventilator' },
+  staircase: { width: 3, kind: 'window' },
+  pooja: { width: 2, kind: 'window' },
+};
+
+export function computeWindows(floor: FloorPlan, building: Rect): Window[] {
+  const out: Window[] = [];
+  for (const r of floor.rooms) {
+    const rule = WINDOW_RULES[r.type];
+    if (!rule) continue;
+    const sides = externalSides(r, building);
+    if (!sides.length) continue;
+    // Longest external wall first; living rooms and master bedrooms get a second window on a big second wall.
+    const lenOf = (s: WallSide) => (s === 'N' || s === 'S' ? r.w : r.h);
+    const ordered = [...sides].sort((a, b) => lenOf(b) - lenOf(a));
+    const count = (r.type === 'living' || r.type === 'master_bedroom') && ordered.length > 1 && lenOf(ordered[1]) >= 9 ? 2 : 1;
+    for (const side of ordered.slice(0, count)) {
+      const len = lenOf(side);
+      const width = Math.min(rule.width, len * 0.5);
+      if (width < 1.2) continue;
+      const doorsHere = floor.doors.filter((d) => sideOf(r, d) === side);
+      // Centre the window, or slide it to the half of the wall away from a door.
+      let along = 0.5;
+      if (doorsHere.length) {
+        const d = doorsHere[0];
+        const pos = side === 'N' || side === 'S' ? (d.x - r.x) / r.w : (d.y - r.y) / r.h;
+        along = pos < 0.5 ? 0.72 : 0.28;
+      }
+      const horiz = side === 'N' || side === 'S';
+      out.push({
+        x: horiz ? r.x + r.w * along : side === 'W' ? r.x : r.x + r.w,
+        y: horiz ? (side === 'N' ? r.y : r.y + r.h) : r.y + r.h * along,
+        orientation: horiz ? 'h' : 'v',
+        width,
+        roomId: r.id,
+        kind: rule.kind,
+        outward: side === 'N' || side === 'W' ? -1 : 1,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- furniture ----------
+
+interface Ctx {
+  room: PlacedRoom;
+  inner: Rect;
+  blocked: Rect[]; // door swings and clearances
+  placed: Furniture[];
+  doorSides: Set<WallSide>;
+  windowSides: Set<WallSide>;
+  windows: Window[];
+}
+
+const ROT: Record<WallSide, Furniture['rot']> = { N: 0, E: 90, S: 180, W: 270 };
+
+/** Bounding box of an item of `len` (along the wall) x `depth`, pushed against `side`, at offset `t` (0..1) along it. */
+function boxOnWall(inner: Rect, side: WallSide, len: number, depth: number, start: number): Rect {
+  switch (side) {
+    case 'N':
+      return { x: inner.x + start, y: inner.y, w: len, h: depth };
+    case 'S':
+      return { x: inner.x + start, y: inner.y + inner.h - depth, w: len, h: depth };
+    case 'W':
+      return { x: inner.x, y: inner.y + start, w: depth, h: len };
+    case 'E':
+      return { x: inner.x + inner.w - depth, y: inner.y + start, w: depth, h: len };
+  }
+}
+
+function wallLen(inner: Rect, side: WallSide) {
+  return side === 'N' || side === 'S' ? inner.w : inner.h;
+}
+
+function free(ctx: Ctx, box: Rect, ignoreKinds: FurnitureKind[] = []): boolean {
+  const { inner } = ctx;
+  const T = 0.01; // furniture never pokes through a wall
+  if (box.x < inner.x - T || box.y < inner.y - T || box.x + box.w > inner.x + inner.w + T || box.y + box.h > inner.y + inner.h + T) return false;
+  if (ctx.blocked.some((b) => overlaps(b, box))) return false;
+  return !ctx.placed.some((p) => !ignoreKinds.includes(p.kind) && overlaps(p, box));
+}
+
+/** Try to place an item against a wall, scanning from the preferred position outward. */
+function placeOnWall(
+  ctx: Ctx,
+  kind: FurnitureKind,
+  side: WallSide,
+  len: number,
+  depth: number,
+  prefer: 'center' | 'start' | 'end' = 'center',
+  extra: Partial<Furniture> = {},
+): Furniture | null {
+  const L = wallLen(ctx.inner, side);
+  if (len > L + E) return null;
+  const span = L - len;
+  const step = 0.25;
+  const positions: number[] = [];
+  const base = prefer === 'start' ? 0 : prefer === 'end' ? span : span / 2;
+  positions.push(base);
+  for (let d = step; d <= span + step; d += step) {
+    if (base - d >= -E) positions.push(Math.max(0, base - d));
+    if (base + d <= span + E) positions.push(Math.min(span, base + d));
+  }
+  for (const p of positions) {
+    const box = boxOnWall(ctx.inner, side, len, depth, p);
+    if (free(ctx, box)) {
+      const f: Furniture = { kind, ...box, rot: ROT[side], roomId: ctx.room.id, ...extra };
+      ctx.placed.push(f);
+      return f;
+    }
+  }
+  return null;
+}
+
+function placeFree(ctx: Ctx, kind: FurnitureKind, box: Rect, rot: Furniture['rot'] = 0, extra: Partial<Furniture> = {}): Furniture | null {
+  if (!free(ctx, box)) return null;
+  const f: Furniture = { kind, ...box, rot, roomId: ctx.room.id, ...extra };
+  ctx.placed.push(f);
+  return f;
+}
+
+const OPP: Record<WallSide, WallSide> = { N: 'S', S: 'N', E: 'W', W: 'E' };
+const ALL: WallSide[] = ['N', 'E', 'S', 'W'];
+
+/** Walls ordered by preference: no door, no window (for tall items), longest first. */
+function wallsBy(ctx: Ctx, opts: { avoidWindows?: boolean; minLen?: number } = {}): WallSide[] {
+  return [...ALL]
+    .filter((s) => wallLen(ctx.inner, s) >= (opts.minLen ?? 0))
+    .sort((a, b) => {
+      const score = (s: WallSide) => (ctx.doorSides.has(s) ? 20 : 0) + (opts.avoidWindows && ctx.windowSides.has(s) ? 10 : 0) - wallLen(ctx.inner, s);
+      return score(a) - score(b);
+    });
+}
+
+function furnishBedroom(ctx: Ctx) {
+  const { inner, room } = ctx;
+  const short = Math.min(inner.w, inner.h);
+  const master = room.type === 'master_bedroom';
+  const [bw, kind] = master && short >= 11.5 ? [6, 'bed_king' as const] : short >= 9 ? [5, 'bed_queen' as const] : [3, 'bed_single' as const];
+  const bl = 6.5;
+  // Headboard against a wall without a door, leaving at least 2' each side for walking.
+  let bed: Furniture | null = null;
+  for (const side of wallsBy(ctx)) {
+    const depthRoom = side === 'N' || side === 'S' ? inner.h : inner.w;
+    if (depthRoom < bl + 2) continue;
+    bed = placeOnWall(ctx, kind, side, bw, bl, 'center');
+    if (bed) {
+      // Nightstands either side of the headboard.
+      const ns = 1.5;
+      const along = side === 'N' || side === 'S' ? bed.x - inner.x : bed.y - inner.y;
+      for (const off of [along - ns - 0.1, along + bw + 0.1]) {
+        if (off < 0 || off + ns > wallLen(inner, side)) continue;
+        const box = boxOnWall(inner, side, ns, ns, off);
+        placeFree(ctx, 'nightstand', box, ROT[side]);
+      }
+      break;
+    }
+  }
+  if (!bed) placeOnWall(ctx, 'bed_single', wallsBy(ctx)[0], 3, 6.5);
+  // Wardrobe: 2' deep on a wall away from the bed's head, avoiding windows.
+  for (const side of wallsBy(ctx, { avoidWindows: true })) {
+    const wl = Math.min(master ? 7 : 6, wallLen(inner, side) - 1);
+    if (wl < 3) continue;
+    if (placeOnWall(ctx, 'wardrobe', side, wl, 2, 'end') || placeOnWall(ctx, 'wardrobe', side, Math.max(3, wl - 2), 2, 'start')) break;
+  }
+  if (inner.w * inner.h > 170) {
+    const ws = ctx.windowSides.size ? [...ctx.windowSides] : wallsBy(ctx);
+    for (const side of ws) if (placeOnWall(ctx, 'desk', side, 4, 2, 'start')) break;
+  }
+}
+
+function furnishLiving(ctx: Ctx) {
+  const { inner } = ctx;
+  const walls = wallsBy(ctx, { minLen: 6 });
+  let sofaSide: WallSide | null = null;
+  for (const side of walls) {
+    const len = wallLen(inner, side);
+    const depthRoom = side === 'N' || side === 'S' ? inner.h : inner.w;
+    if (depthRoom < 9) continue;
+    const kind = len >= 9 ? 'sofa3' : 'sofa2';
+    if (placeOnWall(ctx, kind, side, kind === 'sofa3' ? 7 : 5, 3, 'center')) {
+      sofaSide = side;
+      break;
+    }
+  }
+  if (!sofaSide) {
+    placeOnWall(ctx, 'sofa2', walls[0] ?? 'N', 5, 3);
+    return;
+  }
+  const sofa = ctx.placed[ctx.placed.length - 1];
+  const horiz = sofaSide === 'N' || sofaSide === 'S';
+  // Coffee table 1'6" in front of the sofa.
+  const ctW = 3.5;
+  const ctD = 2;
+  const gap = 1.5;
+  const ct: Rect = horiz
+    ? { x: sofa.x + sofa.w / 2 - ctW / 2, y: sofaSide === 'N' ? sofa.y + sofa.h + gap : sofa.y - gap - ctD, w: ctW, h: ctD }
+    : { x: sofaSide === 'W' ? sofa.x + sofa.w + gap : sofa.x - gap - ctD, y: sofa.y + sofa.h / 2 - ctW / 2, w: ctD, h: ctW };
+  placeFree(ctx, 'coffee_table', ct, ROT[sofaSide]);
+  // Armchairs on the sides of the coffee table.
+  const a = 2.8;
+  const chairs: Rect[] = horiz
+    ? [
+        { x: ct.x - a - 1, y: ct.y + ct.h / 2 - a / 2, w: a, h: a },
+        { x: ct.x + ct.w + 1, y: ct.y + ct.h / 2 - a / 2, w: a, h: a },
+      ]
+    : [
+        { x: ct.x + ct.w / 2 - a / 2, y: ct.y - a - 1, w: a, h: a },
+        { x: ct.x + ct.w / 2 - a / 2, y: ct.y + ct.h + 1, w: a, h: a },
+      ];
+  const chairRot: Furniture['rot'][] = horiz ? [270, 90] : [0, 180];
+  chairs.forEach((c, i) => placeFree(ctx, 'armchair', c, chairRot[i]));
+  // TV unit on the opposite wall.
+  placeOnWall(ctx, 'tv_unit', OPP[sofaSide], Math.min(5, wallLen(inner, OPP[sofaSide]) - 1), 1.5, 'center');
+}
+
+function furnishDining(ctx: Ctx) {
+  const { inner } = ctx;
+  const long = Math.max(inner.w, inner.h);
+  const short = Math.min(inner.w, inner.h);
+  const options: [number, number, number][] = [
+    [8, 6, 3.5],
+    [6, 5, 3],
+    [4, 3.5, 3],
+    [4, 4, 2.5],
+  ]; // seats, table length, table width
+  const cx = inner.x + inner.w / 2;
+  const cy = inner.y + inner.h / 2;
+  for (const [seats, tl, tw] of options) {
+    const bl = seats >= 6 ? tl + 3 : tl + 0.8; // chairs at the ends only for 6+
+    const bwid = tw + 3.4; // chairs on both long sides
+    if (long < bl + 0.5 || short < bwid) continue;
+    // Both orientations (long axis first), every position on a 0.25' grid, closest to the room centre wins.
+    for (const horiz of inner.w >= inner.h ? [true, false] : [false, true]) {
+      const w = horiz ? bl : bwid;
+      const h = horiz ? bwid : bl;
+      if (w > inner.w || h > inner.h) continue;
+      const spots: Rect[] = [];
+      const steps = (span: number) => [...Array.from({ length: Math.floor(Math.max(0, span) / 0.25) + 1 }, (_, i) => i * 0.25), Math.max(0, span)];
+      for (const dx of steps(inner.w - w)) for (const dy of steps(inner.h - h)) spots.push({ x: inner.x + dx, y: inner.y + dy, w, h });
+      spots.sort((a, b) => Math.hypot(a.x + w / 2 - cx, a.y + h / 2 - cy) - Math.hypot(b.x + w / 2 - cx, b.y + h / 2 - cy));
+      for (const box of spots) if (placeFree(ctx, 'dining_table', box, horiz ? 0 : 90, { seats })) return;
+    }
+  }
+}
+
+function furnishKitchen(ctx: Ctx) {
+  const { inner } = ctx;
+  const d = 2; // counter depth
+  // L-shaped platform: main run on a wall without a door (prefer the window wall for the sink), return leg on a neighbour.
+  const walls = wallsBy(ctx).filter((s) => wallLen(inner, s) >= 5);
+  const main = walls.find((s) => ctx.windowSides.has(s) && !ctx.doorSides.has(s)) ?? walls[0];
+  if (!main) return;
+  const run = placeOnWall(ctx, 'counter', main, wallLen(inner, main), d, 'center') ?? placeOnWall(ctx, 'counter', main, wallLen(inner, main) - 3, d, 'start');
+  if (!run) return;
+  const horiz = main === 'N' || main === 'S';
+  // Sink in front of the window (or centre), hob 2' away on the same run.
+  const win = ctx.windows.find((w) => (horiz ? w.orientation === 'h' : w.orientation === 'v') && Math.abs((horiz ? w.y : w.x) - (horiz ? (main === 'N' ? ctx.room.y : ctx.room.y + ctx.room.h) : main === 'W' ? ctx.room.x : ctx.room.x + ctx.room.w)) < E);
+  const runStart = horiz ? run.x : run.y;
+  const runLen = horiz ? run.w : run.h;
+  if (runLen < 3.4) return; // too short for a sink
+  const sinkLen = 3;
+  let sinkAt = win ? (horiz ? win.x : win.y) - sinkLen / 2 : runStart + runLen * 0.3 - sinkLen / 2;
+  sinkAt = Math.min(Math.max(sinkAt, runStart + 0.2), runStart + runLen - sinkLen - 0.2);
+  const sink: Rect = horiz ? { x: sinkAt, y: run.y, w: sinkLen, h: d } : { x: run.x, y: sinkAt, w: d, h: sinkLen };
+  ctx.placed.push({ kind: 'sink_kitchen', ...sink, rot: ROT[main], roomId: ctx.room.id });
+  const hobLen = 2.5;
+  const after = sinkAt + sinkLen + 1.5;
+  const before = sinkAt - 1.5 - hobLen;
+  const hobAt = after + hobLen <= runStart + runLen - 0.2 ? after : before >= runStart + 0.2 ? before : null;
+  if (hobAt !== null) {
+    const hob: Rect = horiz ? { x: hobAt, y: run.y, w: hobLen, h: d } : { x: run.x, y: hobAt, w: d, h: hobLen };
+    ctx.placed.push({ kind: 'hob', ...hob, rot: ROT[main], roomId: ctx.room.id });
+  }
+  // Return leg of the L on a side wall, then the fridge at its end.
+  for (const side of (horiz ? ['W', 'E'] : ['N', 'S']) as WallSide[]) {
+    if (ctx.doorSides.has(side)) continue;
+    const L = wallLen(inner, side) - d - 0.2;
+    if (L < 3) continue;
+    const prefer = (main === 'N' || main === 'W') ? 'start' : 'end';
+    const legLen = Math.min(L, 6);
+    const off = prefer === 'start' ? d : wallLen(inner, side) - d - legLen;
+    const box = boxOnWall(inner, side, legLen, d, off);
+    if (placeFree(ctx, 'counter', box, ROT[side])) break;
+  }
+  // Fridge: a free 2.5' square against any wall, near the door side.
+  for (const side of [...ALL].sort((a, b) => Number(ctx.doorSides.has(b)) - Number(ctx.doorSides.has(a))))
+    if (placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'end') || placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'start')) break;
+}
+
+function furnishBath(ctx: Ctx) {
+  const { inner, room } = ctx;
+  const area = inner.w * inner.h;
+  const walls = wallsBy(ctx);
+  // WC on a wall away from the door, at the far end.
+  const wcSide = walls[0];
+  placeOnWall(ctx, 'wc', wcSide, 1.6, 2.3, 'end') ?? placeOnWall(ctx, 'wc', wcSide, 1.6, 2.3, 'start') ?? placeOnWall(ctx, 'wc', walls[1], 1.6, 2.3, 'end');
+  // Basin near the door.
+  for (const side of [...ALL].sort((a, b) => Number(ctx.doorSides.has(b)) - Number(ctx.doorSides.has(a))))
+    if (placeOnWall(ctx, 'basin', side, 1.8, 1.4, 'start') || placeOnWall(ctx, 'basin', side, 1.8, 1.4, 'end')) break;
+  // Shower area in a corner if the bathroom is big enough.
+  if (room.type === 'bathroom' && area >= 26) {
+    const s = Math.min(3, Math.min(inner.w, inner.h) - 0.2);
+    const corners: Rect[] = [
+      { x: inner.x, y: inner.y, w: s, h: s },
+      { x: inner.x + inner.w - s, y: inner.y, w: s, h: s },
+      { x: inner.x, y: inner.y + inner.h - s, w: s, h: s },
+      { x: inner.x + inner.w - s, y: inner.y + inner.h - s, w: s, h: s },
+    ];
+    for (const c of corners) if (placeFree(ctx, 'shower', c, 0)) break;
+  }
+}
+
+function furnishStudy(ctx: Ctx) {
+  const ws = ctx.windowSides.size ? [...ctx.windowSides] : wallsBy(ctx);
+  let desk: Furniture | null = null;
+  for (const side of ws) if ((desk = placeOnWall(ctx, 'desk', side, Math.min(5, wallLen(ctx.inner, side) - 0.5), 2, 'center'))) break;
+  if (desk) {
+    const side = (['N', 'E', 'S', 'W'] as WallSide[]).find((s) => ROT[s] === desk!.rot)!;
+    const c = 1.7;
+    const horiz = side === 'N' || side === 'S';
+    const chair: Rect = horiz
+      ? { x: desk.x + desk.w / 2 - c / 2, y: side === 'N' ? desk.y + desk.h + 0.2 : desk.y - c - 0.2, w: c, h: c }
+      : { x: side === 'W' ? desk.x + desk.w + 0.2 : desk.x - c - 0.2, y: desk.y + desk.h / 2 - c / 2, w: c, h: c };
+    placeFree(ctx, 'chair', chair, ROT[side]);
+  }
+  for (const side of wallsBy(ctx, { avoidWindows: true })) if (placeOnWall(ctx, 'bookshelf', side, Math.min(4, wallLen(ctx.inner, side) - 0.5), 1.2, 'center')) break;
+}
+
+function furnishSmall(ctx: Ctx) {
+  const { room, inner } = ctx;
+  const side = wallsBy(ctx)[0];
+  if (room.type === 'pooja') placeOnWall(ctx, 'pooja_unit', side, Math.min(3, wallLen(inner, side) - 0.4), 1.5, 'center');
+  if (room.type === 'store') {
+    for (const s of wallsBy(ctx).slice(0, 2)) placeOnWall(ctx, 'shelves', s, wallLen(inner, s) - 0.2, 1.5, 'center');
+  }
+  if (room.type === 'utility') {
+    placeOnWall(ctx, 'washing_machine', side, 2, 2, 'start');
+    placeOnWall(ctx, 'utility_sink', side, 2, 1.6, 'end');
+  }
+}
+
+/** Door swing squares and a 2' clearance in front of openings, on the room's side of the wall. */
+function doorZones(room: PlacedRoom, inner: Rect, doors: Door[]): { zones: Rect[]; sides: Set<WallSide> } {
+  const zones: Rect[] = [];
+  const sides = new Set<WallSide>();
+  for (const d of doors) {
+    const side = sideOf(room, d);
+    if (!side) continue;
+    sides.add(side);
+    // Full swing square on the side the leaf opens into; a 2' approach strip elsewhere.
+    const swingsHere = d.kind !== 'opening' && (d.into === room.id || d.external);
+    const depth = !swingsHere ? 2 : d.kind === 'double' ? d.width / 2 + 0.3 : d.width + 0.3;
+    const half = d.width / 2 + 0.2;
+    if (side === 'N') zones.push({ x: d.x - half, y: inner.y, w: half * 2, h: depth });
+    if (side === 'S') zones.push({ x: d.x - half, y: inner.y + inner.h - depth, w: half * 2, h: depth });
+    if (side === 'W') zones.push({ x: inner.x, y: d.y - half, w: depth, h: half * 2 });
+    if (side === 'E') zones.push({ x: inner.x + inner.w - depth, y: d.y - half, w: depth, h: half * 2 });
+  }
+  return { zones, sides };
+}
+
+export function furnishFloor(floor: FloorPlan, building: Rect): Furniture[] {
+  const all: Furniture[] = [];
+  for (const room of floor.rooms) {
+    const inner = interior(room, building);
+    const { zones, sides } = doorZones(room, inner, floor.doors);
+    const windows = floor.windows.filter((w) => w.roomId === room.id);
+    const ctx: Ctx = {
+      room,
+      inner,
+      blocked: zones,
+      placed: [],
+      doorSides: sides,
+      windowSides: new Set(windows.map((w) => sideOf(room, w)).filter((s): s is WallSide => !!s)),
+      windows,
+    };
+    switch (room.type) {
+      case 'master_bedroom':
+      case 'bedroom':
+        furnishBedroom(ctx);
+        break;
+      case 'living':
+        furnishLiving(ctx);
+        break;
+      case 'dining':
+        furnishDining(ctx);
+        break;
+      case 'kitchen':
+        furnishKitchen(ctx);
+        break;
+      case 'bathroom':
+      case 'toilet':
+        furnishBath(ctx);
+        break;
+      case 'study':
+        furnishStudy(ctx);
+        break;
+      case 'pooja':
+      case 'store':
+      case 'utility':
+        furnishSmall(ctx);
+        break;
+    }
+    all.push(...ctx.placed);
+  }
+  return all;
+}
+
+/** Cars in the parking bay and planting in the lawn. */
+export function furnishSite(open: OpenSpace[], cars: number): Furniture[] {
+  const out: Furniture[] = [];
+  for (const o of open) {
+    if (o.kind === 'parking' && cars > 0) {
+      const alongX = o.w >= o.h;
+      const L = 13.5;
+      const W = 5.8;
+      const long = alongX ? o.w : o.h;
+      const short = alongX ? o.h : o.w;
+      const parallel = short < L; // cars parked along the long side of the bay
+      for (let i = 0; i < cars; i++) {
+        if (parallel) {
+          const slot = long / cars;
+          if (slot < L) break;
+          const s = (alongX ? o.x : o.y) + slot * i + (slot - L) / 2;
+          out.push(alongX ? { kind: 'car', x: s, y: o.y + (o.h - W) / 2, w: L, h: W, rot: 90 } : { kind: 'car', x: o.x + (o.w - W) / 2, y: s, w: W, h: L, rot: 0 });
+        } else {
+          const slot = long / cars;
+          if (slot < W + 1) break;
+          const s = (alongX ? o.x : o.y) + slot * i + (slot - W) / 2;
+          out.push(alongX ? { kind: 'car', x: s, y: o.y + (o.h - L) / 2, w: W, h: L, rot: 0 } : { kind: 'car', x: o.x + (o.w - L) / 2, y: s, w: L, h: W, rot: 90 });
+        }
+      }
+    }
+    if (o.kind === 'lawn') {
+      const t = Math.min(4, Math.min(o.w, o.h) * 0.6);
+      if (t >= 2.5) out.push({ kind: 'tree', x: o.x + o.w - t - 0.6, y: o.y + 0.6, w: t, h: t, rot: 0 });
+      const s = 1.6;
+      const n = Math.floor((Math.max(o.w, o.h) - t - 2) / 4);
+      for (let i = 0; i < n; i++) {
+        const horiz = o.w >= o.h;
+        out.push({
+          kind: 'shrub',
+          x: horiz ? o.x + 1 + i * 4 : o.x + 0.5,
+          y: horiz ? o.y + o.h - s - 0.5 : o.y + 1 + i * 4 + t,
+          w: s,
+          h: s,
+          rot: 0,
+        });
+      }
+    }
+  }
+  return out;
+}

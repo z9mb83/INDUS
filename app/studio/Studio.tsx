@@ -1,0 +1,624 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Columns3, Download, History, Loader2, Plus, Redo2, Undo2, X } from 'lucide-react';
+import PlanView from '../components/PlanView';
+import PlanCanvas from '../components/PlanCanvas';
+import RoomDetails from '../components/RoomDetails';
+import PlotForm, { type FormState } from '../components/PlotForm';
+import AgentTrace, { type TraceStep } from '../components/AgentTrace';
+import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
+import ReviewPanel from '../components/ReviewPanel';
+import type { AgentEvent, Layout } from '@/lib/schema';
+import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
+import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
+
+const EXAMPLES = [
+  '30x40 east-facing 2BHK, kitchen in southeast, bigger lawn',
+  '40x60 north-facing 3BHK with pooja room and study, attached bathrooms, 1 car parking',
+  '30x50 west-facing 4BHK duplex, 2 car parking separate from lawn',
+];
+
+const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
+const DEFAULT_FORM: FormState = { width: 30, depth: 40, roadSide: 'E', floors: 1 };
+
+export default function Studio() {
+  const params = useSearchParams();
+  const [sessionId, setSessionId] = useState(newId);
+  const [createdAt, setCreatedAt] = useState(() => Date.now());
+  const [form, setForm] = useState<FormState>(DEFAULT_FORM);
+  const [input, setInput] = useState(params.get('prompt') ?? '');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [current, setCurrent] = useState(-1);
+  const [trace, setTrace] = useState<TraceStep[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [startedAt, setStartedAt] = useState(0);
+  const [variant, setVariant] = useState(0);
+  const [floor, setFloor] = useState(0);
+  const [hover, setHover] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [showFurniture, setShowFurniture] = useState(true);
+  const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
+  const [recent, setRecent] = useState<ReturnType<typeof listSessions>>([]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const chatEnd = useRef<HTMLDivElement>(null);
+
+  const version = versions[current];
+  const layouts = version?.layouts ?? [];
+  const hasPlan = layouts.length > 0;
+  const layout: Layout | undefined = layouts[Math.min(variant, layouts.length - 1)];
+  const floorIdx = layout ? Math.min(floor, layout.floors.length - 1) : 0;
+
+  // ---- persistence: restore the last plan on load (unless a new prompt came in the URL), autosave after changes ----
+  const restore = useCallback((s: Session) => {
+    setSessionId(s.id);
+    setCreatedAt(s.createdAt);
+    setForm(s.form);
+    setMessages(s.messages);
+    setVersions(s.versions);
+    setCurrent(s.current);
+    setVariant(0);
+    setFloor(0);
+    setSelected(null);
+    setCompare(false);
+    setTrace([]);
+  }, []);
+
+  useEffect(() => {
+    const id = params.get('session');
+    const s = id ? loadSession(id) : params.get('prompt') ? undefined : latestSession();
+    if (s) restore(s);
+    setRecent(listSessions());
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then(setProvider)
+      .catch(() => setProvider(null));
+    // Only on first load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!versions.length) return;
+    saveSession({ id: sessionId, title: titleFor(versions[0].prompt), createdAt, updatedAt: Date.now(), form, messages, versions, current });
+  }, [sessionId, createdAt, form, messages, versions, current]);
+
+  useEffect(() => {
+    chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, busy]);
+
+  // ---- running the agents ----
+  async function run(text: string, mode: 'plan' | 'refine') {
+    const prompt = text.trim();
+    if (!prompt || busy) return;
+    const base = version;
+    const t0 = Date.now();
+    setBusy(true);
+    setStartedAt(t0);
+    setInput('');
+    setTrace([]);
+    setSelected(null);
+    setCompare(false);
+    setMessages((m) => [...m, { role: 'user', text: prompt }]);
+    let gotResult = false;
+    const onEvent = (ev: AgentEvent) => {
+      if (ev.type === 'step') {
+        setTrace((t) => {
+          const next = [...t];
+          if (ev.status === 'start') next.push({ node: ev.node, status: 'running', detail: ev.detail });
+          else {
+            const idx = next.map((s) => s.node).lastIndexOf(ev.node);
+            if (idx >= 0 && next[idx].status === 'running') next[idx] = { node: ev.node, status: ev.status, detail: ev.detail };
+            else next.push({ node: ev.node, status: ev.status, detail: ev.detail });
+          }
+          return next;
+        });
+      } else if (ev.type === 'plot') {
+        if (mode === 'plan') setForm({ width: ev.plot.width, depth: ev.plot.depth, roadSide: ev.plot.roadSide, floors: ev.plot.floors });
+      } else if (ev.type === 'result') {
+        gotResult = true;
+        const v: Version = { prompt, at: Date.now(), requirements: ev.requirements, constraints: ev.constraints, layouts: ev.layouts, citations: ev.citations, explanation: ev.explanation };
+        // A change made from an older version replaces the versions after it, like undo in an editor.
+        setVersions((vs) => {
+          const kept = mode === 'refine' ? vs.slice(0, current + 1) : [];
+          setCurrent(kept.length);
+          return [...kept, v];
+        });
+        setVariant(0);
+        setFloor(0);
+        if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
+        setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
+        if (ev.provider) recordDuration(ev.provider, Date.now() - t0);
+      } else if (ev.type === 'error') {
+        setMessages((m) => [...m, { role: 'error', text: ev.message }]);
+      }
+    };
+    try {
+      const res = await fetch('/api/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, prompt, form, requirements: mode === 'refine' ? base?.requirements : undefined, constraints: mode === 'refine' ? base?.constraints : undefined }),
+      });
+      if (!res.ok || !res.body) {
+        const err = await res.json().catch(() => ({ error: res.statusText }));
+        throw new Error(err.error ?? `Request failed (${res.status})`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line) onEvent(JSON.parse(line) as AgentEvent);
+        }
+      }
+      if (!gotResult) throw new Error('The connection closed before the plan was ready. Please try again.');
+    } catch (e) {
+      setMessages((m) => [...m, { role: 'error', text: (e as Error).message }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function newPlan() {
+    setSessionId(newId());
+    setCreatedAt(Date.now());
+    setVersions([]);
+    setCurrent(-1);
+    setMessages([]);
+    setTrace([]);
+    setSelected(null);
+    setCompare(false);
+    setForm(DEFAULT_FORM);
+    setRecent(listSessions());
+  }
+
+  const goTo = useCallback(
+    (i: number) => {
+      if (i < 0 || i >= versions.length || i === current) return;
+      setCurrent(i);
+      setVariant(0);
+      setSelected(null);
+      // Stepping through history replaces the previous "Showing version" note instead of stacking them.
+      setMessages((m) => {
+        const note: ChatMessage = { role: 'note', text: `Showing version ${i + 1}: “${versions[i].prompt}”` };
+        const last = m.at(-1);
+        return last?.role === 'note' && last.text.startsWith('Showing version') ? [...m.slice(0, -1), note] : [...m, note];
+      });
+    },
+    [versions, current],
+  );
+
+  // Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z for undo/redo, outside text fields.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || busy) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      e.preventDefault();
+      goTo(e.shiftKey ? current + 1 : current - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goTo, current, busy]);
+
+  const submit = () => run(input, hasPlan ? 'refine' : 'plan');
+  const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
+  const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
+
+  return (
+    <div className="flex min-h-screen flex-col xl:h-screen">
+      <header className="flex items-center justify-between border-b border-line bg-card px-4 py-2.5">
+        <Link href="/" className="flex items-center gap-2">
+          <div className="grid h-7 w-7 place-items-center rounded-md bg-ink font-display text-paper">I</div>
+          <span className="font-display text-lg tracking-tight">INDUS</span>
+          <span className="hidden text-sm text-ink-3 sm:inline">Studio</span>
+        </Link>
+        <div className="flex items-center gap-2 text-xs">
+          {provider && (
+            <span className={`hidden rounded-full border px-2.5 py-1 sm:inline ${provider.configured ? 'border-line text-ink-2' : 'border-warn/40 text-warn'}`} title="Model serving the agents">
+              {provider.label}
+              {!provider.configured && ' · key missing, using rules'}
+            </span>
+          )}
+          {hasPlan && (
+            <button onClick={newPlan} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-ink-2 hover:border-ink/30" disabled={busy}>
+              <Plus className="h-3 w-3" /> New plan
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.05rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
+        {/* Left: plot, conversation, refinements */}
+        <aside className="flex flex-col border-line bg-card lg:min-h-0 lg:border-r">
+          <div className="border-b border-line p-4">
+            <PlotForm value={form} onChange={setForm} disabled={busy || hasPlan} />
+            {hasPlan && <p className="mt-2 text-xs text-ink-3">The plot is fixed for this plan. Start a new plan to change it.</p>}
+          </div>
+          <div className="scrollbar-thin max-h-[45vh] flex-1 space-y-3 overflow-y-auto p-4 lg:max-h-none lg:min-h-0">
+            {messages.length === 0 && !busy && (
+              <p className="text-sm leading-relaxed text-ink-2">
+                Set the plot size and road side, then describe the home in the box in the middle. Values you write there (like “40x60 north facing”) override these fields.
+              </p>
+            )}
+            {messages.map((m, i) =>
+              m.role === 'note' ? (
+                <p key={i} className="text-center text-[11px] text-ink-3">
+                  {m.text}
+                </p>
+              ) : (
+                <div
+                  key={i}
+                  className={
+                    m.role === 'user'
+                      ? 'ml-8 rounded-2xl rounded-br-sm bg-ink px-3.5 py-2.5 text-sm text-paper'
+                      : m.role === 'error'
+                        ? 'mr-4 rounded-2xl rounded-bl-sm border border-err/30 bg-err/5 px-3.5 py-2.5 text-sm text-err'
+                        : 'mr-4 rounded-2xl rounded-bl-sm border border-line bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-ink'
+                  }
+                >
+                  {m.text}
+                </div>
+              ),
+            )}
+            {busy && hasPlan && (
+              <div className="mr-4 flex items-center gap-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink-2">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" /> Updating the plan…
+              </div>
+            )}
+            <div ref={chatEnd} />
+          </div>
+          {hasPlan && (
+            <div className="border-t border-line p-3">
+              {!busy && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {REFINE_EXAMPLES.map((e) => (
+                    <button key={e} onClick={() => run(e, 'refine')} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:text-accent">
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="Ask for a change, e.g. “bigger lawn, kitchen next to dining”" label="Refine plan" />
+            </div>
+          )}
+        </aside>
+
+        {/* Centre: start, progress, plan or compare */}
+        <main className="flex min-h-[75vh] flex-col lg:min-h-0">
+          {hasPlan && layout ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card/60 px-3 py-2">
+                <div className="flex items-center gap-1">
+                  {layouts.map((l, i) => (
+                    <button
+                      key={l.id}
+                      onClick={() => {
+                        setVariant(i);
+                        setSelected(null);
+                        setCompare(false);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-sm ${i === variant && !compare ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-paper-2'}`}
+                    >
+                      {l.name} <span className={`ml-1 font-mono text-xs ${i === variant && !compare ? 'text-paper/70' : 'text-ink-3'}`}>{l.scores.overall}</span>
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => setCompare((c) => !c)}
+                    className={`ml-1 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-white' : 'border border-line text-ink-2 hover:border-ink/30'}`}
+                    title="See the three variants side by side"
+                  >
+                    <Columns3 className="h-3.5 w-3.5" /> Compare
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {layout.floors.length > 1 && (
+                    <div className="flex rounded-lg border border-line p-0.5">
+                      {layout.floors.map((f) => (
+                        <button
+                          key={f.level}
+                          onClick={() => {
+                            setFloor(f.level);
+                            setSelected(null);
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-white' : 'text-ink-2'}`}
+                        >
+                          {f.level === 0 ? 'Ground' : `Floor ${f.level}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
+                    <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[#c2552d]" />
+                    Furniture
+                  </label>
+                  <Versions versions={versions} current={current} onGo={goTo} disabled={busy} />
+                  <ExportMenu
+                    items={[
+                      { group: 'CAD drawing (DXF)', label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, floorIdx, 'in', `${fileBase}.dxf`) },
+                      { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, floorIdx, 'mm', `${fileBase}-mm.dxf`) },
+                      { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}.png`) },
+                      { label: 'Blueprint PNG', hint: 'White on blue', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}-blueprint.png`, true) },
+                      { label: 'SVG', hint: 'Vector, as shown', fn: () => svgRef.current && downloadSvg(svgRef.current, `${fileBase}.svg`) },
+                      { label: 'Blueprint SVG', hint: 'Vector, white on blue', fn: () => svgRef.current && downloadSvg(svgRef.current, `${fileBase}-blueprint.svg`, true) },
+                      { group: 'Data', label: 'JSON', hint: 'Rooms, doors, scores', fn: () => downloadJson({ requirements: version.requirements, constraints: version.constraints, layout, citations: version.citations }, `${fileBase}.json`) },
+                    ]}
+                  />
+                </div>
+              </div>
+              {compare ? (
+                <CompareGrid
+                  layouts={layouts}
+                  floor={floorIdx}
+                  onPick={(i) => {
+                    setVariant(i);
+                    setCompare(false);
+                  }}
+                />
+              ) : (
+                <div className="blueprint-grid relative flex-1 lg:min-h-0">
+                  <PlanCanvas
+                    resetKey={`${current}-${variant}-${floorIdx}`}
+                    overlay={
+                      <>
+                        {selected && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
+                        {busy && (
+                          <div className="absolute left-1/2 top-3 -translate-x-1/2">
+                            <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact />
+                          </div>
+                        )}
+                        {!selected && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
+                      </>
+                    }
+                  >
+                    <div className={`h-full w-full p-3 transition-opacity ${busy ? 'opacity-40' : ''}`}>
+                      <PlanView
+                        ref={svgRef}
+                        layout={layout}
+                        floor={floorIdx}
+                        highlight={hover}
+                        onHover={setHover}
+                        showFurniture={showFurniture}
+                        selected={selected}
+                        onSelect={(id) => setSelected((s) => (s === id ? null : id))}
+                      />
+                    </div>
+                  </PlanCanvas>
+                </div>
+              )}
+            </>
+          ) : busy ? (
+            <div className="blueprint-grid grid flex-1 place-items-center p-8">
+              <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} />
+            </div>
+          ) : (
+            <div className="blueprint-grid flex flex-1 items-center justify-center overflow-y-auto p-6">
+              <div className="w-full max-w-2xl">
+                <h1 className="font-display text-4xl tracking-tight">Describe your home</h1>
+                <p className="mt-2 text-sm text-ink-2">Plot size, facing, rooms, where you want them, lawn and parking. The agents draw three plans with walls, doors, windows and furniture.</p>
+                <div className="mt-5 rounded-2xl border border-line bg-card p-2 shadow-sm">
+                  <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="e.g. 40x60 north-facing 3BHK with pooja room, kitchen in south-east, 1 car parking and a big lawn" label="Generate plan" big />
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {EXAMPLES.map((e) => (
+                    <button key={e} onClick={() => setInput(e)} className="rounded-full border border-line bg-card px-3 py-1.5 text-left text-xs text-ink-2 hover:border-accent hover:text-ink">
+                      {e}
+                    </button>
+                  ))}
+                </div>
+                {others.length > 0 && (
+                  <div className="mt-8">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-3">Recent plans</h2>
+                    <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+                      {others.map((r) => (
+                        <li key={r.id} className="group flex items-center">
+                          <button
+                            onClick={() => {
+                              const s = loadSession(r.id);
+                              if (s) restore(s);
+                            }}
+                            className="flex flex-1 items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-paper"
+                          >
+                            <span className="truncate text-sm">{r.title}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-ink-3">
+                              {r.form.width}×{r.form.depth} · {timeAgo(r.updatedAt)}
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              deleteSession(r.id);
+                              setRecent(listSessions());
+                            }}
+                            className="px-3 text-ink-3 opacity-0 hover:text-err group-hover:opacity-100"
+                            aria-label={`Delete ${r.title}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* Right: review and agent trace */}
+        <aside className="scrollbar-thin space-y-5 border-t border-line bg-card p-4 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
+          {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
+                const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
+                if (lv >= 0) setFloor(lv);
+                setCompare(false);
+                setSelected(id);
+              }}
+            />}
+          <AgentTrace steps={trace} busy={busy} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = false }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; placeholder: string; label: string; big?: boolean }) {
+  return (
+    <div className={`flex items-end gap-2 rounded-xl bg-paper p-2 ${big ? '' : 'border border-line focus-within:border-ink/40'}`}>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            onSubmit();
+          }
+        }}
+        rows={big ? 3 : 2}
+        placeholder={placeholder}
+        aria-label={label}
+        className={`max-h-48 flex-1 resize-none bg-transparent px-1.5 outline-none placeholder:text-ink-3 ${big ? 'min-h-[76px] text-base' : 'min-h-[44px] text-sm'}`}
+        disabled={busy}
+        autoFocus={big}
+      />
+      <button
+        onClick={onSubmit}
+        disabled={busy || !value.trim()}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent font-medium text-white hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
+        aria-label={label}
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : big ? <>{label} <ArrowUp className="h-4 w-4" /></> : <ArrowUp className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
+
+function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: number; onPick: (i: number) => void }) {
+  return (
+    <div className="blueprint-grid grid flex-1 gap-3 overflow-y-auto p-3 lg:min-h-0 lg:grid-cols-3">
+      {layouts.map((l, i) => {
+        const issues = l.issues.filter((x) => x.severity !== 'info');
+        return (
+          <button key={l.id} onClick={() => onPick(i)} className="group flex min-h-[320px] flex-col rounded-xl border border-line bg-card p-3 text-left shadow-sm hover:border-accent">
+            <div className="flex items-baseline justify-between">
+              <span className="font-display text-lg">{l.name}</span>
+              <span className="font-display text-2xl">
+                {l.scores.overall}
+                <span className="text-sm text-ink-3">/100</span>
+              </span>
+            </div>
+            <p className="text-xs text-ink-3">
+              {l.strategy} · {Math.round(l.builtArea)} sq ft footprint
+            </p>
+            <div className="my-2 min-h-0 flex-1">
+              <PlanView layout={l} floor={Math.min(floor, l.floors.length - 1)} showFurniture compact />
+            </div>
+            <div className="grid grid-cols-4 gap-1 text-center text-[10px] text-ink-3">
+              {(
+                [
+                  ['placement', 'Zoning'],
+                  ['adjacency', 'Access'],
+                  ['proportions', 'Sizes'],
+                  ['spaceUse', 'Space'],
+                ] as const
+              ).map(([k, n]) => (
+                <div key={k} className="rounded bg-paper py-1">
+                  <div className="font-mono text-xs text-ink">{l.scores[k]}</div>
+                  {n}
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-ink-2">{issues.length ? `${issues.length} thing${issues.length > 1 ? 's' : ''} to review: ${issues[0].message}` : 'All rule checks pass.'}</p>
+            <span className="mt-2 text-xs font-medium text-accent opacity-0 group-hover:opacity-100">Open this variant →</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Versions({ versions, current, onGo, disabled }: { versions: Version[]; current: number; onGo: (i: number) => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (versions.length === 0) return null;
+  return (
+    <div className="relative flex items-center rounded-lg border border-line">
+      <button onClick={() => onGo(current - 1)} disabled={disabled || current <= 0} className="grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Undo last change (Ctrl+Z)" aria-label="Undo">
+        <Undo2 className="h-3.5 w-3.5" />
+      </button>
+      <button onClick={() => setOpen((o) => !o)} className="inline-flex h-7 items-center gap-1 border-x border-line px-2 text-xs text-ink-2 hover:bg-paper-2" title="Version history">
+        <History className="h-3.5 w-3.5" /> v{current + 1}/{versions.length}
+      </button>
+      <button onClick={() => onGo(current + 1)} disabled={disabled || current >= versions.length - 1} className="grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+        <Redo2 className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-20 mt-1 w-72 overflow-hidden rounded-lg border border-line bg-card shadow-lg" onMouseLeave={() => setOpen(false)}>
+          <p className="border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Versions</p>
+          {versions.map((v, i) => (
+            <button
+              key={i}
+              disabled={disabled}
+              onClick={() => {
+                onGo(i);
+                setOpen(false);
+              }}
+              className={`flex w-full items-start gap-2 px-3 py-2 text-left text-xs hover:bg-paper-2 ${i === current ? 'bg-accent-soft/60' : ''}`}
+            >
+              <span className="font-mono text-ink-3">v{i + 1}</span>
+              <span className="flex-1">
+                <span className="line-clamp-2">{v.prompt}</span>
+                <span className="text-ink-3">
+                  best {v.layouts[0]?.scores.overall}/100 · {timeAgo(v.at)}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ExportItem {
+  group?: string;
+  label: string;
+  hint: string;
+  fn: () => void;
+}
+
+function ExportMenu({ items }: { items: ExportItem[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs text-paper hover:bg-ink/90">
+        <Download className="h-3.5 w-3.5" /> Export
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-1 w-60 overflow-hidden rounded-lg border border-line bg-card py-1 shadow-lg" onMouseLeave={() => setOpen(false)}>
+          {items.map((it) => (
+            <div key={it.label}>
+              {it.group && <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-3">{it.group}</p>}
+              <button
+                onClick={() => {
+                  it.fn();
+                  setOpen(false);
+                }}
+                className="flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-paper-2"
+              >
+                <span>{it.label}</span>
+                <span className="text-[11px] text-ink-3">{it.hint}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

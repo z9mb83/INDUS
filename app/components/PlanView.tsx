@@ -1,0 +1,321 @@
+'use client';
+
+import { forwardRef } from 'react';
+import type { Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
+import { interior } from '@/lib/solver/furniture';
+import { plotSize } from '@/lib/solver/geometry';
+import { ftIn } from './format';
+import { DoorSymbol, FurnitureSymbol, INK, StairSymbol, WindowSymbol } from './symbols';
+
+/** Floor finishes: plain floor for dry rooms, tile tint for wet and service rooms. */
+const FLOOR: Partial<Record<RoomType, string>> = {
+  bathroom: '#eef3f4',
+  toilet: '#eef3f4',
+  kitchen: '#f6f3ee',
+  utility: '#f2f2ee',
+  staircase: '#f7f6f3',
+};
+const FLOOR_DEFAULT = '#ffffff';
+const PAPER = '#fffdf8';
+const WALL_FILL = '#2a2e37';
+
+
+/** Centre for a label of size w x h inside `inner`: the spot nearest the middle that covers the least furniture. */
+function labelSpot(inner: Rect, w: number, h: number, items: Rect[]): [number, number] {
+  const mx = inner.x + inner.w / 2;
+  const my = inner.y + inner.h / 2;
+  if (!items.length) return [mx, my];
+  let best: [number, number] = [mx, my];
+  let bestCost = Infinity;
+  const xs = Math.max(0, inner.w - w);
+  const ys = Math.max(0, inner.h - h);
+  for (let i = 0; i <= 12; i++)
+    for (let j = 0; j <= 12; j++) {
+      const x = inner.x + (inner.w - xs) / 2 - w / 2 + (xs * i) / 12;
+      const y = inner.y + (inner.h - ys) / 2 - h / 2 + (ys * j) / 12;
+      let cover = 0;
+      for (const f of items) {
+        const ox = Math.min(x + w, f.x + f.w + 0.2) - Math.max(x, f.x - 0.2);
+        const oy = Math.min(y + h, f.y + f.h + 0.2) - Math.max(y, f.y - 0.2);
+        if (ox > 0 && oy > 0) cover += ox * oy;
+      }
+      const cost = cover * 10 + Math.hypot(x + w / 2 - mx, y + h / 2 - my);
+      if (cost < bestCost) (bestCost = cost), (best = [x + w / 2, y + h / 2]);
+    }
+  return best;
+}
+
+function RoomLabel({ r, inner, items }: { r: PlacedRoom; inner: Rect; items: Rect[] }) {
+  const short = Math.min(inner.w, inner.h);
+  const font = Math.max(0.6, Math.min(0.95, short / 8));
+  const name = r.label.replace(/^Bath \((.*)\)$/, 'Bath').toUpperCase();
+  const dims = short > 4.5;
+  const boxW = Math.max(name.length * font * 0.72, dims ? 15 * font * 0.78 * 0.6 : 0);
+  const boxH = font * (dims ? 2.3 : 1.2);
+  const [cx, cyMid] = labelSpot(inner, boxW, boxH, items);
+  const cy = cyMid + (dims ? 0 : font * 0.35);
+  const halo = { paintOrder: 'stroke' as const, stroke: '#ffffff', strokeWidth: font * 0.35, strokeLinejoin: 'round' as const };
+  return (
+    <g style={{ fontFamily: 'var(--font-sans)', pointerEvents: 'none' }}>
+      <text x={cx} y={cy - font * 0.15} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={font * 0.06} fill={INK} style={halo}>
+        {name}
+      </text>
+      {dims && (
+        <text x={cx} y={cy + font * 1.05} textAnchor="middle" fontSize={font * 0.78} fill="#3c4250" style={{ ...halo, fontFamily: 'var(--font-mono)' }}>
+          {ftIn(inner.w)} × {ftIn(inner.h)}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** Dimension line with architectural ticks. */
+function Dim({ x1, y1, x2, y2, label, offset }: { x1: number; y1: number; x2: number; y2: number; label: string; offset: [number, number] }) {
+  const [ox, oy] = offset;
+  const ax = x1 + ox;
+  const ay = y1 + oy;
+  const bx = x2 + ox;
+  const by = y2 + oy;
+  const vertical = Math.abs(x1 - x2) < 0.01;
+  const tick = 0.35;
+  const mx = (ax + bx) / 2;
+  const my = (ay + by) / 2;
+  return (
+    <g stroke={INK} strokeWidth={0.04} fill="none">
+      <line x1={x1} y1={y1} x2={ax} y2={ay} strokeOpacity={0.45} />
+      <line x1={x2} y1={y2} x2={bx} y2={by} strokeOpacity={0.45} />
+      <line x1={ax} y1={ay} x2={bx} y2={by} />
+      <line x1={ax - tick} y1={ay + tick} x2={ax + tick} y2={ay - tick} strokeWidth={0.07} />
+      <line x1={bx - tick} y1={by + tick} x2={bx + tick} y2={by - tick} strokeWidth={0.07} />
+      <text
+        x={mx}
+        y={my}
+        dy={vertical ? 0 : -0.3}
+        dx={vertical ? -0.3 : 0}
+        textAnchor="middle"
+        fontSize={0.8}
+        fill="#3c4250"
+        stroke="none"
+        transform={vertical ? `rotate(-90 ${mx} ${my})` : undefined}
+        style={{ fontFamily: 'var(--font-mono)' }}
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+interface Props {
+  layout: Layout;
+  floor: number;
+  highlight?: string | null;
+  onHover?: (id: string | null) => void;
+  showFurniture?: boolean;
+  selected?: string | null;
+  onSelect?: (id: string | null) => void;
+  /** Thumbnails skip dimensions, scale bar and north arrow. */
+  compact?: boolean;
+}
+
+/** Scaled architectural plan; 1 SVG unit = 1 foot, north up. */
+const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false }, ref) {
+  const { plot, building } = layout;
+  const f = layout.floors[floor] ?? layout.floors[0];
+  const ground = f.level === 0;
+  const pad = 8;
+  const { W, D } = plotSize(plot);
+  const vb = `${-pad} ${-pad} ${W + pad * 2} ${D + pad * 2}`;
+  const road =
+    plot.roadSide === 'N'
+      ? { x: -pad, y: -pad + 0.5, w: W + pad * 2, h: pad - 3 }
+      : plot.roadSide === 'S'
+        ? { x: -pad, y: D + 2.5, w: W + pad * 2, h: pad - 3 }
+        : plot.roadSide === 'W'
+          ? { x: -pad + 0.5, y: -pad, w: pad - 3, h: D + pad * 2 }
+          : { x: W + 2.5, y: -pad, w: pad - 3, h: D + pad * 2 };
+  const vertical = plot.roadSide === 'E' || plot.roadSide === 'W';
+  const scaleLen = W >= 40 ? 10 : 5;
+  const interiors = new Map(f.rooms.map((r) => [r.id, interior(r, building)]));
+  // dimension lines go on the sides away from the road
+  const dimTop = plot.roadSide !== 'N';
+  const dimLeft = plot.roadSide !== 'W';
+
+  return (
+    <svg ref={ref} viewBox={vb} className="h-full w-full" role="img" aria-label={`${layout.name} floor plan, ${ground ? 'ground floor' : `floor ${f.level}`}`}>
+      <defs>
+        <pattern id="lawn" width="0.9" height="0.9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+          <rect width="0.9" height="0.9" fill="#e4efdb" />
+          <line x1="0" y1="0" x2="0" y2="0.9" stroke="#b5cfa5" strokeWidth="0.12" />
+        </pattern>
+        <pattern id="paving" width="2" height="1" patternUnits="userSpaceOnUse">
+          <rect width="2" height="1" fill="#ecebe6" />
+          <path d="M0 0 H2 M0 0 V1" stroke="#d3d0c8" strokeWidth="0.05" />
+        </pattern>
+        <pattern id="setback" width="0.8" height="0.8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="0.8" stroke="#d8d3c7" strokeWidth="0.05" />
+        </pattern>
+      </defs>
+      <rect x={-pad} y={-pad} width={W + pad * 2} height={D + pad * 2} fill={PAPER} />
+
+      {/* road */}
+      <rect {...road} fill="#dedbd4" />
+      <line
+        x1={vertical ? road.x + road.w / 2 : road.x}
+        y1={vertical ? road.y : road.y + road.h / 2}
+        x2={vertical ? road.x + road.w / 2 : road.x + road.w}
+        y2={vertical ? road.y + road.h : road.y + road.h / 2}
+        stroke="#ffffff"
+        strokeWidth={0.18}
+        strokeDasharray="1.6 1.2"
+      />
+      <text
+        x={road.x + road.w / 2}
+        y={road.y + road.h / 2}
+        dy={vertical ? 0 : -0.5}
+        dx={vertical ? -0.5 : 0}
+        textAnchor="middle"
+        fontSize={0.9}
+        letterSpacing={0.4}
+        fill="#6b7080"
+        transform={vertical ? `rotate(-90 ${road.x + road.w / 2} ${road.y + road.h / 2})` : undefined}
+        style={{ fontFamily: 'var(--font-sans)', fontWeight: 600 }}
+      >
+        ROAD
+      </text>
+
+      {/* plot, setbacks and site */}
+      <rect x={0} y={0} width={W} height={D} fill="url(#setback)" stroke={INK} strokeWidth={0.12} strokeDasharray="1.2 0.4 0.2 0.4" />
+      {ground &&
+        layout.open.map((o, i) => (
+          <g key={i}>
+            <rect x={o.x} y={o.y} width={o.w} height={o.h} fill={o.kind === 'lawn' ? 'url(#lawn)' : 'url(#paving)'} stroke="#8d927f" strokeWidth={0.05} />
+            <text x={o.x + 0.5} y={o.y + 1.1} fontSize={0.7} fontWeight={700} letterSpacing={0.05} fill="#3e4a35" style={{ fontFamily: 'var(--font-sans)' }}>
+              {o.kind === 'lawn' ? 'LAWN' : 'PARKING'}
+            </text>
+          </g>
+        ))}
+      {ground && layout.site.map((s, i) => <FurnitureSymbol key={i} f={s} />)}
+
+      {/* walls as solid poche: the building is filled, then each room's clear floor is cut out */}
+      <rect x={building.x} y={building.y} width={building.w} height={building.h} fill={WALL_FILL} />
+      {f.rooms.map((r) => {
+        const inner = interiors.get(r.id)!;
+        return (
+          <rect
+            key={r.id}
+            x={inner.x}
+            y={inner.y}
+            width={inner.w}
+            height={inner.h}
+            fill={FLOOR[r.type] ?? FLOOR_DEFAULT}
+            onMouseEnter={() => onHover?.(r.id)}
+            onMouseLeave={() => onHover?.(null)}
+            onClick={onSelect ? () => onSelect(r.id) : undefined}
+            style={onSelect ? { cursor: 'pointer' } : undefined}
+          >
+            <title>{`${r.label}: ${inner.w.toFixed(1)} x ${inner.h.toFixed(1)} ft clear (${Math.round(inner.w * inner.h)} sq ft)`}</title>
+          </rect>
+        );
+      })}
+
+      {/* openings */}
+      {f.windows.map((w, i) => (
+        <WindowSymbol key={`w${i}`} w={w} />
+      ))}
+      {f.doors.map((d, i) => (
+        <DoorSymbol key={`d${i}`} d={d} floorFill={FLOOR_DEFAULT} />
+      ))}
+
+      {/* stairs and furniture */}
+      {f.rooms
+        .filter((r) => r.type === 'staircase')
+        .map((r) => (
+          <StairSymbol key={r.id} r={interiors.get(r.id)!} down={r.id.includes('@')} />
+        ))}
+      {showFurniture && f.furniture.map((item, i) => <FurnitureSymbol key={i} f={item} />)}
+
+      {/* labels and hover */}
+      {f.rooms.map((r) => (
+        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={showFurniture ? f.furniture.filter((x) => x.roomId === r.id) : []} />
+      ))}
+      {highlight &&
+        f.rooms
+          .filter((r) => r.id === highlight)
+          .map((r) => {
+            const i = interiors.get(r.id)!;
+            return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill="#c2552d" fillOpacity={0.08} stroke="#c2552d" strokeWidth={0.18} pointerEvents="none" />;
+          })}
+      {selected &&
+        f.rooms
+          .filter((r) => r.id === selected)
+          .map((r) => {
+            const i = interiors.get(r.id)!;
+            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill="#c2552d" fillOpacity={0.12} stroke="#c2552d" strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
+          })}
+      {ground &&
+        f.doors
+          .filter((d) => d.main)
+          .map((d, i) => (
+            <text
+              key={`e${i}`}
+              x={d.x + (d.orientation === 'v' ? -d.swing * 1.6 : 0)}
+              y={d.y + (d.orientation === 'h' ? -d.swing * 1.6 : 0) + 0.25}
+              textAnchor="middle"
+              fontSize={0.65}
+              fontWeight={700}
+              fill="#c2552d"
+              style={{ fontFamily: 'var(--font-sans)' }}
+            >
+              ENTRY
+            </text>
+          ))}
+
+      {!compact && (
+      <>
+      {/* dimensions */}
+      <Dim
+        x1={building.x}
+        y1={dimTop ? building.y : building.y + building.h}
+        x2={building.x + building.w}
+        y2={dimTop ? building.y : building.y + building.h}
+        offset={[0, dimTop ? -(building.y + 2.2) : D - building.y - building.h + 2.2]}
+        label={ftIn(building.w)}
+      />
+      <Dim
+        x1={dimLeft ? building.x : building.x + building.w}
+        y1={building.y}
+        x2={dimLeft ? building.x : building.x + building.w}
+        y2={building.y + building.h}
+        offset={[dimLeft ? -(building.x + 2.2) : W - building.x - building.w + 2.2, 0]}
+        label={ftIn(building.h)}
+      />
+      <Dim x1={0} y1={dimTop ? 0 : D} x2={W} y2={dimTop ? 0 : D} offset={[0, dimTop ? -4.2 : 4.2]} label={`PLOT ${ftIn(W)}`} />
+      <Dim x1={dimLeft ? 0 : W} y1={0} x2={dimLeft ? 0 : W} y2={D} offset={[dimLeft ? -4.2 : 4.2, 0]} label={`PLOT ${ftIn(D)}`} />
+
+      {/* north arrow */}
+      <g transform={`translate(${dimLeft ? W + pad - 2.6 : -pad + 2.6} ${dimTop ? D + pad - 3.2 : -pad + 3.2})`}>
+        <circle r={1.6} fill={PAPER} stroke={INK} strokeWidth={0.08} />
+        <path d="M0 -1.35 L0.6 0.6 L0 0.15 L-0.6 0.6 Z" fill={INK} />
+        <text y={-1.85} textAnchor="middle" fontSize={0.8} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
+          N
+        </text>
+      </g>
+
+      {/* scale bar */}
+      <g transform={`translate(${dimLeft ? W + pad - 2.6 - scaleLen : -pad + 1}, ${dimTop ? D + pad - 0.9 : -pad + 0.9})`} style={{ fontFamily: 'var(--font-mono)' }}>
+        <rect width={scaleLen} height={0.3} fill={INK} />
+        <rect width={scaleLen / 2} height={0.3} fill={PAPER} stroke={INK} strokeWidth={0.05} />
+        <text x={0} y={-0.25} fontSize={0.6} fill="#4a5160">
+          0
+        </text>
+        <text x={scaleLen} y={-0.25} fontSize={0.6} fill="#4a5160" textAnchor="end">
+          {scaleLen} ft
+        </text>
+      </g>
+      </>
+      )}
+    </svg>
+  );
+});
+
+export default PlanView;

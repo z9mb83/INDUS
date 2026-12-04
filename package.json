@@ -1,36 +1,41 @@
 {
-  "name": "floorplanner",
-  "version": "1.0.0",
-  "description": "AI-powered architectural floor planner",
+  "name": "indus",
+  "version": "0.1.0",
   "private": true,
+  "description": "INDUS - prompt-driven AI floor planner (RAG + LangGraph agents, free models)",
   "scripts": {
-    "dev": "next",
+    "dev": "next dev",
     "build": "next build",
+    "build:index": "tsx scripts/build-index.ts",
     "start": "next start",
-    "lint": "next lint"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "plan:cli": "tsx --env-file-if-exists=.env.local scripts/plan-cli.ts",
+    "test:fuzz": "tsx scripts/fuzz-solver.ts 300",
+    "eval:rag": "tsx scripts/eval-rag.ts",
+    "eval:parse": "tsx --env-file-if-exists=.env.local scripts/eval-parse.ts"
   },
-  "keywords": [
-    "floorplanner",
-    "architecture",
-    "ai",
-    "design"
-  ],
-  "author": "",
-  "license": "MIT",
   "dependencies": {
-    "@tailwindcss/postcss": "^4.2.2",
-    "@types/node": "^25.5.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "autoprefixer": "^10.4.27",
-    "html2canvas": "^1.4.1",
-    "jspdf": "^4.2.1",
-    "lucide-react": "^1.7.0",
-    "next": "^16.2.1",
-    "postcss": "^8.5.8",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "tailwindcss": "^4.2.2",
-    "typescript": "^6.0.2"
+    "@huggingface/transformers": "^4.3.2",
+    "@langchain/core": "^1.5.2",
+    "@langchain/groq": "^1.3.2",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/ollama": "^1.3.1",
+    "@langchain/openai": "^1.8.6",
+    "lucide-react": "^1.87.0",
+    "next": "^15.5.29",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "5.9",
+    "vitest": "^5.1.2"
   }
 }

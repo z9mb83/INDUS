@@ -1,0 +1,130 @@
+import type { Constraints, FloorPlan, Issue, PlacedRoom, Rect, Scores } from '../schema';
+import { ROOM_DEFAULTS, VASTU, VASTU_WEIGHT, dirDistance } from './rules';
+import { aspect, sharedWall } from './geometry';
+import { MIN_DOOR_WALL } from './doors';
+
+export { computeDoors } from './doors';
+export interface Evaluation {
+  scores: Scores;
+  issues: Issue[];
+  penalty: number; // extra search penalty (not shown)
+}
+
+export function evaluate(
+  floors: FloorPlan[],
+  c: Constraints,
+  site: { building: Rect; plotArea: number; openArea: number },
+  extraIssues: Issue[],
+  unreachableCount: number,
+): Evaluation {
+  const issues: Issue[] = [...extraIssues];
+  const all = floors.flatMap((f) => f.rooms.filter((r) => !(r.id.includes('@') && r.type === 'staircase') && !r.id.startsWith('duct-')));
+  const specs = new Map(c.rooms.map((r) => [r.id, r]));
+
+  // Placement: zoning targets and user-stated directions (Vastu checks only when enabled, Phase 2)
+  let placeSum = 0;
+  let placeN = 0;
+  const vw = VASTU_WEIGHT[c.vastu];
+  for (const r of all) {
+    const spec = specs.get(r.id);
+    if (!spec || r.type === 'hallway') continue;
+    const target = spec.direction;
+    if (target) {
+      const d = dirDistance(r.actualDirection, target);
+      const w = spec.pinned ? 3 : 1; // what the user asked for counts triple
+      placeSum += w * (d === 0 ? 1 : d === 1 ? 0.6 : 0.15);
+      placeN += w;
+      if (spec.pinned && d > 1)
+        issues.push({ severity: 'warning', code: 'direction-missed', message: `${r.label} was requested in the ${target} but sits in the ${r.actualDirection}.`, rooms: [r.id] });
+    }
+    if (vw > 0) {
+      const v = VASTU[r.type];
+      if (v.avoid.includes(r.actualDirection)) {
+        placeSum += 0;
+        placeN++;
+        issues.push({
+          severity: c.vastu === 'strict' ? 'error' : 'warning',
+          code: 'vastu-avoid',
+          message: `${r.label} sits in the ${r.actualDirection} zone, which Vastu advises against (prefer ${v.prefer.slice(0, 2).join(' or ')}).`,
+          rooms: [r.id],
+        });
+      }
+    }
+  }
+  const placement = placeN ? (placeSum / placeN) * 100 : 100;
+
+  // Adjacency
+  const placedById = new Map<string, PlacedRoom>();
+  for (const f of floors) for (const r of f.rooms) placedById.set(r.id, r);
+  let sat = 0;
+  for (const [a, b] of c.required) {
+    const ra = placedById.get(a);
+    const rb = placedById.get(b);
+    const w = ra && rb ? sharedWall(ra, rb) : null;
+    const sameFloor = floors.some((f) => f.rooms.includes(ra!) && f.rooms.includes(rb!));
+    if (w && sameFloor && w.length >= MIN_DOOR_WALL) sat++;
+    else if (ra && rb)
+      issues.push({ severity: 'warning', code: 'adjacency-missing', message: `${ra.label} and ${rb.label} should share a wall.`, rooms: [a, b] });
+  }
+  let violations = 0;
+  for (const [a, b] of c.forbidden) {
+    const ra = placedById.get(a);
+    const rb = placedById.get(b);
+    if (!ra || !rb) continue;
+    const sameFloor = floors.some((f) => f.rooms.includes(ra) && f.rooms.includes(rb));
+    if (sameFloor && sharedWall(ra, rb)) {
+      violations++;
+      issues.push({ severity: 'warning', code: 'adjacency-forbidden', message: `${ra.label} should not share a wall with ${rb.label}.`, rooms: [a, b] });
+    }
+  }
+  const adjacency = Math.max(0, (c.required.length ? (sat / c.required.length) * 100 : 100) - violations * 15 - unreachableCount * 15);
+
+  // Proportions & minimum sizes
+  let propSum = 0;
+  for (const r of all) {
+    const d = ROOM_DEFAULTS[r.type];
+    const spec = specs.get(r.id);
+    const minArea = spec?.minArea ?? d.minArea;
+    const minSide = spec?.minSide ?? d.minSide;
+    let s = 1;
+    const asp = aspect(r);
+    if (asp > d.maxAspect) {
+      s -= Math.min(0.5, (asp - d.maxAspect) * 0.25);
+      if (asp > d.maxAspect + 0.5)
+        issues.push({ severity: 'info', code: 'narrow', message: `${r.label} is long and narrow (${r.w.toFixed(1)} x ${r.h.toFixed(1)} ft).`, rooms: [r.id] });
+    }
+    if (Math.min(r.w, r.h) < minSide - 0.05) {
+      s -= 0.3;
+      issues.push({ severity: 'warning', code: 'min-side', message: `${r.label} is ${Math.min(r.w, r.h).toFixed(1)} ft wide; minimum is ${minSide} ft.`, rooms: [r.id] });
+    }
+    if (r.area < minArea - 0.5) {
+      s -= 0.4;
+      issues.push({ severity: 'error', code: 'min-area', message: `${r.label} is ${Math.round(r.area)} sq ft; minimum is ${minArea} sq ft (NBC).`, rooms: [r.id] });
+    }
+    propSum += Math.max(0, s);
+  }
+  const proportions = all.length ? (propSum / all.length) * 100 : 100;
+
+  // Space use: ground coverage near 55-70% and some open space.
+  const coverage = (site.building.w * site.building.h) / site.plotArea;
+  let spaceUse = 100 - Math.max(0, Math.abs(coverage - 0.62) - 0.08) * 250;
+  if (site.openArea <= 0) spaceUse -= 10;
+  spaceUse = Math.max(0, Math.min(100, spaceUse));
+
+  const wPlace = 0.15 + 0.1 * Math.min(vw, 2);
+  const overall = (placement * wPlace + adjacency * 0.3 + proportions * 0.35 + spaceUse * 0.15) / (wPlace + 0.8);
+  const missed = issues.filter((i) => i.code === 'direction-missed').length;
+  const penalty = unreachableCount * 20 + missed * 12;
+
+  return {
+    scores: {
+      overall: Math.round(overall),
+      placement: Math.round(placement),
+      adjacency: Math.round(adjacency),
+      proportions: Math.round(proportions),
+      spaceUse: Math.round(spaceUse),
+    },
+    issues,
+    penalty,
+  };
+}

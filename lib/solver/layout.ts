@@ -1,0 +1,261 @@
+import type { Constraints, FloorPlan, Furniture, Issue, Layout, PlacedRoom, Rect, RoomSpec, Side } from '../schema';
+import { computeWindows, furnishFloor, furnishSite } from './furniture';
+import { ROOM_DEFAULTS, dirVector } from './rules';
+import { area, center, directionOf, mulberry32, round, subtract } from './geometry';
+import { slice, sliceMulti, type SliceItem, type Strategy } from './slicing';
+import { computeSite } from './site';
+import { computeDoors, evaluate } from './score';
+
+const KEY_NAME: Partial<Record<PlacedRoom['type'], string>> = {
+  master_bedroom: 'bed',
+  bedroom: 'bed',
+  living: 'sofa',
+  dining: 'dining table',
+  kitchen: 'kitchen counter',
+  bathroom: 'WC',
+  toilet: 'WC',
+};
+
+const STRATEGIES: { key: Strategy; name: string }[] = [
+  { key: 'best', name: 'Balanced split' },
+  { key: 'long', name: 'Long-axis bands' },
+  { key: 'cross', name: 'Cross split' },
+];
+
+function toItems(
+  rooms: RoomSpec[],
+  required: [string, string][],
+  rng: () => number,
+  jitter: number,
+  roadSide?: Side,
+  entryPull = 0,
+): SliceItem[] {
+  const pos = new Map<string, [number, number]>();
+  for (const r of rooms) {
+    let [dx, dy] = r.direction ? dirVector(r.direction) : [0, 0];
+    // The ground-floor living room also wants the road side, where the main door is.
+    if (roadSide && r.type === 'living' && entryPull > 0) {
+      const [rx, ry] = dirVector(roadSide);
+      dx = dx * (1 - entryPull) + rx * entryPull;
+      dy = dy * (1 - entryPull) + ry * entryPull;
+    }
+    const j = r.direction ? jitter : Math.max(jitter, 0.6);
+    pos.set(r.id, [dx * 0.8 + (rng() - 0.5) * 2 * j, dy * 0.8 + (rng() - 0.5) * 2 * j]);
+  }
+  // Attraction: required pairs drift toward each other; attached rooms stick to parent.
+  for (const [a, b] of required) {
+    const pa = pos.get(a);
+    const pb = pos.get(b);
+    if (!pa || !pb) continue;
+    const child = rooms.find((r) => r.id === b && r.parent === a);
+    if (child) {
+      pos.set(b, [pa[0] + (rng() - 0.5) * 0.1, pa[1] + (rng() - 0.5) * 0.1]);
+      continue;
+    }
+    const k = 0.3;
+    pos.set(a, [pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k]);
+    pos.set(b, [pb[0] + (pa[0] - pb[0]) * k, pb[1] + (pa[1] - pb[1]) * k]);
+  }
+  return rooms.map((r) => {
+    const [px, py] = pos.get(r.id)!;
+    const d = ROOM_DEFAULTS[r.type];
+    return { id: r.id, area: r.weight, px, py, minSide: r.minSide, maxAspect: d.maxAspect };
+  });
+}
+
+function place(spec: RoomSpec, r: Rect, building: Rect, idSuffix = ''): PlacedRoom {
+  const [cx, cy] = center(r);
+  // Round edges (not sizes) so neighbouring rooms stay exactly flush.
+  const x0 = round(r.x);
+  const y0 = round(r.y);
+  const w = round(round(r.x + r.w) - x0);
+  const h = round(round(r.y + r.h) - y0);
+  return {
+    id: spec.id + idSuffix,
+    type: spec.type,
+    label: spec.label,
+    x: x0,
+    y: y0,
+    w,
+    h,
+    area: round(w * h, 1),
+    direction: spec.direction,
+    actualDirection: directionOf(cx, cy, building),
+  };
+}
+
+interface Candidate {
+  layout: Layout;
+  rank: number;
+  signature: string;
+}
+
+function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candidate {
+  const site = computeSite(c);
+  const building = site.building;
+  const rng = mulberry32(seed * 7919 + 17);
+  const jitter = seed < STRATEGIES.length ? 0 : 0.25 + rng() * 0.35;
+  const floorsCount = c.plot.floors ?? 1;
+  const floors: FloorPlan[] = [];
+  const extraIssues: Issue[] = [...site.issues];
+  let stairRect: Rect | null = null;
+  let stairSpec: RoomSpec | undefined;
+  let unreachableCount = 0;
+  let unfurnished = 0;
+  const parents = new Map(c.rooms.map((r) => [r.id, r.parent]));
+
+  for (let level = 0; level < floorsCount; level++) {
+    const specs = c.rooms.filter((r) => r.floor === level);
+    const rooms: PlacedRoom[] = [];
+    // Capacity: the minimum room sizes plus ~12% for walls must fit in the footprint.
+    const needed = specs.reduce((s, r) => s + r.minArea, 0) * 1.12;
+    const available = area(building);
+    if (needed > available)
+      extraIssues.push({
+        severity: 'error',
+        code: 'over-capacity',
+        message: `${floorsCount > 1 ? (level === 0 ? 'Ground floor: ' : `Floor ${level}: `) : ''}these rooms need at least ${Math.round(needed)} sq ft but the buildable footprint is ${Math.round(available)} sq ft, so some rooms come out undersized. Add a floor or ask for fewer rooms.`,
+      });
+    if (level === 0 || !stairRect) {
+      // Half the candidates pull the living room toward the road (entrance), half trust Vastu alone.
+      const entryPull = seed % 2 === 0 ? 0.6 : 0.25;
+      const placed = slice(building, toItems(specs, c.required, rng, jitter, c.plot.roadSide, entryPull), strategy);
+      for (const s of specs) {
+        const r = placed.get(s.id);
+        if (r) rooms.push(place(s, r, building));
+      }
+      stairSpec = specs.find((s) => s.type === 'staircase');
+      if (stairSpec) stairRect = placed.get(stairSpec.id) ?? null;
+    } else {
+      // Upper floor: staircase stays where it is, rooms fill the rest.
+      // Strips under 3 ft beside the stair cannot hold a room: they become service ducts, as on real drawings.
+      const pieces = subtract(building, stairRect, 0.05);
+      const regions = pieces.filter((r) => Math.min(r.w, r.h) >= 3);
+      pieces
+        .filter((r) => Math.min(r.w, r.h) < 3)
+        .forEach((r, i) => rooms.push(place({ id: `duct-${level}-${i}`, type: 'hallway', label: 'Duct', weight: area(r), minArea: 0, minSide: 0, floor: level }, r, building)));
+      if (specs.length === 0) {
+        // Nothing left to put up here: the floor is an open terrace around the stair cabin.
+        if (stairSpec) rooms.push(place(stairSpec, stairRect, building, `@${level}`));
+        regions.forEach((r, i) => {
+          const spec: RoomSpec = { id: `terrace-${level}-${i}`, type: 'hallway', label: 'Open Terrace', weight: area(r), minArea: 0, minSide: 0, floor: level };
+          rooms.push(place(spec, r, building));
+        });
+        const floor: FloorPlan = { level, rooms, doors: [], windows: [], furniture: [] };
+        floor.doors = computeDoors(floor, building, c.plot.roadSide, parents).doors;
+        floors.push(floor);
+        continue;
+      }
+      const { placed, empty } = sliceMulti(regions, toItems(specs, c.required, rng, jitter), building, strategy);
+      for (const s of specs) {
+        const r = placed.get(s.id);
+        if (r) rooms.push(place(s, r, building));
+      }
+      if (stairSpec) rooms.push(place(stairSpec, stairRect, building, `@${level}`));
+      empty.forEach((r, i) => {
+        const spec: RoomSpec = { id: `lobby-${level}-${i}`, type: 'hallway', label: 'Lobby', weight: area(r), minArea: 0, minSide: 0, floor: level };
+        rooms.push(place(spec, r, building));
+      });
+    }
+    const floor: FloorPlan = { level, rooms, doors: [], windows: [], furniture: [] };
+    const { doors, issues, unreachable } = computeDoors(floor, building, c.plot.roadSide, parents);
+    floor.doors = doors;
+    floor.windows = computeWindows(floor, building);
+    floor.furniture = furnishFloor(floor, building);
+    // Key furniture that must fit for the room to be usable.
+    const KEY: Partial<Record<PlacedRoom['type'], Furniture['kind'][]>> = {
+      master_bedroom: ['bed_king', 'bed_queen', 'bed_single'],
+      bedroom: ['bed_king', 'bed_queen', 'bed_single'],
+      living: ['sofa3', 'sofa2'],
+      dining: ['dining_table'],
+      kitchen: ['counter'],
+      bathroom: ['wc'],
+      toilet: ['wc'],
+    };
+    for (const r of rooms) {
+      const need = KEY[r.type];
+      if (!need || r.id.includes('@')) continue;
+      if (!floor.furniture.some((f) => f.roomId === r.id && need.includes(f.kind))) {
+        unfurnished++;
+        extraIssues.push({ severity: 'warning', code: 'unfurnishable', message: `${r.label} is too tight for a ${KEY_NAME[r.type]} with clear walking space.`, rooms: [r.id] });
+      }
+    }
+    extraIssues.push(...issues.map((i) => (floorsCount > 1 ? { ...i, message: `${level === 0 ? 'Ground' : `Floor ${level}`}: ${i.message}` } : i)));
+    unreachableCount += unreachable.length;
+    floors.push(floor);
+  }
+
+  const openArea = site.open.reduce((s, o) => s + o.area, 0);
+  const ev = evaluate(floors, c, { building, plotArea: c.plot.width * c.plot.depth, openArea }, extraIssues, unreachableCount);
+  const layout: Layout = {
+    id: `L${seed}`,
+    name: '',
+    strategy: STRATEGIES.find((s) => s.key === strategy)!.name,
+    plot: c.plot,
+    setbacks: c.setbacks,
+    building: { x: round(building.x), y: round(building.y), w: round(building.w), h: round(building.h) },
+    floors,
+    open: site.open.map((o) => ({ ...o, x: round(o.x), y: round(o.y), w: round(o.w), h: round(o.h), area: round(o.area, 1) })),
+    site: furnishSite(site.open, c.parkingCars),
+    scores: ev.scores,
+    issues: dedupeIssues(ev.issues),
+    builtArea: round(area(building), 1),
+  };
+  const signature = floors
+    .map((f) =>
+      [...f.rooms]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((r) => `${r.id}:${Math.round(r.x / 4)},${Math.round(r.y / 4)}`)
+        .join(';'),
+    )
+    .join('|');
+  const errors = layout.issues.filter((i) => i.severity === 'error').length;
+  const noEntry = layout.issues.some((i) => i.code === 'no-entry') ? 30 : 0;
+  // Rooms thinner than their minimum width are unusable: penalise by how thin they are.
+  let thin = 0;
+  for (const f of floors)
+    for (const r of f.rooms) {
+      if (/^(lobby|terrace|duct)-/.test(r.id)) continue;
+      const d = ROOM_DEFAULTS[r.type];
+      const short = Math.min(r.w, r.h);
+      if (short < d.minSide) thin += 6 + ((d.minSide - short) / d.minSide) * 20;
+      // Long, narrow rooms are hard to furnish.
+      const asp = Math.max(r.w, r.h) / Math.max(short, 0.1);
+      if (r.type !== 'hallway' && asp > d.maxAspect) thin += (asp - d.maxAspect) * 5;
+    }
+  return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 10, signature };
+}
+
+function dedupeIssues(issues: Issue[]): Issue[] {
+  const seen = new Set<string>();
+  return issues.filter((i) => {
+    const k = `${i.code}|${i.message}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * Generate many candidate layouts (3 slicing strategies x random jitter on the
+ * desired positions), score them, and return the best distinct `count`.
+ */
+export function solve(c: Constraints, count = 3, candidates = 300): Layout[] {
+  const all: Candidate[] = [];
+  for (let seed = 0; seed < candidates; seed++) {
+    const strategy = STRATEGIES[seed % STRATEGIES.length].key;
+    all.push(buildCandidate(c, seed, strategy));
+  }
+  all.sort((a, b) => b.rank - a.rank);
+  const picked: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const cand of all) {
+    if (seen.has(cand.signature)) continue;
+    seen.add(cand.signature);
+    picked.push(cand);
+    if (picked.length === count) break;
+  }
+  return picked
+    .sort((a, b) => b.layout.scores.overall - a.layout.scores.overall)
+    .map((p, i) => ({ ...p.layout, id: `variant-${i + 1}`, name: `Variant ${String.fromCharCode(65 + i)}` }));
+}

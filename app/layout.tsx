@@ -1,22 +1,21 @@
-import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
-import './globals.css'
+import type { Metadata } from 'next';
+import { Fraunces, Inter, JetBrains_Mono } from 'next/font/google';
+import './globals.css';
 
-const inter = Inter({ subsets: ['latin'] })
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+const fraunces = Fraunces({ subsets: ['latin'], variable: '--font-fraunces' });
+const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jbmono' });
 
 export const metadata: Metadata = {
-  title: 'AI Floor Planner',
-  description: 'AI-powered architectural floor planner',
-}
+  title: 'INDUS · Design your home by describing it',
+  description:
+    'INDUS turns a plain-English description of your home into rule-aware floor plans using RAG, LangGraph agents and free open-source models.',
+};
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className={inter.className}>{children}</body>
+    <html lang="en" className={`${inter.variable} ${fraunces.variable} ${mono.variable}`}>
+      <body className="min-h-screen">{children}</body>
     </html>
-  )
+  );
 }
