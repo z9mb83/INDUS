@@ -1,4 +1,5 @@
 import type { Constraints, Issue, OpenSpace, Rect, Side } from '../schema';
+import { plotSize } from './geometry';
 
 /**
  * Site planning: carve the road-side open band (parking + lawn) and the
@@ -29,7 +30,8 @@ function toWorld(side: Side, W: number, D: number, u: number, v: number, du: num
 }
 
 export function computeSite(c: Constraints): Site {
-  const { width: W, depth: D, roadSide } = c.plot;
+  const { roadSide } = c.plot;
+  const { W, D } = plotSize(c.plot);
   const s = c.setbacks;
   const issues: Issue[] = [];
   const F = roadSide === 'N' || roadSide === 'S' ? W : D; // frontage length

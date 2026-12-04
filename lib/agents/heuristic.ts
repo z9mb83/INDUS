@@ -37,9 +37,18 @@ const ROOM_WORDS: [RegExp, RoomType][] = [
   [/bed\s*room|bedroom|guest\s*room/i, 'bedroom'],
 ];
 
+const NUMBER_WORDS: Record<string, string> = { one: '1', single: '1', two: '2', double: '2', three: '3', triple: '3', four: '4', five: '5', six: '6' };
+
+/** "three bedrooms" -> "3 bedrooms", "double storey" -> "2 storey". */
+function digits(text: string): string {
+  return text.toLowerCase().replace(/\b(one|single|two|double|three|triple|four|five|six)\b/g, (w) => NUMBER_WORDS[w]);
+}
+
+const SIDE = '(north|south|east|west)';
+
 /** Plot facts stated explicitly in the prompt. These are read with rules and win over the LLM. */
 export function explicitPlot(prompt: string): Partial<Requirements['plot']> {
-  const text = prompt.toLowerCase();
+  const text = digits(prompt);
   const plot: Partial<Requirements['plot']> = {};
   // "40x60", "40 x 60 ft", "40*60", "40 by 60": first number is the frontage (width), second the depth.
   const dims = text.match(/(\d{2,3})\s*(?:ft|feet|')?\s*(?:x|×|\*|by)\s*(\d{2,3})/i);
@@ -47,20 +56,50 @@ export function explicitPlot(prompt: string): Partial<Requirements['plot']> {
     plot.width = Number(dims[1]);
     plot.depth = Number(dims[2]);
   }
-  const facing = text.match(/(north|south|east|west)[\s-]*facing/i);
-  if (facing) plot.roadSide = facing[1][0].toUpperCase() as Side;
-  const floorsM = text.match(/(\d)\s*(?:floors|storey|story|stories)|\bg\s*\+\s*(\d)/i);
+  // "east facing", "east-facing", "facing west", "faces north", "road on the south", "south road".
+  const side =
+    text.match(new RegExp(`${SIDE}[\\s-]*facing`))?.[1] ??
+    text.match(new RegExp(`\\bfac(?:ing|es)\\s+(?:the\\s+)?${SIDE}(?![\\s-]*(?:east|west))`))?.[1] ??
+    text.match(new RegExp(`\\broad\\s+(?:is\\s+)?(?:on|to|towards|at|along)\\s+(?:the\\s+)?${SIDE}(?![\\s-]*(?:east|west))`))?.[1] ??
+    text.match(new RegExp(`\\b${SIDE}(?:ern)?\\s+(?:side\\s+)?road`))?.[1];
+  if (side) plot.roadSide = side[0].toUpperCase() as Side;
+  const floorsM = text.match(/(\d)\s*(?:floors|floor house|storey|storeys|story|stories)|\bg\s*\+\s*(\d)/i);
   if (floorsM) plot.floors = floorsM[1] ? Number(floorsM[1]) : Number(floorsM[2]) + 1;
   if (/duplex/i.test(text)) plot.floors = Math.max(plot.floors ?? 1, 2);
   return plot;
 }
 
+/** Bedroom count stated in the prompt: "3BHK" wins over "2 bedrooms" (people correct themselves). */
+export function explicitBedrooms(prompt: string): number | undefined {
+  const text = digits(prompt);
+  const bhk = [...text.matchAll(/(\d)\s*bhk/gi)].pop();
+  if (bhk) return Number(bhk[1]);
+  const beds = [...text.matchAll(/(\d)\s*(?:bed\s*rooms?|bedrooms?|beds?\b)/gi)].pop();
+  return beds ? Number(beds[1]) : undefined;
+}
+
+/**
+ * The LLM reads the request first; these rules then correct the facts small models get wrong:
+ * plot size, road side and floors as written, the bedroom count, and lawn/parking only when mentioned.
+ */
+export function applyRuleGuards(prompt: string, llm: Requirements, rules: Requirements): Requirements {
+  let req: Requirements = { ...llm, plot: { ...llm.plot, ...explicitPlot(prompt) }, vastu: 'off' };
+  const want = explicitBedrooms(prompt);
+  const beds = req.rooms.filter((r) => r.type === 'bedroom' || r.type === 'master_bedroom').length;
+  if (want !== undefined && want !== beds) req = { ...req, rooms: rules.rooms };
+  // Rooms the user named but the model dropped.
+  for (const t of ['pooja', 'study', 'store', 'utility'] as const)
+    if (!req.rooms.some((r) => r.type === t) && rules.rooms.some((r) => r.type === t)) req = { ...req, rooms: [...req.rooms, rules.rooms.find((r) => r.type === t)!] };
+  if (!/car|parking|garage|vehicle/i.test(prompt)) req = { ...req, parkingCars: rules.parkingCars, parkingSeparateFromLawn: rules.parkingSeparateFromLawn };
+  else if (/no\s+(parking|car)/i.test(prompt)) req = { ...req, parkingCars: 0 };
+  if (!/lawn|garden|green|yard/i.test(prompt)) req = { ...req, lawn: rules.lawn };
+  return req;
+}
 export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' | 'vastu'>): Requirements {
-  const text = prompt.toLowerCase();
+  const text = digits(prompt);
   const plot = { ...base.plot, ...explicitPlot(prompt) };
   const rooms: RoomRequest[] = [];
-  const bhk = text.match(/(\d)\s*bhk/i);
-  const nBed = bhk ? Number(bhk[1]) : Number(text.match(/(\d)\s*bed/i)?.[1] ?? 2);
+  const nBed = explicitBedrooms(prompt) ?? 2;
   rooms.push({ type: 'living', size: /(big|large|spacious)[^.]*living|living[^.]*(big|large|spacious)/i.test(text) ? 'large' : 'medium' });
   rooms.push({ type: 'kitchen', size: 'medium' });
   rooms.push({ type: 'dining', size: 'medium' });
@@ -109,6 +148,30 @@ export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' |
   };
 }
 
+/** Every room type a piece of text mentions ("master bedroom" counts as both master_bedroom and bedroom). */
+export function roomTypesIn(text: string): Set<RoomType> {
+  return new Set(ROOM_WORDS.filter(([re]) => re.test(text)).map(([, t]) => t));
+}
+
+/**
+ * Guardrail for the planning agent: small models invent rules nobody asked for ("living room away from
+ * kitchen"). Keep only changes about rooms the user mentioned, and drop pairs that are both required and forbidden.
+ */
+export function keepMentioned(adj: Adjustments, wishes: string): Adjustments {
+  const mentioned = roomTypesIn(wishes);
+  const ok = (target: string) => [...roomTypesIn(target.replace(/_/g, ' '))].some((t) => mentioned.has(t));
+  const key = ([a, b]: [string, string]) => [a, b].map((s) => s.toLowerCase()).sort().join('|');
+  const forbid = adj.forbidAdjacent.filter((p) => ok(p[0]) && ok(p[1]));
+  const require = adj.requireAdjacent.filter((p) => ok(p[0]) && ok(p[1]));
+  const clash = new Set(require.map(key).filter((k) => forbid.some((f) => key(f) === k)));
+  return {
+    ...adj,
+    weightMultipliers: adj.weightMultipliers.filter((w) => /lawn|garden|parking/i.test(w.target) || ok(w.target)),
+    directions: adj.directions.filter((d) => ok(d.target)),
+    requireAdjacent: require.filter((p) => !clash.has(key(p))),
+    forbidAdjacent: forbid.filter((p) => !clash.has(key(p))),
+  };
+}
 /** Rule-based refinement: "bigger lawn", "kitchen east", "smaller parking", "add study". */
 export function refineHeuristic(message: string): Adjustments {
   const text = message.toLowerCase();

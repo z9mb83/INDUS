@@ -24,6 +24,16 @@ export function providerLabel(): string {
   return `Ollama · ${process.env.OLLAMA_MODEL || 'qwen2.5:3b'}`;
 }
 
+/**
+ * Per-call time limit. Hosted models answer in seconds; a hung call must not eat the 60 s serverless budget,
+ * because the run makes up to four calls and still has to stream a result. Local Ollama on a CPU is slower.
+ */
+export function defaultTimeoutMs(): number {
+  const env = Number(process.env.LLM_TIMEOUT_MS);
+  if (env > 0) return env;
+  return providerName() === 'ollama' ? 90000 : 12000;
+}
+
 export async function getModel(opts: { json?: boolean; temperature?: number } = {}): Promise<BaseChatModel> {
   const temperature = opts.temperature ?? 0.2;
   const p = providerName();
@@ -89,7 +99,7 @@ export function extractJson(text: string): unknown {
  * tool-calling needed, which small local models handle poorly): the reply is
  * parsed and validated, and one retry is made with the validation error.
  */
-export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: string, timeoutMs = 60000): Promise<T> {
+export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: string, timeoutMs = defaultTimeoutMs()): Promise<T> {
   const model = await getModel({ json: true, temperature: 0.1 });
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -112,7 +122,7 @@ export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: 
   throw new Error(`Model returned invalid JSON: ${lastError}`);
 }
 
-export async function invokeText(system: string, user: string, timeoutMs = 60000): Promise<string> {
+export async function invokeText(system: string, user: string, timeoutMs = defaultTimeoutMs()): Promise<string> {
   const model = await getModel({ temperature: 0.4 });
   const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), timeoutMs);
   return contentText(reply.content).trim();

@@ -3,6 +3,7 @@
 import { forwardRef } from 'react';
 import type { Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
 import { interior } from '@/lib/solver/furniture';
+import { plotSize } from '@/lib/solver/geometry';
 import { DoorSymbol, FurnitureSymbol, INK, StairSymbol, WindowSymbol } from './symbols';
 
 /** Floor finishes: plain floor for dry rooms, tile tint for wet and service rooms. */
@@ -123,8 +124,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
   const f = layout.floors[floor] ?? layout.floors[0];
   const ground = f.level === 0;
   const pad = 8;
-  const W = plot.width;
-  const D = plot.depth;
+  const { W, D } = plotSize(plot);
   const vb = `${-pad} ${-pad} ${W + pad * 2} ${D + pad * 2}`;
   const road =
     plot.roadSide === 'N'

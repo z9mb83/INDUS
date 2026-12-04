@@ -58,6 +58,9 @@ Other scripts:
 | `npm run typecheck` | TypeScript check |
 | `npm run plan:cli -- "30x40 east facing 2BHK"` | Runs the full agent pipeline in the terminal |
 | `npm run build:index` | Rebuilds `lib/rag/index.json` after editing `knowledge/*.md` |
+| `npm run test:fuzz` | 300 random plots and requests; checks no overlaps, every room reachable, furniture inside walls |
+| `npm run eval:rag` | Retrieval quality on 20 labelled questions (keyword vs hybrid) |
+| `npm run eval:parse` | Live check of how well the configured LLM reads requests, alone and with rule guards |
 
 ## Deploy on Vercel
 

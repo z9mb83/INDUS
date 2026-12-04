@@ -79,9 +79,13 @@ export async function retrieve(queries: string[], k = 6): Promise<RetrieveResult
         mode = 'hybrid';
       }
     }
+    // Both signals are min-max scaled per query so neither dominates; meaning gets a slightly larger share.
+    const semMin = sem ? Math.min(...sem) : 0;
+    const semMax = sem ? Math.max(...sem) : 1;
+    const W = Number(process.env.RAG_SEM_WEIGHT ?? 0.6);
     INDEX.chunks.forEach((_, i) => {
       const k1 = kw[i] / maxKw;
-      const s = sem ? (k1 + Math.max(0, sem[i])) / 2 : k1;
+      const s = sem ? (1 - W) * k1 + W * ((sem[i] - semMin) / Math.max(semMax - semMin, 1e-9)) : k1;
       combined[i] = Math.max(combined[i], s);
     });
   }

@@ -4,7 +4,7 @@ import { applyAdjustments, requirementsToConstraints } from '../solver/constrain
 import { solve } from '../solver/layout';
 import { retrieve } from '../rag/retrieve';
 import { invokeJson, invokeText, providerLabel } from '../llm/provider';
-import { explicitPlot, parseHeuristic, refineHeuristic } from './heuristic';
+import { applyRuleGuards, keepMentioned, parseHeuristic, refineHeuristic } from './heuristic';
 import { ParsedLoose, normalizeParsed } from './normalize';
 import {
   ADJUST_SYSTEM,
@@ -71,16 +71,8 @@ async function parseNode(state: S, config: LangGraphRunnableConfig): Promise<Par
   const base = parseHeuristic(input.prompt, { plot: input.form, vastu: 'off' });
   try {
     const raw = await invokeJson(ParsedLoose, PARSE_SYSTEM, parseUser(input.prompt, input.form));
-    let req = normalizeParsed(raw, base);
-    // Guard against a small model miscounting an explicit "NBHK".
-    const bhk = input.prompt.match(/(\d)\s*bhk/i);
-    const beds = req.rooms.filter((r) => r.type === 'bedroom' || r.type === 'master_bedroom').length;
-    if (bhk && Number(bhk[1]) !== beds) req = { ...req, rooms: base.rooms };
-    // Only trust lawn/parking values the user actually talked about. Phase 1 plans without Vastu.
-    if (!/car|parking|garage|vehicle/i.test(input.prompt)) req = { ...req, parkingCars: base.parkingCars, parkingSeparateFromLawn: base.parkingSeparateFromLawn };
-    if (!/lawn|garden|green|yard/i.test(input.prompt)) req = { ...req, lawn: base.lawn };
-    // Dimensions, road side and floors written in the prompt are read by rules, not trusted to the model.
-    req = { ...req, plot: { ...req.plot, ...explicitPlot(input.prompt) }, vastu: 'off' };
+    // Hard facts (plot, bedrooms, parking/lawn only if mentioned) are checked by rules; see applyRuleGuards.
+    const req = applyRuleGuards(input.prompt, normalizeParsed(raw, base), base);
     const summary = summarizeReq(req);
     step(config, 'parse', 'done', summary);
     return { requirements: req };
@@ -125,7 +117,7 @@ async function planNode(state: S, config: LangGraphRunnableConfig): Promise<Part
   let adj: Adjustments;
   let source = 'LLM';
   try {
-    adj = await invokeJson(Adjustments, ADJUST_SYSTEM, adjustUser(base, wishes, state.citations, !refine));
+    adj = keepMentioned(await invokeJson(Adjustments, ADJUST_SYSTEM, adjustUser(base, wishes, state.citations, !refine)), wishes);
     if (!refine) {
       // Sizes, directions, lawn and parking were already captured by the parse step.
       adj = { ...adj, weightMultipliers: adj.weightMultipliers.filter((w) => !/lawn|garden|parking/i.test(w.target)), lawnFactor: undefined, parkingCars: undefined, addRooms: [], removeRooms: [] };

@@ -66,7 +66,8 @@ export function computeDoors(
   roadSide: Side,
   parents: Map<string, string | undefined>,
 ): { doors: Door[]; issues: Issue[]; unreachable: string[] } {
-  const rooms = floor.rooms;
+  // Service ducts are closed shafts: no doors, not part of circulation.
+  const rooms = floor.rooms.filter((r) => !r.id.startsWith('duct-'));
   const doors: Door[] = [];
   const issues: Issue[] = [];
   const edges = new Map<string, Set<string>>();
@@ -137,7 +138,17 @@ export function computeDoors(
       if (t !== 'living') issues.push({ severity: 'info', code: 'entry-not-living', message: `Main door opens into the ${r.label}; the living room is not on the road side.` });
       break;
     }
-    if (!entry) issues.push({ severity: 'warning', code: 'no-entry', message: 'No living room, passage or dining touches the road-side wall for a main door.' });
+    if (!entry) {
+      // Fallback: enter through any dry room on the road side (never a bath, toilet or pooja).
+      const r = rooms
+        .filter((x) => !['bathroom', 'toilet', 'pooja', 'staircase'].includes(x.type) && (frontWall(x)?.length ?? 0) >= 3)
+        .sort((a, b) => frontWall(b)!.length - frontWall(a)!.length)[0];
+      if (r) {
+        doors.push({ ...makeDoor(frontWall(r)!, r, null, 'single', 3), main: true, external: true });
+        entry = r.id;
+        issues.push({ severity: 'warning', code: 'entry-not-living', message: `Main door opens into the ${r.label}; no living room or passage reaches the road side.` });
+      } else issues.push({ severity: 'warning', code: 'no-entry', message: 'No living room, passage or dining touches the road-side wall for a main door.' });
+    }
   } else {
     entry = rooms.find((r) => r.type === 'staircase')?.id;
   }

@@ -104,3 +104,11 @@ export function mulberry32(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/**
+ * Plot size in world axes (x east, y south). `plot.width` is the frontage along the road and
+ * `plot.depth` runs away from it, so an east or west road turns the plot sideways.
+ */
+export function plotSize(plot: { width: number; depth: number; roadSide: 'N' | 'E' | 'S' | 'W' }): { W: number; D: number } {
+  return plot.roadSide === 'N' || plot.roadSide === 'S' ? { W: plot.width, D: plot.depth } : { W: plot.depth, D: plot.width };
+}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { requirementsToConstraints, applyAdjustments } from './constraints';
 import { solve } from './layout';
-import { inside, overlaps, sharedWall } from './geometry';
+import { inside, overlaps, plotSize, sharedWall } from './geometry';
 import { interior } from './furniture';
-import { explicitPlot, parseHeuristic, refineHeuristic } from '../agents/heuristic';
+import { applyRuleGuards, explicitBedrooms, explicitPlot, parseHeuristic, refineHeuristic } from '../agents/heuristic';
 import type { Layout, Requirements } from '../schema';
 
 const base: Pick<Requirements, 'plot' | 'vastu'> = {
@@ -21,7 +21,7 @@ function checkGeometry(layout: Layout) {
   }
   for (const o of layout.open) {
     expect(overlaps(o, layout.building)).toBe(false);
-    expect(inside(o, { x: 0, y: 0, w: layout.plot.width, h: layout.plot.depth })).toBe(true);
+    expect(inside(o, { x: 0, y: 0, w: plotSize(layout.plot).W, h: plotSize(layout.plot).D })).toBe(true);
   }
 }
 
@@ -140,6 +140,31 @@ describe('prompt facts and livability', () => {
   it('reads "40x60" as 40 ft frontage by 60 ft depth', () => {
     expect(explicitPlot('40x60 north-facing 3BHK')).toEqual({ width: 40, depth: 60, roadSide: 'N' });
     expect(explicitPlot('30 by 50 ft, G+1')).toMatchObject({ width: 30, depth: 50, floors: 2 });
+  });
+
+  it.each([
+    ['road on the south', 'S'],
+    ['35x70 facing west', 'W'],
+    ['the plot faces north', 'N'],
+    ['east side road', 'E'],
+    ['west-facing', 'W'],
+  ])('reads the road side from "%s"', (text, side) => expect(explicitPlot(text).roadSide).toBe(side));
+
+  it('reads bedroom counts in words and lets "NBHK" win over a correction', () => {
+    expect(explicitBedrooms('need three bedrooms')).toBe(3);
+    expect(explicitBedrooms('2 bedrooms downstairs... actually make it 3BHK total')).toBe(3);
+    expect(explicitPlot('double storey house').floors).toBe(2);
+  });
+
+  it('corrects an LLM reading with the facts written in the prompt', () => {
+    const prompt = '40x60 north-facing 3BHK with pooja room, no parking needed';
+    const rules = parseHeuristic(prompt, base);
+    const llm = { ...rules, plot: { width: 60, depth: 40, roadSide: 'E' as const, floors: 1 }, rooms: rules.rooms.filter((r) => r.type !== 'bedroom' && r.type !== 'pooja'), parkingCars: 2 };
+    const fixed = applyRuleGuards(prompt, llm, rules);
+    expect(fixed.plot).toMatchObject({ width: 40, depth: 60, roadSide: 'N' });
+    expect(fixed.rooms.filter((r) => r.type === 'bedroom' || r.type === 'master_bedroom')).toHaveLength(3);
+    expect(fixed.rooms.some((r) => r.type === 'pooja')).toBe(true);
+    expect(fixed.parkingCars).toBe(0);
   });
 
   it.each([

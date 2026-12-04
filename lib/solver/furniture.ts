@@ -128,7 +128,8 @@ function wallLen(inner: Rect, side: WallSide) {
 
 function free(ctx: Ctx, box: Rect, ignoreKinds: FurnitureKind[] = []): boolean {
   const { inner } = ctx;
-  if (box.x < inner.x - E || box.y < inner.y - E || box.x + box.w > inner.x + inner.w + E || box.y + box.h > inner.y + inner.h + E) return false;
+  const T = 0.01; // furniture never pokes through a wall
+  if (box.x < inner.x - T || box.y < inner.y - T || box.x + box.w > inner.x + inner.w + T || box.y + box.h > inner.y + inner.h + T) return false;
   if (ctx.blocked.some((b) => overlaps(b, box))) return false;
   return !ctx.placed.some((p) => !ignoreKinds.includes(p.kind) && overlaps(p, box));
 }
@@ -287,10 +288,10 @@ function furnishDining(ctx: Ctx) {
     for (const horiz of inner.w >= inner.h ? [true, false] : [false, true]) {
       const w = horiz ? bl : bwid;
       const h = horiz ? bwid : bl;
-      if (w > inner.w + E || h > inner.h + E) continue;
+      if (w > inner.w || h > inner.h) continue;
       const spots: Rect[] = [];
-      for (let x = inner.x; x + w <= inner.x + inner.w + E; x += 0.25)
-        for (let y = inner.y; y + h <= inner.y + inner.h + E; y += 0.25) spots.push({ x, y, w, h });
+      const steps = (span: number) => [...Array.from({ length: Math.floor(Math.max(0, span) / 0.25) + 1 }, (_, i) => i * 0.25), Math.max(0, span)];
+      for (const dx of steps(inner.w - w)) for (const dy of steps(inner.h - h)) spots.push({ x: inner.x + dx, y: inner.y + dy, w, h });
       spots.sort((a, b) => Math.hypot(a.x + w / 2 - cx, a.y + h / 2 - cy) - Math.hypot(b.x + w / 2 - cx, b.y + h / 2 - cy));
       for (const box of spots) if (placeFree(ctx, 'dining_table', box, horiz ? 0 : 90, { seats })) return;
     }
@@ -311,6 +312,7 @@ function furnishKitchen(ctx: Ctx) {
   const win = ctx.windows.find((w) => (horiz ? w.orientation === 'h' : w.orientation === 'v') && Math.abs((horiz ? w.y : w.x) - (horiz ? (main === 'N' ? ctx.room.y : ctx.room.y + ctx.room.h) : main === 'W' ? ctx.room.x : ctx.room.x + ctx.room.w)) < E);
   const runStart = horiz ? run.x : run.y;
   const runLen = horiz ? run.w : run.h;
+  if (runLen < 3.4) return; // too short for a sink
   const sinkLen = 3;
   let sinkAt = win ? (horiz ? win.x : win.y) - sinkLen / 2 : runStart + runLen * 0.3 - sinkLen / 2;
   sinkAt = Math.min(Math.max(sinkAt, runStart + 0.2), runStart + runLen - sinkLen - 0.2);

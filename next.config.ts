@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Lets a local production build run next to `next dev` without overwriting its .next folder.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   // Native/ONNX packages stay outside the bundle and are loaded at runtime.
   serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node'],
   // Ship the prebuilt RAG index with the API functions.

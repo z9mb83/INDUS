@@ -107,6 +107,15 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
   for (let level = 0; level < floorsCount; level++) {
     const specs = c.rooms.filter((r) => r.floor === level);
     const rooms: PlacedRoom[] = [];
+    // Capacity: the minimum room sizes plus ~12% for walls must fit in the footprint.
+    const needed = specs.reduce((s, r) => s + r.minArea, 0) * 1.12;
+    const available = area(building);
+    if (needed > available)
+      extraIssues.push({
+        severity: 'error',
+        code: 'over-capacity',
+        message: `${floorsCount > 1 ? (level === 0 ? 'Ground floor: ' : `Floor ${level}: `) : ''}these rooms need at least ${Math.round(needed)} sq ft but the buildable footprint is ${Math.round(available)} sq ft, so some rooms come out undersized. Add a floor or ask for fewer rooms.`,
+      });
     if (level === 0 || !stairRect) {
       // Half the candidates pull the living room toward the road (entrance), half trust Vastu alone.
       const entryPull = seed % 2 === 0 ? 0.6 : 0.25;
@@ -119,7 +128,24 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       if (stairSpec) stairRect = placed.get(stairSpec.id) ?? null;
     } else {
       // Upper floor: staircase stays where it is, rooms fill the rest.
-      const regions = subtract(building, stairRect, 3);
+      // Strips under 3 ft beside the stair cannot hold a room: they become service ducts, as on real drawings.
+      const pieces = subtract(building, stairRect, 0.05);
+      const regions = pieces.filter((r) => Math.min(r.w, r.h) >= 3);
+      pieces
+        .filter((r) => Math.min(r.w, r.h) < 3)
+        .forEach((r, i) => rooms.push(place({ id: `duct-${level}-${i}`, type: 'hallway', label: 'Duct', weight: area(r), minArea: 0, minSide: 0, floor: level }, r, building)));
+      if (specs.length === 0) {
+        // Nothing left to put up here: the floor is an open terrace around the stair cabin.
+        if (stairSpec) rooms.push(place(stairSpec, stairRect, building, `@${level}`));
+        regions.forEach((r, i) => {
+          const spec: RoomSpec = { id: `terrace-${level}-${i}`, type: 'hallway', label: 'Open Terrace', weight: area(r), minArea: 0, minSide: 0, floor: level };
+          rooms.push(place(spec, r, building));
+        });
+        const floor: FloorPlan = { level, rooms, doors: [], windows: [], furniture: [] };
+        floor.doors = computeDoors(floor, building, c.plot.roadSide, parents).doors;
+        floors.push(floor);
+        continue;
+      }
       const { placed, empty } = sliceMulti(regions, toItems(specs, c.required, rng, jitter), building, strategy);
       for (const s of specs) {
         const r = placed.get(s.id);
@@ -189,7 +215,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
   let thin = 0;
   for (const f of floors)
     for (const r of f.rooms) {
-      if (r.id.startsWith('lobby-')) continue;
+      if (/^(lobby|terrace|duct)-/.test(r.id)) continue;
       const d = ROOM_DEFAULTS[r.type];
       const short = Math.min(r.w, r.h);
       if (short < d.minSide) thin += 6 + ((d.minSide - short) / d.minSide) * 20;

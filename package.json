@@ -10,7 +10,10 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "plan:cli": "tsx --env-file-if-exists=.env.local scripts/plan-cli.ts"
+    "plan:cli": "tsx --env-file-if-exists=.env.local scripts/plan-cli.ts",
+    "test:fuzz": "tsx scripts/fuzz-solver.ts 300",
+    "eval:rag": "tsx scripts/eval-rag.ts",
+    "eval:parse": "tsx --env-file-if-exists=.env.local scripts/eval-parse.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

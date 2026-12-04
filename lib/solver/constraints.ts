@@ -8,6 +8,7 @@ import type {
   Requirements,
   Side,
 } from '../schema';
+import { computeSite } from './site';
 import {
   DEFAULT_FORBIDDEN,
   DEFAULT_REQUIRED,
@@ -357,7 +358,11 @@ export function applyAdjustments(c: Constraints, adj: Adjustments): Constraints 
   }
   for (const p of adj.forbidAdjacent) forbidden.push(...pairIds(p));
 
-  if (adj.lawnFactor !== undefined) lawnArea = Math.round(lawnArea * adj.lawnFactor);
+  if (adj.lawnFactor !== undefined) {
+    // Scale the lawn as drawn, not the target: the front setback can make the drawn lawn larger than asked.
+    const drawn = computeSite(c).open.filter((o) => o.kind === 'lawn').reduce((s, o) => s + o.area, 0);
+    lawnArea = Math.round(Math.max(lawnArea, adj.lawnFactor < 1 ? lawnArea : drawn) * adj.lawnFactor);
+  }
   const ids = new Set(rooms.map((r) => r.id));
   const dedupe = (pairs: [string, string][]) => {
     const seen = new Set<string>();

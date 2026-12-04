@@ -18,7 +18,7 @@ export function evaluate(
   unreachableCount: number,
 ): Evaluation {
   const issues: Issue[] = [...extraIssues];
-  const all = floors.flatMap((f) => f.rooms.filter((r) => !(r.id.includes('@') && r.type === 'staircase')));
+  const all = floors.flatMap((f) => f.rooms.filter((r) => !(r.id.includes('@') && r.type === 'staircase') && !r.id.startsWith('duct-')));
   const specs = new Map(c.rooms.map((r) => [r.id, r]));
 
   // Placement: zoning targets and user-stated directions (Vastu checks only when enabled, Phase 2)
