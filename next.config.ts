@@ -1,0 +1,22 @@
+import type { NextConfig } from 'next';
+
+const nextConfig: NextConfig = {
+  // Native/ONNX packages stay outside the bundle and are loaded at runtime.
+  serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node'],
+  // Ship the prebuilt RAG index with the API functions.
+  outputFileTracingIncludes: {
+    '/api/**': ['./lib/rag/index.json'],
+  },
+  // Keep the serverless bundle small: Vercel runs linux x64 only.
+  outputFileTracingExcludes: {
+    '/api/**': [
+      './node_modules/onnxruntime-node/bin/napi-v*/darwin/**',
+      './node_modules/onnxruntime-node/bin/napi-v*/win32/**',
+      './node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**',
+      './node_modules/@img/**',
+      './node_modules/sharp/**',
+    ],
+  },
+};
+
+export default nextConfig;

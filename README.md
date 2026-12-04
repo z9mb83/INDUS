@@ -1,222 +1,95 @@
-# INDUS  
+# INDUS
 ### Intelligent Native Design & Urban Structuring System
 
-INDUS is a Prompt-Based AI Architectural Planning System that generates optimized residential floor plans using natural language instructions combined with structured spatial intelligence.
+Describe a home in plain English and INDUS draws it: walls, doors, windows, furniture, parking and lawn, with three variants to compare and a chat to refine them.
 
-Users can describe what they want — and INDUS converts those prompts into intelligent, regulation-aware, culturally aligned layouts.
+> "40x60 north-facing 3BHK with pooja room and study, attached bathrooms, 1 car parking"
 
----
+The plan comes back as a drafted floor plan (solid walls, single and double swing doors, archways, windows, beds, sofas, dining table, kitchen platform, WC, shower, staircase, car), scored for placement, adjacency and access, room sizes and space use, with every rule check listed.
 
-## 🌟 What Makes INDUS Different?
+## How it works
 
-Unlike traditional floor planning tools that rely only on fixed inputs, INDUS understands **natural language prompts** such as:
+```
+prompt + plot form ─► /api/plan (streams each agent step)
+                        │  LangGraph state machine (lib/agents/graph.ts)
+  parse      LLM → structured requirements (zod). Dimensions, road side and floors
+             written in the prompt are read by rules and always win.
+  retrieve   RAG over knowledge/*.md (room standards, planning norms, site bylaws):
+             BM25 + MiniLM embeddings, cited in the result
+  plan       requirements → constraints: zoning relative to the road, room sizes,
+             required / forbidden neighbours, setbacks, parking and lawn
+  solve      deterministic solver: 300 candidates (guillotine slicing), doors,
+             windows and furniture placed for each, best 3 distinct kept
+  review     critic LLM suggests adjustments when the score is low (max 2 loops)
+  explain    LLM writes a short rationale
+```
 
-- "I want a bigger lawn."
-- "Make the living room more spacious."
-- "Kitchen should face east."
-- "Master bedroom must have attached balcony."
-- "More privacy for guest room."
-- "Keep car parking separate from lawn."
+The LLM never draws geometry; it only produces structured data. The solver guarantees rooms that do not overlap, fit inside the setbacks and can all be reached from the main door. Every LLM step has a rule-based fallback, so a plan is produced even with no model available.
 
-The system interprets these preferences and converts them into structured architectural logic.
+Refinements ("make the lawn bigger", "move the kitchen to the north-west") edit the current constraints and re-solve instead of starting over. State lives in the browser; there is no database.
 
----
+## Models (free only)
 
-## 🧠 Core Concept
+| Where | Provider | Setting |
+|---|---|---|
+| Production (Vercel) | [Groq](https://console.groq.com) free tier, Llama 3.3 70B | `LLM_PROVIDER=groq`, `GROQ_API_KEY` |
+| Backup | [OpenRouter](https://openrouter.ai) free models | `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY` |
+| Local development | [Ollama](https://ollama.com), `qwen2.5:3b` or `qwen2.5:7b` | `LLM_PROVIDER=ollama` |
 
-INDUS combines:
+Embeddings for RAG run inside the app (transformers.js), so retrieval needs no external service.
 
-1. Prompt Interpretation Engine  
-2. Constraint-Based Planning  
-3. Graph-Based Room Adjacency  
-4. Spatial Optimization Algorithms  
-5. Vastu & Directional Intelligence  
+## Run locally
 
----
+Requires Node.js 20+.
 
-## 🚀 Key Features
+```bash
+npm install
+cp .env.example .env.local      # pick a provider and add its key
+npm run dev                     # http://localhost:3000
+```
 
-### 1. Prompt-Based Layout Customization
+For Ollama: install it, run `ollama pull qwen2.5:3b`, and set `LLM_PROVIDER=ollama` in `.env.local`. On a CPU-only machine a plan takes 1–2 minutes; Groq takes a few seconds.
 
-Users describe preferences in natural language.
+Other scripts:
 
-The system extracts:
-- Spatial priorities
-- Size adjustments
-- Directional constraints
-- Privacy requirements
-- Adjacency changes
+| Command | What it does |
+|---|---|
+| `npm test` | Solver and retrieval tests (vitest) |
+| `npm run typecheck` | TypeScript check |
+| `npm run plan:cli -- "30x40 east facing 2BHK"` | Runs the full agent pipeline in the terminal |
+| `npm run build:index` | Rebuilds `lib/rag/index.json` after editing `knowledge/*.md` |
 
-Example:
+## Deploy on Vercel
 
-Input:
-"I want a bigger lawn and smaller parking. Keep kitchen in southeast and living room near entrance."
+1. Create a free API key at [console.groq.com](https://console.groq.com).
+2. Import this repository in Vercel (framework: Next.js, no build settings to change).
+3. Add environment variables: `LLM_PROVIDER=groq` and `GROQ_API_KEY=<your key>`. Optionally `OPENROUTER_API_KEY` as a backup.
+4. Deploy. `GET /api/health` reports which provider is active.
 
-System converts this into:
-- Increase lawn area weight
-- Reduce parking allocation
-- Kitchen → Southeast constraint
-- Living room → Entrance adjacency rule
+If the embedding model makes the function too large or slow on cold start, set `RAG_MODE=bm25` to use keyword retrieval only.
 
----
+## Project layout
 
-### 2. AI Floor Plan Generator
+```
+app/                 Next.js App Router: landing, /studio, /api/plan, /api/health
+app/components/      PlanView (SVG drafting), symbols (doors, furniture, stairs), form, trace, review
+lib/agents/          LangGraph graph, prompts, rule-based parser, normaliser
+lib/llm/provider.ts  Groq / OpenRouter / Ollama switch, JSON extraction and validation
+lib/rag/             chunking, embeddings, hybrid retrieval, prebuilt index
+lib/solver/          constraints, slicing, site, doors, furniture, scoring, layout search
+knowledge/           rule documents used for retrieval
+docs/phase2/         material for later phases (Vastu)
+```
 
-- Generates multiple optimized layouts.
-- Prioritizes user prompts.
-- Maintains structural feasibility.
-- Balances aesthetics and function.
+Coordinates are in feet: x runs east, y runs south.
 
----
+## Roadmap
 
-### 3. Constraint Engine
+- **Phase 1 (this build):** prompt-driven planning with realistic drafting, road-relative zoning, no Vastu.
+- **Phase 2:** optional Vastu scoring (rules already drafted in `docs/phase2/vastu.md`).
+- Later: non-rectangular rooms, 3D view, cost estimate.
 
-Handles:
-- Plot dimensions
-- Setbacks
-- Road direction
-- Floor count
-- Local regulation logic
+## Limits
 
----
-
-### 4. Graph-Based Room Adjacency Engine
-
-Rooms are treated as nodes in a spatial graph.
-
-Rules define:
-- Required adjacency (Kitchen ↔ Dining)
-- Restricted adjacency (Toilet ✕ Kitchen)
-- Privacy zoning
-- Public vs Private space separation
-
----
-
-### 5. Optimization Engine
-
-- Maximizes usable area
-- Minimizes dead circulation space
-- Balances prompt priorities
-- Maintains structural practicality
-
----
-
-### 6. Vastu-Aware Planning
-
-Optional strictness levels:
-- Soft preference
-- Balanced
-- Strict compliance
-
-Directional room placement logic is integrated into the optimization process.
-
----
-
-## 🎯 Target Users
-
-- Individual homeowners
-- First-time builders
-- Architects needing rapid layout iteration
-- Small developers
-- Tier 2 & Tier 3 city plot owners
-
----
-
-## 💡 Unique Selling Proposition (USP)
-
-- Prompt-driven architectural generation
-- AI + Cultural design intelligence
-- Instant multi-variation layout output
-- Graph-based structured planning
-- Affordable alternative to manual drafting
-
-INDUS behaves like a **digital architect you can talk to.**
-
----
-
-## 🏗️ System Architecture (High-Level)
-
-User Prompt  
-↓  
-Prompt Interpretation Engine  
-↓  
-Constraint Validation  
-↓  
-Adjacency Graph Builder  
-↓  
-Optimization Engine  
-↓  
-Layout Generator  
-↓  
-Export / Visualization Module  
-
----
-
-## 📈 Future Scope
-
-### Phase 2 – AI Interior Designing
-
-Users can prompt:
-- "Modern interior theme."
-- "Minimal furniture."
-- "Large dining table for 8 people."
-- "Warm lighting in living room."
-
-Features:
-- Furniture placement AI
-- Theme-based styling
-- Lighting optimization
-- Aesthetic scoring
-
----
-
-### Phase 3 – 3D & Walkthrough
-
-- AI-generated 3D models
-- Virtual walkthrough
-- VR compatibility
-
----
-
-### Phase 4 – Budget & Cost AI
-
-- Material quantity estimation
-- Cost prediction
-- Budget optimization suggestions
-
----
-
-### Phase 5 – Full Construction Ecosystem
-
-- Contractor matching
-- Project management
-- Material marketplace integration
-
----
-
-## 🌍 Long-Term Vision
-
-INDUS evolves from:
-
-Floor Planning Tool  
-→ Prompt-Based Architectural Intelligence  
-→ Complete Design & Construction Ecosystem  
-
----
-
-## ⚙️ Current Status
-
-- Core planning engine in development
-- Prompt interpretation logic under structuring
-- MVP architecture defined
-
----
-
-## 📄 License
-
-To be finalized before public release.
-
----
-
-INDUS  
-Design your home by simply describing it.
+- Rooms are rectangles produced by slicing the building footprint; L-shaped rooms and courtyards are not supported yet.
+- Groq's free tier has per-minute and daily rate limits, fine for a demo.

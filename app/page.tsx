@@ -1,169 +1,86 @@
-'use client';
+import Link from 'next/link';
+import { ArrowRight, BookOpen, Compass, MessagesSquare, Ruler, ShieldCheck, Sparkles } from 'lucide-react';
 
-import { useState, useRef, useCallback } from 'react';
-import FloorPlanCanvas from './components/FloorPlanCanvas';
-import Toolbar from './components/Toolbar';
-import PropertiesPanel from './components/PropertiesPanel';
-import AISidebar from './components/AISidebar';
-import FurnitureLibrary from './components/FurnitureLibrary';
-import { FloorPlanData, Room, Tool, Furniture, RoomType } from './types';
-import { generateRoomLayout, optimizeLayout, calculateArea } from './utils/aiLayout';
+const steps = [
+  { icon: MessagesSquare, title: 'Parse', text: 'An agent reads your request and pulls out plot, rooms, sizes, directions and wishes.' },
+  { icon: BookOpen, title: 'Retrieve', text: 'RAG search over NBC room standards, setback bylaws and residential planning norms.' },
+  { icon: Compass, title: 'Plan', text: 'Wishes become a room graph: required and forbidden neighbours, target zones, area weights.' },
+  { icon: Ruler, title: 'Solve', text: 'A deterministic solver lays out 150 candidates inside the setbacks and keeps the best three.' },
+  { icon: ShieldCheck, title: 'Review', text: 'Rule checks flag problems; a critic agent proposes fixes and the plan is re-solved.' },
+  { icon: Sparkles, title: 'Explain', text: 'You get the plans, scores, the rules that were applied and a plain-English rationale.' },
+];
+
+const examples = [
+  '30x40 east-facing 2BHK, kitchen in southeast, bigger lawn',
+  '40x60 north-facing 3BHK with pooja room and study, attached bathrooms',
+  '30x50 west-facing 4BHK duplex, parking separate from lawn',
+];
 
 export default function Home() {
-  const [selectedTool, setSelectedTool] = useState<Tool>('select');
-  const [floorPlan, setFloorPlan] = useState<FloorPlanData>({
-    rooms: [],
-    furniture: [],
-    walls: [],
-    scale: 1,
-  });
-  const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
-  const [selectedFurniture, setSelectedFurniture] = useState<Furniture | null>(null);
-  const canvasRef = useRef<HTMLDivElement>(null);
-
-  const handleAddRoom = useCallback((room: Room) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      rooms: [...prev.rooms, room],
-    }));
-  }, []);
-
-  const handleUpdateRoom = useCallback((roomId: string, updates: Partial<Room>) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      rooms: prev.rooms.map((r) => (r.id === roomId ? { ...r, ...updates } : r)),
-    }));
-  }, []);
-
-  const handleDeleteRoom = useCallback((roomId: string) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      rooms: prev.rooms.filter((r) => r.id !== roomId),
-      furniture: prev.furniture.filter((f) => f.roomId !== roomId),
-    }));
-    setSelectedRoom(null);
-  }, []);
-
-  const handleAddFurniture = useCallback((furniture: Furniture) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      furniture: [...prev.furniture, furniture],
-    }));
-  }, []);
-
-  const handleUpdateFurniture = useCallback((furnitureId: string, updates: Partial<Furniture>) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      furniture: prev.furniture.map((f) => (f.id === furnitureId ? { ...f, ...updates } : f)),
-    }));
-  }, []);
-
-  const handleDeleteFurniture = useCallback((furnitureId: string) => {
-    setFloorPlan((prev) => ({
-      ...prev,
-      furniture: prev.furniture.filter((f) => f.id !== furnitureId),
-    }));
-    setSelectedFurniture(null);
-  }, []);
-
-  const handleAIGenerate = useCallback((roomType: RoomType, dimensions: { width: number; height: number }) => {
-    const newRoom = generateRoomLayout(roomType, dimensions);
-    handleAddRoom(newRoom);
-  }, [handleAddRoom]);
-
-  const handleAIOptimize = useCallback(() => {
-    const optimized = optimizeLayout(floorPlan.rooms, floorPlan.furniture);
-    setFloorPlan((prev) => ({
-      ...prev,
-      rooms: optimized.rooms,
-      furniture: optimized.furniture,
-    }));
-  }, [floorPlan.rooms, floorPlan.furniture]);
-
-  const handleExport = useCallback(async (format: 'png' | 'pdf') => {
-    if (!canvasRef.current) return;
-
-    const html2canvas = (await import('html2canvas')).default;
-    const canvas = await html2canvas(canvasRef.current);
-
-    if (format === 'png') {
-      const link = document.createElement('a');
-      link.download = 'floor-plan.png';
-      link.href = canvas.toDataURL();
-      link.click();
-    } else {
-      const { jsPDF } = await import('jspdf');
-      const pdf = new jsPDF('l', 'mm', 'a4');
-      const imgData = canvas.toDataURL('image/png');
-      pdf.addImage(imgData, 'PNG', 0, 0, 297, 210);
-      pdf.save('floor-plan.pdf');
-    }
-  }, []);
-
   return (
-    <main className="min-h-screen bg-gray-50">
-      <div className="flex h-screen">
-        {/* Left Sidebar - AI Tools */}
-        <AISidebar
-          onGenerate={handleAIGenerate}
-          onOptimize={handleAIOptimize}
-          roomCount={floorPlan.rooms.length}
-        />
-
-        {/* Main Content */}
-        <div className="flex-1 flex flex-col">
-          {/* Top Toolbar */}
-          <Toolbar
-            selectedTool={selectedTool}
-            onSelectTool={setSelectedTool}
-            onExport={handleExport}
-          />
-
-          {/* Canvas Area */}
-          <div className="flex-1 flex overflow-hidden">
-            <div className="flex-1 p-4 overflow-auto">
-              <div
-                ref={canvasRef}
-                className="bg-white rounded-lg shadow-lg border border-gray-200"
-                style={{ minHeight: '600px' }}
-              >
-                <FloorPlanCanvas
-                  floorPlan={floorPlan}
-                  selectedTool={selectedTool}
-                  selectedRoom={selectedRoom}
-                  selectedFurniture={selectedFurniture}
-                  onAddRoom={handleAddRoom}
-                  onUpdateRoom={handleUpdateRoom}
-                  onSelectRoom={setSelectedRoom}
-                  onSelectFurniture={setSelectedFurniture}
-                  onUpdateFurniture={handleUpdateFurniture}
-                />
-              </div>
-            </div>
-
-            {/* Right Panel */}
-            <div className="w-80 bg-white border-l border-gray-200 overflow-y-auto">
-              {selectedRoom ? (
-                <PropertiesPanel
-                  type="room"
-                  data={selectedRoom}
-                  onUpdate={(updates) => handleUpdateRoom(selectedRoom.id, updates as Partial<Room>)}
-                  onDelete={() => handleDeleteRoom(selectedRoom.id)}
-                />
-              ) : selectedFurniture ? (
-                <PropertiesPanel
-                  type="furniture"
-                  data={selectedFurniture}
-                  onUpdate={(updates) => handleUpdateFurniture(selectedFurniture.id, updates as Partial<Furniture>)}
-                  onDelete={() => handleDeleteFurniture(selectedFurniture.id)}
-                />
-              ) : (
-                <FurnitureLibrary onAddFurniture={handleAddFurniture} />
-              )}
-            </div>
-          </div>
+    <main className="blueprint-grid min-h-screen">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
+        <div className="flex items-center gap-2">
+          <div className="grid h-8 w-8 place-items-center rounded-md bg-ink font-display text-lg text-paper">I</div>
+          <span className="font-display text-xl tracking-tight">INDUS</span>
         </div>
-      </div>
+        <Link href="/studio" className="rounded-full border border-ink/15 bg-card px-4 py-2 text-sm font-medium hover:border-ink/30">
+          Open studio
+        </Link>
+      </header>
+
+      <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 md:pt-20">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-[0.18em] text-accent">Intelligent Native Design &amp; Urban Structuring</p>
+        <h1 className="max-w-3xl font-display text-4xl leading-[1.05] tracking-tight md:text-6xl">
+          Design your home by simply describing it.
+        </h1>
+        <p className="mt-5 max-w-2xl text-lg text-ink-2">
+          Tell INDUS your plot and what you want. A team of AI agents checks building rules, lays out every room with doors, windows and furniture, reviews its own work and
+          explains every choice. Built on free, open-source models.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <Link
+            href="/studio"
+            className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-medium text-white shadow-sm hover:bg-accent-2"
+          >
+            Start designing <ArrowRight className="h-4 w-4" />
+          </Link>
+          <span className="text-sm text-ink-3">No sign-up. Plans are generated in your browser session.</span>
+        </div>
+        <div className="mt-8 flex flex-wrap gap-2">
+          {examples.map((e) => (
+            <Link
+              key={e}
+              href={`/studio?prompt=${encodeURIComponent(e)}`}
+              className="rounded-full border border-line bg-card px-3 py-1.5 text-sm text-ink-2 hover:border-accent hover:text-accent"
+            >
+              “{e}”
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="border-t border-line bg-card/70">
+        <div className="mx-auto max-w-6xl px-5 py-14">
+          <h2 className="font-display text-2xl tracking-tight">How the agents work</h2>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {steps.map((s, i) => (
+              <div key={s.title} className="rounded-xl border border-line bg-card p-5">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
+                  <s.icon className="h-4 w-4 text-accent" />
+                  <h3 className="font-semibold">{s.title}</h3>
+                </div>
+                <p className="mt-2 text-sm text-ink-2">{s.text}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-8 max-w-3xl text-sm text-ink-3">
+            INDUS produces concept plans for discussion with an architect. Setbacks and bylaws vary by city; confirm with your local development
+            authority before building.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }
