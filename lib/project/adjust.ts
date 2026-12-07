@@ -37,6 +37,36 @@ const NUM: Record<string, number> = { one: 1, a: 1, an: 1, two: 2, three: 3, fou
 const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s.replace(/,/g, ''));
 
 /** Rule-based reading of common change requests; used when no model is reachable and to double-check one. */
+/**
+ * Keep only the parts of a model's reading that the request actually talks about.
+ * Models like to fill in every field (rules, money, park size) with their own guesses,
+ * which can quietly make the land unbuildable. A field survives only if its topic is mentioned.
+ */
+const TOPICS: Record<keyof ProjectAdjust, RegExp> = {
+  towers: /tower|block|building/i,
+  addTowers: /tower|block|building/i,
+  floors: /floor|storey|story|g\s*\+|high|tall|height/i,
+  layout: /\b(middle|centre|center|central|back|rear|side|corner)\b/i,
+  // A size word and the park in the same short phrase ("bigger park", "make the park smaller"), not "park, more 3BHK".
+  openSpaceFactor: /\b(bigger|larger|more|smaller|less|reduce|increase|grow|shrink)\b[^.,;]{0,24}\b(park|garden|green|open space)|\b(park|garden|green|open space)\b[^.,;]{0,24}\b(bigger|larger|more|smaller|less|reduce|increase)\b/i,
+  flats: /bhk|flat|apartment|unit|home/i,
+  parking: /parking|basement|stilt|\bcars?\b/i,
+  amenities: /club|pool|swim|play|jog|amenit|gym/i,
+  money: /\brates?\b|price|cost|₹|\brs\b|rupee|lakh|crore|per sq/i,
+  rules: /fsi|\bfar\b|height limit|max(imum)? height|coverage|open space %|setback|bylaw|rule/i,
+  suites: /suite|penthouse|duplex/i,
+  shops: /shop|retail|commercial|supermarket|market|\bstores?\b/i,
+  rooms: /bedroom|living|kitchen|dining|bath|room/i,
+};
+
+export function keepAsked(adj: ProjectAdjust, text: string): ProjectAdjust {
+  const out: ProjectAdjust = {};
+  for (const [k, v] of Object.entries(adj) as [keyof ProjectAdjust, unknown][]) {
+    if (v !== undefined && TOPICS[k]?.test(text)) (out as Record<string, unknown>)[k] = v;
+  }
+  return out;
+}
+
 export function heuristicAdjust(text: string): ProjectAdjust {
   let t = text.toLowerCase();
   const a: ProjectAdjust = {};

@@ -3,7 +3,7 @@ import type { Citation } from '../schema';
 import { watcher, type SearchEvent } from '../search';
 import { retrieve } from '../rag/retrieve';
 import { invokeJson, invokeText, providerLabel } from '../llm/provider';
-import { ProjectAdjust, applyAdjust, describeAdjust, heuristicAdjust, isEmptyAdjust } from '../project/adjust';
+import { ProjectAdjust, applyAdjust, describeAdjust, heuristicAdjust, isEmptyAdjust, keepAsked } from '../project/adjust';
 import { floorsLabel, solveProject } from '../project/massing';
 import { fmtInr } from '../project/regs';
 import { planUnits } from '../project/units';
@@ -67,7 +67,7 @@ const EXPLAIN_SYSTEM = `You are an Indian real-estate feasibility consultant. In
 async function readChange(text: string): Promise<{ adj: ProjectAdjust; source: string }> {
   const rules = heuristicAdjust(text);
   try {
-    const llm = await invokeJson(ProjectAdjust, ADJUST_SYSTEM, `Request: ${text}`);
+    const llm = keepAsked(await invokeJson(ProjectAdjust, ADJUST_SYSTEM, `Request: ${text}`), text);
     return { adj: { ...llm, ...Object.fromEntries(Object.entries(rules).filter(([, v]) => v !== undefined)) }, source: 'agent' };
   } catch (e) {
     return { adj: rules, source: `rules (model unavailable: ${shortErr(e)})` };
