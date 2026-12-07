@@ -40,6 +40,8 @@ export const ProjectRules = z.object({
   maxBasements: z.number().int().min(0).max(5),
   wallFactor: z.number().min(1).max(1.5), // built-up area = carpet × this (walls, balconies)
   superFactor: z.number().min(1).max(1.8), // saleable (super built-up) = carpet × this
+  maxCommercialPct: z.number().min(0).max(100).default(20), // commercial share of the total FSI allowed in a residential zone
+  shopEcsPer100: z.number().min(0).max(10).default(2), // car spaces per 100 m² of commercial floor area
 });
 export type ProjectRules = z.infer<typeof ProjectRules>;
 
@@ -70,6 +72,28 @@ export const Money = z.object({
 });
 export type Money = z.infer<typeof Money>;
 
+/** Duplex suites on the top two floors of every tower. */
+export const Suites = z.object({
+  perTower: z.union([z.literal(0), z.literal(2), z.literal(4)]), // one or two each side of the core
+  carpet: z.number().min(1500).max(12000), // sq ft over both levels, the target size
+  bhk: z.number().int().min(3).max(6),
+  premiumPct: z.number().min(0).max(100), // sale rate above the flats' rate, %
+});
+export type Suites = z.infer<typeof Suites>;
+
+/** A separate shopping block at the road front, sold. */
+export const Shops = z.object({
+  on: z.boolean(),
+  sharePct: z.number().min(0).max(40), // commercial share of the permissible FSI
+  minShop: z.number().min(100).max(5000), // sq ft carpet
+  maxShop: z.number().min(100).max(10000),
+  anchor: z.number().min(0).max(60000), // anchor store, sq ft carpet; 0 = none
+  floors: z.number().int().min(1).max(3), // 1 = G, 2 = G+1, 3 = G+2
+  saleRate: z.number().min(0), // per sq ft saleable
+  buildRate: z.number().min(0), // per sq ft built-up
+});
+export type Shops = z.infer<typeof Shops>;
+
 export const ProjectInput = z.object({
   land: z.object({
     width: z.number().min(20).max(2000), // m, frontage along the main road
@@ -84,6 +108,10 @@ export const ProjectInput = z.object({
   parking: ParkingMode,
   rules: ProjectRules,
   money: Money,
+  suites: Suites.optional(),
+  shops: Shops.optional(),
+  /** Room size wishes for the flat plans: bhk 0-6, or 9 for the suites; 'all' rooms of that type when bhk is left out. */
+  unitRooms: z.array(z.object({ bhk: z.number().int().min(0).max(9).optional(), room: z.enum(['master_bedroom', 'bedroom', 'living', 'kitchen', 'dining', 'bathroom']), size: z.enum(['small', 'medium', 'large']) })).max(12).optional(),
   notes: z.string().max(2000).optional(),
 });
 export type ProjectInput = z.infer<typeof ProjectInput>;
@@ -108,6 +136,18 @@ export interface Plate {
   efficiency: number; // carpet / gross
 }
 
+/** Furnished room layout of one flat type (from the family-home planner), in feet inside the flat's box. */
+export interface UnitPlan {
+  key: string; // label + footprint
+  label: string;
+  carpet: number; // sq ft
+  wFt: number;
+  dFt: number;
+  entry: 'N' | 'S' | 'E' | 'W'; // corridor side
+  levels: number; // 2 for a duplex suite
+  plan: import('../schema').Layout;
+}
+
 export interface Tower {
   id: string;
   label: string; // "Tower A"
@@ -117,6 +157,31 @@ export interface Tower {
   height: number; // m
   plate: Plate;
   perFloor: Record<string, number>; // flat type id -> flats per floor
+  /** Duplex suites on the top two floors: same footprint and core as the typical floor. */
+  suites?: { count: number; carpet: number; lower: Plate; upper: Plate; entries: ('N' | 'S' | 'E' | 'W')[]; removed: Record<string, number> };
+}
+
+/** The shopping block, in its own frame: x along the road, y away from it (0 = shop fronts). */
+export interface ShopBlock {
+  box: Box; // world footprint
+  rotated: boolean;
+  length: number;
+  depth: number;
+  floors: number;
+  shopDepth: number;
+  corridor: Box; // service corridor behind the shops
+  core?: Box; // stair, lift and toilets, when there are upper floors
+  ground: { box: Box; label: string; carpet: number; anchor?: boolean }[];
+  upper: { box: Box; label: string; carpet: number }[]; // each upper floor
+  groundWorld: Box[]; // the ground-floor shops on the site plan
+  coreWorld?: Box;
+  parking: { box: Box; spaces: number }; // customer parking between the block and the road (world)
+  gate: { x: number; y: number };
+  grossM2: number; // all floors
+  carpetSqft: number;
+  saleableSqft: number;
+  shops: number;
+  ecsRequired: number;
 }
 
 export interface Check {
@@ -149,6 +214,8 @@ export interface AreaStatement {
   ecsStilt: number;
   ecsBasement: number;
   basementLevels: number;
+  suites?: { count: number; carpet: number; saleableSqft: number };
+  commercial?: { grossM2: number; carpetSqft: number; saleableSqft: number; shops: number; sharePct: number; ecsRequired: number };
 }
 
 export interface MoneyStatement {
@@ -160,7 +227,8 @@ export interface MoneyStatement {
   soft: number;
   totalCost: number;
   revenue: number;
-  flatRevenue: number;
+  flatRevenue: number; // flats and suites
+  shopRevenue: number;
   parkingRevenue: number;
   profit: number;
   margin: number; // profit / revenue
@@ -185,6 +253,8 @@ export interface ProjectLayout {
   play?: Box;
   dropOff?: Box;
   surfaceParking: { box: Box; spaces: number }[];
+  shops?: ShopBlock;
+  units?: UnitPlan[];
   basement?: { box: Box; levels: number };
   gate: { x: number; y: number; side: 'N' | 'E' | 'S' | 'W' };
   floors: number;

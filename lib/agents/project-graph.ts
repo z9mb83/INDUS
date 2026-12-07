@@ -6,6 +6,7 @@ import { invokeJson, invokeText, providerLabel } from '../llm/provider';
 import { ProjectAdjust, applyAdjust, describeAdjust, heuristicAdjust, isEmptyAdjust } from '../project/adjust';
 import { floorsLabel, solveProject } from '../project/massing';
 import { fmtInr } from '../project/regs';
+import { planUnits } from '../project/units';
 import type { ProjectInput, ProjectLayout } from '../project/types';
 
 /**
@@ -54,10 +55,13 @@ flats: [{bhk, factor (more=1.4, fewer=0.6, none=0), count, addCount, carpet (sq 
 parking ("basement" | "stilt" | "stilt+basement" | "surface"),
 amenities {clubhouse, pool, play, jogging: true/false},
 money {saleRate, buildRate, landRate, parkingPrice} in rupees per sq ft (parkingPrice per car space),
-rules {baseFsi, premiumFsi, maxHeight (m), maxCoverage (0-1), openSpacePct}.
+rules {baseFsi, premiumFsi, maxHeight (m), maxCoverage (0-1), openSpacePct},
+suites {perTower (0, 2 or 4 duplex suites on the top two floors of each tower), carpet (sq ft over both levels), bhk},
+shops {on (shopping block at the road front), sharePct (commercial share of FSI, %), sizeFactor (bigger shops=1.5, smaller=0.7), anchor (supermarket sq ft, 0 = none), floors (1-3)},
+rooms: [{room ("master_bedroom" | "bedroom" | "living" | "kitchen" | "dining" | "bathroom"), size ("small" | "medium" | "large"), bhk (which flat type; 9 = the suites; leave out for all)}].
 Only include what the request clearly asks for. Numbers must be plain numbers.`;
 
-const EXPLAIN_SYSTEM = `You are an Indian real-estate feasibility consultant. In 4 to 6 short sentences of plain English, explain the recommended option for this group-housing project to the developer: the arrangement, why it uses the land well, the flat count against what they wanted, parking, and the money (profit, margin, break-even rate). Mention one risk or thing to check with the local authority. No headings, no bullet points, no markdown.`;
+const EXPLAIN_SYSTEM = `You are an Indian real-estate feasibility consultant. In 4 to 6 short sentences of plain English, explain the recommended option for this group-housing project to the developer: the arrangement, why it uses the land well, the flat count against what they wanted, any duplex suites and shopping block, parking, and the money (profit, margin, break-even rate). Mention one risk or thing to check with the local authority. No headings, no bullet points, no markdown.`;
 
 /** Merge the model's reading with the rule-based one; the rules win where the model missed or garbled something. */
 async function readChange(text: string): Promise<{ adj: ProjectAdjust; source: string }> {
@@ -101,6 +105,8 @@ async function retrieveNode(state: S, config: LangGraphRunnableConfig): Promise<
       'parking equivalent car spaces basement stilt',
       `recreational open space park ${i.amenities.pool ? 'swimming pool clubhouse' : ''}`,
       'carpet built-up super built-up area feasibility',
+      ...(i.shops?.on ? ['mixed use commercial shops FSI share parking per 100 sq m'] : []),
+      ...(i.suites?.perTower ? ['duplex penthouse units top floors internal stair'] : []),
     ],
     8,
   );
@@ -131,8 +137,8 @@ async function reviewNode(state: S, config: LangGraphRunnableConfig): Promise<Pa
   return {};
 }
 
-function reviewRoute(state: S): 'critic' | 'explain' {
-  return state.layouts.length && fails(state.layouts[0]).length && state.attempts < 2 ? 'critic' : 'explain';
+function reviewRoute(state: S): 'critic' | 'units' {
+  return state.layouts.length && fails(state.layouts[0]).length && state.attempts < 2 ? 'critic' : 'units';
 }
 
 /** Fixes for the usual reasons a project fails, tried once. */
@@ -143,12 +149,31 @@ async function criticNode(state: S, config: LangGraphRunnableConfig): Promise<Pa
   const adj: ProjectAdjust = {};
   if (labels.has('Parking') || labels.has('Basement levels')) adj.parking = i.parking === 'surface' ? 'stilt+basement' : i.parking === 'stilt' || i.parking === 'basement' ? 'stilt+basement' : undefined;
   if (labels.has('Recreational open space')) adj.layout = 'auto';
+  if (labels.has('Commercial share') && i.shops) adj.shops = { sharePct: Math.max(0, Math.floor((i.rules.maxCommercialPct ?? 20) * 0.9)) };
   const next = applyAdjust({ ...i, floors: labels.has('Height') ? undefined : i.floors, towers: labels.has('FSI within the limit') || labels.has('Ground coverage') ? undefined : i.towers }, adj);
   const changes = describeAdjust(adj);
   if (next.floors !== i.floors) changes.push('let INDUS choose the floors');
   if (next.towers !== i.towers) changes.push('let INDUS choose the tower count');
   step(config, 'critic', 'done', changes.length ? `Trying: ${changes.join(', ')}` : 'No safe fix found; showing the closest option with its failed checks');
   return { input: changes.length ? next : i, changes: changes.map((c) => `Review: ${c}`), attempts: changes.length ? state.attempts : 99 };
+}
+
+/** Rooms inside every flat and suite of the recommended option, drawn by the family-home planner. */
+async function unitsNode(state: S, config: LangGraphRunnableConfig): Promise<Partial<S>> {
+  const [top, ...rest] = state.layouts;
+  if (!top) return {};
+  step(config, 'units', 'start', 'Planning the rooms inside each flat');
+  let round = 10;
+  const units = planUnits(top, state.input!, new Map(), (job) => {
+    const W = Math.round((job.box.w / 0.3048) * 10) / 10;
+    const D = Math.round((job.box.h / 0.3048) * 10) / 10;
+    return watcher((e) => config.writer?.(e), round++, 10, {
+      title: `Flat plan · ${job.label} · ${job.carpet.toLocaleString('en-IN')} sq ft${job.levels > 1 ? ' over 2 levels' : ''}`,
+      frame: { W, D, unit: 'ft', road: job.entry }, // the planner's plot is the flat itself, entered from the corridor
+    });
+  });
+  step(config, 'units', 'done', `${units.length} flat plan${units.length > 1 ? 's' : ''}: ${[...new Set(units.map((u) => u.label))].join(', ')}`);
+  return { layouts: [{ ...top, units }, ...rest] };
 }
 
 async function explainNode(state: S, config: LangGraphRunnableConfig): Promise<Partial<S>> {
@@ -161,9 +186,14 @@ async function explainNode(state: S, config: LangGraphRunnableConfig): Promise<P
     `Flats: ${a.flats.map((f) => `${f.built} × ${f.label} (wanted ${f.wanted})`).join(', ')}; total ${a.totalFlats}.`,
     `FSI used ${(a.proposedFsiM2 / a.landM2).toFixed(2)} of ${((a.permissibleFsiM2) / a.landM2).toFixed(2)}; coverage ${Math.round(a.coveragePct * 100)}%.`,
     `Parking ${a.ecsProvided} of ${a.ecsRequired} needed, ${a.basementLevels} basement level(s).`,
+    a.suites ? `Duplex suites: ${a.suites.count} of about ${a.suites.carpet} sq ft on the top two floors.` : '',
+    a.commercial ? `Shopping block: ${a.commercial.shops} shops, ${Math.round(a.commercial.carpetSqft)} sq ft carpet, ${a.commercial.sharePct.toFixed(1)}% of the built area; shop sales ${fmtInr(t.money.shopRevenue)}.` : '',
+    t.units?.length ? `Flat plans drawn: ${[...new Set(t.units.map((u) => u.label))].join(', ')}.` : '',
     `Cost ${fmtInr(t.money.totalCost)}, revenue ${fmtInr(t.money.revenue)}, profit ${fmtInr(t.money.profit)} (${(t.money.margin * 100).toFixed(1)}%), break-even ₹${Math.round(t.money.breakEvenRate).toLocaleString('en-IN')}/sq ft.`,
     `Checks not met: ${fails(t).map((c) => c.detail).join('; ') || 'none'}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
   try {
     const text = await invokeText(EXPLAIN_SYSTEM, `Developer's notes: ${state.run.prompt || '(none)'}\n${facts}`);
     step(config, 'explain', 'done', 'Done');
@@ -174,6 +204,8 @@ async function explainNode(state: S, config: LangGraphRunnableConfig): Promise<P
     return {
       explanation:
         `${t.name} puts ${t.strategy.replace(/^(\d+)/, '$1')}. It gives ${a.totalFlats} flats (${a.flats.map((x) => `${x.built} × ${x.label}`).join(', ')}) and uses FSI ${(a.proposedFsiM2 / a.landM2).toFixed(2)} of the ${(a.permissibleFsiM2 / a.landM2).toFixed(2)} allowed. ` +
+        (a.suites ? `The top two floors hold ${a.suites.count} duplex suites of about ${a.suites.carpet.toLocaleString('en-IN')} sq ft. ` : '') +
+        (a.commercial ? `A shopping block of ${a.commercial.shops} shops faces the road and sells for ${fmtInr(t.money.shopRevenue)}. ` : '') +
         `Parking needs ${a.ecsRequired} car spaces${a.basementLevels ? ` with ${a.basementLevels} basement level${a.basementLevels > 1 ? 's' : ''}` : ''}. ` +
         `At your rates the project costs ${fmtInr(t.money.totalCost)} and earns ${fmtInr(t.money.revenue)}, a profit of ${fmtInr(t.money.profit)} (${(t.money.margin * 100).toFixed(1)}%); it breaks even at ₹${Math.round(t.money.breakEvenRate).toLocaleString('en-IN')} per sq ft. ` +
         (f.length ? `Not yet compliant: ${f.map((c) => c.label.toLowerCase()).join(', ')}.` : 'Confirm FSI, setbacks and parking norms with your local authority before going further.'),
@@ -188,13 +220,15 @@ export function buildProjectGraph() {
     .addNode('solve', solveNode)
     .addNode('review', reviewNode)
     .addNode('critic', criticNode)
+    .addNode('units', unitsNode)
     .addNode('explain', explainNode)
     .addEdge(START, 'parse')
     .addEdge('parse', 'retrieve')
     .addEdge('retrieve', 'solve')
     .addEdge('solve', 'review')
-    .addConditionalEdges('review', reviewRoute, { critic: 'critic', explain: 'explain' })
+    .addConditionalEdges('review', reviewRoute, { critic: 'critic', units: 'units' })
     .addEdge('critic', 'solve')
+    .addEdge('units', 'explain')
     .addEdge('explain', END)
     .compile();
 }

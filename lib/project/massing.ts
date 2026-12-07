@@ -1,8 +1,9 @@
 import type { Watch } from '../search';
 import { computeMoney } from './feasibility';
-import { makePlate, type PlateFlat } from './plate';
+import { makePlate, makeSuiteFloors, type PlateFlat } from './plate';
+import { SHOP_FLOOR_H, SHOP_LOT_DEPTH, makeShopBlock, shopEcs, type ShopPlan } from './shops';
 import { ecsFor, fmtSqft, setbackFor } from './regs';
-import { SQFT_PER_M2, type AreaStatement, type Box, type Check, type ProjectInput, type ProjectLayout, type Tower } from './types';
+import { SQFT_PER_M2, type AreaStatement, type Box, type Check, type ProjectInput, type ProjectLayout, type ShopBlock, type Tower } from './types';
 
 /**
  * Massing search for a group-housing project on rectangular land.
@@ -136,6 +137,10 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
   const openReq = (rules.openSpacePct / 100) * landM2;
   const parkArea = amenities.park ? Math.max(openReq, 0.05 * landM2) : openReq;
   const clubM2 = amenities.clubhouse ? Math.min(1500, Math.max(300, 0.015 * landM2)) : 0;
+  const suitesN = input.suites?.perTower ?? 0;
+  const shopsCfg = input.shops?.on ? input.shops : undefined;
+  const shopTarget = shopsCfg ? (shopsCfg.sharePct / 100) * permM2 : 0;
+  const driveway = 8; // residents' drive past the shops to their own entrance
 
   const fh = rules.floorHeight;
   const maxF = Math.max(2, Math.floor((rules.maxHeight - (stilt ? fh : 0)) / fh));
@@ -154,7 +159,31 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
     }
     const g = Math.max(rules.minTowerGap, s);
     const entryH = amenities.clubhouse ? 20 : 14;
-    const R = box(B.x, B.y + entryH + ENTRY_GAP, B.w, B.h - entryH - ENTRY_GAP);
+
+    // Shopping block along the main road, its customer parking in front; the residents' drive passes beside it.
+    let shopPlan: ShopPlan | null = null;
+    let shopSkip = '';
+    let shopLocal: Box | undefined;
+    let lotLocal: Box | undefined;
+    let top = B.y;
+    if (shopsCfg) {
+      const ss = setbackFor(shopsCfg.floors * SHOP_FLOOR_H, rules);
+      const x0 = B.x + driveway + 3;
+      if (B.w < 30) shopSkip = 'the frontage inside the setbacks is under 30 m';
+      else {
+        shopPlan = makeShopBlock(shopTarget, L - ss - x0, shopsCfg);
+        if (!shopPlan) shopSkip = 'there is no room along the road';
+      }
+      if (shopPlan) {
+        lotLocal = box(x0, ss, shopPlan.length, SHOP_LOT_DEPTH);
+        shopLocal = box(x0, ss + SHOP_LOT_DEPTH, shopPlan.length, shopPlan.depth);
+        top = Math.max(B.y, shopLocal.y + shopLocal.h + rules.fireRoad);
+      }
+    }
+    const shopGross = shopPlan?.grossM2 ?? 0;
+    const suitesHere = suitesN > 0 && F >= 5;
+
+    const R = box(B.x, top + entryH + ENTRY_GAP, B.w, B.y + B.h - top - entryH - ENTRY_GAP);
     if (R.h < 15) {
       watch?.skip('setbacks leave too little land');
       continue;
@@ -201,7 +230,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
 
           // How many towers: as asked, or as many as the FSI allows. When the asked-for flats need
           // more FSI than allowed, also try the largest compliant count so a legal option exists.
-          const fsiCap = Math.floor((permM2 - clubM2) / (rep.area * F));
+          const fsiCap = Math.floor((permM2 - clubM2 - shopGross) / (rep.area * F));
           const tries = new Set<number>();
           if (input.towers) tries.add(input.towers);
           else if (tgt.byCount) {
@@ -261,6 +290,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
             const per: Record<string, number> = {};
             for (const id of comps[t]) per[id] = (per[id] ?? 0) + 1;
             const longIsX = plate.length >= plate.depth;
+            const sf = suitesHere ? makeSuiteFloors(plate, suitesN as 2 | 4, input.suites!.carpet) : undefined;
             return {
               id: `T${t + 1}`,
               label: `Tower ${String.fromCharCode(65 + (t % 26))}${t >= 26 ? Math.floor(t / 26) : ''}`,
@@ -270,11 +300,12 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
               height: r2(H),
               plate,
               perFloor: per,
+              suites: sf && sf.count ? { count: sf.count, carpet: sf.carpet, lower: sf.lower, upper: sf.upper, entries: sf.entries, removed: sf.removed } : undefined,
             };
           });
 
           // Entry strip: clubhouse at one end, drop-off at the gate, surface parking in the rest.
-          const strip = box(B.x, B.y, B.w, entryH);
+          const strip = box(B.x, top, B.w, entryH);
           let club: Box | undefined;
           let used = 0;
           if (clubM2 > 0) {
@@ -305,31 +336,39 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
 
           // Fire road: a loop hugging the buildable area.
           const fr = rules.fireRoad;
-          const ring = [box(B.x - fr, B.y - fr, B.w + 2 * fr, fr), box(B.x - fr, B.y + B.h, B.w + 2 * fr, fr), box(B.x - fr, B.y, fr, B.h), box(B.x + B.w, B.y, fr, B.h)];
+          const ringH = B.y + B.h - top;
+          const ring = [box(B.x - fr, top - fr, B.w + 2 * fr, fr), box(B.x - fr, B.y + B.h, B.w + 2 * fr, fr), box(B.x - fr, top, fr, ringH), box(B.x + B.w, top, fr, ringH)];
 
           // Flats built, parking.
           const built = new Map<string, number>();
-          for (const t of towers) for (const [id, n] of Object.entries(t.perFloor)) built.set(id, (built.get(id) ?? 0) + n * F);
-          const totalFlats = [...built.values()].reduce((a, b) => a + b, 0);
-          const ecsFlats = [...built.entries()].reduce((a, [id, n]) => a + n * ecsFor(types.get(id)!.carpet, rules), 0);
-          const ecsRequired = Math.ceil(ecsFlats * (1 + rules.visitorPct / 100));
+          // Flats on every floor, less the slots the suites take on the top two.
+          for (const t of towers) for (const [id, n] of Object.entries(t.perFloor)) built.set(id, (built.get(id) ?? 0) + n * F - 2 * (t.suites?.removed[id] ?? 0));
+          const suiteList = towers.flatMap((t) => t.suites?.lower.flats.filter((f) => f.typeId === 'suite') ?? []);
+          const suitesBuilt = suiteList.length;
+          const suiteCarpet = suiteList.reduce((a, f) => a + f.carpet, 0);
+          const totalFlats = [...built.values()].reduce((a, b) => a + b, 0) + suitesBuilt;
+          const ecsFlats =
+            [...built.entries()].reduce((a, [id, n]) => a + n * ecsFor(types.get(id)!.carpet, rules), 0) + suiteList.reduce((a, f) => a + ecsFor(f.carpet, rules), 0);
+          const ecsShops = shopPlan ? shopEcs(shopGross, rules) : 0;
+          const lotSpaces = lotLocal ? Math.floor(lotLocal.w / ECS_SURFACE_W) : 0;
+          const ecsRequired = Math.ceil(ecsFlats * (1 + rules.visitorPct / 100)) + ecsShops;
           const footM2 = towers.reduce((a, t) => a + t.box.w * t.box.h, 0);
           const ecsStilt = stilt ? Math.floor((footM2 * 0.8) / ECS_STILT_M2) : 0;
           const bsmt = box(3, 3, L - 6, Dp - 6);
           const perLevel = Math.floor((bsmt.w * bsmt.h * 0.85) / ECS_BASEMENT_M2);
-          const short = Math.max(0, ecsRequired - surfaceSpaces - ecsStilt);
+          const short = Math.max(0, ecsRequired - surfaceSpaces - lotSpaces - ecsStilt);
           const allowBasement = input.parking.includes('basement');
           const levels = allowBasement && short > 0 && perLevel > 0 ? Math.ceil(short / perLevel) : 0;
           const ecsBasement = levels ? short : 0; // sized to the cars that need it
           const basementM2 = ecsBasement * ECS_BASEMENT_M2;
-          const ecsProvided = surfaceSpaces + ecsStilt + ecsBasement;
+          const ecsProvided = surfaceSpaces + lotSpaces + ecsStilt + ecsBasement;
 
           // Areas.
           const towerFsi = towers.reduce((a, t) => a + t.plate.area * F, 0);
-          const proposed = towerFsi + clubM2;
-          const carpetSqft = [...built.entries()].reduce((a, [id, n]) => a + n * types.get(id)!.carpet, 0);
+          const proposed = towerFsi + clubM2 + shopGross;
+          const carpetSqft = [...built.entries()].reduce((a, [id, n]) => a + n * types.get(id)!.carpet, 0) + suiteCarpet;
           const clubFoot = club ? club.w * club.h : 0;
-          const coverageM2 = footM2 + clubFoot;
+          const coverageM2 = footM2 + clubFoot + (shopLocal ? shopLocal.w * shopLocal.h : 0);
           const parkM2 = park.w * park.h;
           const areas: AreaStatement = {
             landM2,
@@ -346,13 +385,16 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
             builtUpM2: proposed,
             basementM2,
             stiltM2: stilt ? footM2 : 0,
-            flats: input.flats.map((f) => ({
-              typeId: f.id,
-              label: f.label,
-              carpet: f.carpet,
-              wanted: tgt.byCount ? (f.count ?? 0) : Math.round((tgt.want.get(f.id) ?? 0) * totalFlats),
-              built: built.get(f.id) ?? 0,
-            })),
+            flats: [
+              ...input.flats.map((f) => ({
+                typeId: f.id,
+                label: f.label,
+                carpet: f.carpet,
+                wanted: tgt.byCount ? (f.count ?? 0) : Math.round((tgt.want.get(f.id) ?? 0) * (totalFlats - suitesBuilt)),
+                built: built.get(f.id) ?? 0,
+              })),
+              ...(suitesN > 0 ? [{ typeId: 'suite', label: 'Duplex suite', carpet: suitesBuilt ? Math.round(suiteCarpet / suitesBuilt) : input.suites!.carpet, wanted: T * suitesN, built: suitesBuilt }] : []),
+            ],
             totalFlats,
             ecsRequired,
             ecsProvided,
@@ -360,8 +402,16 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
             ecsStilt,
             ecsBasement,
             basementLevels: levels,
+            suites: suitesBuilt ? { count: suitesBuilt, carpet: Math.round(suiteCarpet / suitesBuilt), saleableSqft: suiteCarpet * rules.superFactor } : undefined,
+            commercial: shopPlan
+              ? { grossM2: shopGross, carpetSqft: shopPlan.carpetSqft, saleableSqft: shopPlan.carpetSqft * rules.superFactor, shops: shopPlan.shops, sharePct: (shopGross / proposed) * 100, ecsRequired: ecsShops }
+              : undefined,
           };
-          const money = computeMoney(areas, input.money, clubM2, Math.round(ecsFlats));
+          const money = computeMoney(areas, input.money, clubM2, Math.round(ecsFlats), {
+            suitePremiumPct: input.suites?.premiumPct,
+            shopSaleRate: shopsCfg?.saleRate,
+            shopBuildRate: shopsCfg?.buildRate,
+          });
 
           // Checks.
           const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -391,8 +441,34 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
             },
             { ok: levels <= rules.maxBasements, hard: true, label: 'Basement levels', detail: `${levels} of ${rules.maxBasements} allowed` },
           ];
+          if (shopsCfg) {
+            const cap = rules.maxCommercialPct ?? 20;
+            if (shopPlan) {
+              const share = (shopGross / proposed) * 100;
+              checks.push({ ok: share <= cap + 0.05, hard: true, label: 'Commercial share', detail: `${share.toFixed(1)}% of the built area is shops, limit ${cap}%` });
+              checks.push({
+                ok: shopGross >= shopTarget * 0.9,
+                label: 'Shopping block size',
+                detail:
+                  shopGross >= shopTarget * 0.9
+                    ? `${shopPlan.shops} shops, ${shopPlan.carpetSqft.toLocaleString('en-IN')} sq ft carpet over ${floorsLabel(shopsCfg.floors, false)}`
+                    : `only ${fmtSqft(shopGross).toLocaleString('en-IN')} of ${fmtSqft(shopTarget).toLocaleString('en-IN')} sq ft fits along the road; add a floor to the block to get the rest`,
+              });
+            } else checks.push({ ok: false, label: 'Shopping block', detail: `left out: ${shopSkip}` });
+          }
+          if (suitesN > 0) {
+            const want = T * suitesN;
+            const avg = suitesBuilt ? suiteCarpet / suitesBuilt : 0;
+            checks.push({
+              ok: suitesBuilt === want && Math.abs(avg - input.suites!.carpet) <= input.suites!.carpet * 0.25,
+              label: 'Duplex suites',
+              detail: !suitesHere
+                ? 'towers need at least 5 floors for suites on the top two'
+                : `${suitesBuilt} suites of about ${Math.round(avg).toLocaleString('en-IN')} sq ft (asked for ${want} of ${input.suites!.carpet.toLocaleString('en-IN')} sq ft), each joining corner flats on the top two floors`,
+            });
+          }
           if (tgt.byCount) {
-            const miss = areas.flats.filter((f) => f.built < f.wanted);
+            const miss = areas.flats.filter((f) => f.typeId !== 'suite' && f.built < f.wanted);
             checks.push({
               ok: miss.length === 0,
               label: 'Flat mix',
@@ -402,9 +478,11 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
           const hardFails = checks.filter((c) => c.hard && !c.ok).length;
 
           // Scores.
+          const res = areas.flats.filter((f) => f.typeId !== 'suite');
+          const resTotal = totalFlats - suitesBuilt;
           const mix = tgt.byCount
-            ? 100 * Math.max(0, 1 - areas.flats.reduce((a, f) => a + Math.abs(f.built - f.wanted), 0) / Math.max(1, tgt.total))
-            : 100 * Math.max(0, 1 - 0.5 * areas.flats.reduce((a, f) => a + Math.abs(f.built / Math.max(1, totalFlats) - (tgt.want.get(f.typeId) ?? 0)), 0));
+            ? 100 * Math.max(0, 1 - res.reduce((a, f) => a + Math.abs(f.built - f.wanted), 0) / Math.max(1, tgt.total))
+            : 100 * Math.max(0, 1 - 0.5 * res.reduce((a, f) => a + Math.abs(f.built / Math.max(1, resTotal) - (tgt.want.get(f.typeId) ?? 0)), 0));
           const fsi = 100 * Math.min(1, proposed / permM2);
           const profit = Math.max(0, Math.min(100, (money.margin / 0.3) * 100));
           const open = openReq > 0 ? Math.min(100, (parkM2 / openReq) * 100) : 100;
@@ -417,6 +495,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
               ...towers.map((t) => ({ k: 'tower', ...t.box })),
               { k: 'park', ...toWorld(park) },
               ...(club ? [{ k: 'club', ...toWorld(club) }] : []),
+              ...(shopLocal ? [{ k: 'shop', ...toWorld(shopLocal) }] : []),
             ],
             overall,
             overall - hardFails * 1000,
@@ -425,13 +504,39 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
 
           const gateLocal = box(dropOff.x + dropOff.w / 2, 0, 0, 0);
           const gw = toWorld(gateLocal);
+          let shops: ShopBlock | undefined;
+          if (shopPlan && shopLocal && lotLocal) {
+            const at = (b: Box) => toWorld(box(shopLocal!.x + b.x, shopLocal!.y + b.y, b.w, b.h));
+            const sg = toWorld(box(lotLocal.x + lotLocal.w / 2, 0, 0, 0));
+            shops = {
+              box: toWorld(shopLocal),
+              rotated: main === 'E' || main === 'W',
+              length: shopPlan.length,
+              depth: shopPlan.depth,
+              floors: shopPlan.floors,
+              shopDepth: shopPlan.shopDepth,
+              corridor: shopPlan.corridor,
+              core: shopPlan.core,
+              ground: shopPlan.ground,
+              upper: shopPlan.upper,
+              groundWorld: shopPlan.ground.map((u) => at(u.box)),
+              coreWorld: shopPlan.core && at(shopPlan.core),
+              parking: { box: toWorld(lotLocal), spaces: lotSpaces },
+              gate: { x: sg.x, y: sg.y },
+              grossM2: shopGross,
+              carpetSqft: shopPlan.carpetSqft,
+              saleableSqft: shopPlan.carpetSqft * rules.superFactor,
+              shops: shopPlan.shops,
+              ecsRequired: ecsShops,
+            };
+          }
           out.push({
             key: `${T}-${F}-${k}-${orient}-${strat}`,
             hardFails,
             layout: {
               id: `${T}-${F}-${k}-${orient}-${strat}`,
               name: '',
-              strategy: `${T} tower${T > 1 ? 's' : ''} of ${floorsLabel(F, stilt)}, ${k} flats a floor, ${STRATEGY_TEXT[strat]}`,
+              strategy: `${T} tower${T > 1 ? 's' : ''} of ${floorsLabel(F, stilt)}, ${k} flats a floor${suitesBuilt ? ` and duplex suites on top` : ''}, ${STRATEGY_TEXT[strat]}${shops ? `, ${shops.shops} shops at the road` : ''}`,
               land: { W, D },
               roads: input.land.roads,
               setback: s,
@@ -444,6 +549,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
               play: play && toWorld(play),
               dropOff: toWorld(dropOff),
               surfaceParking: surfaceBox ? [{ box: toWorld(surfaceBox), spaces: surfaceSpaces }] : [],
+              shops,
               basement: levels ? { box: toWorld(levels > 1 ? bsmt : box(bsmt.x, bsmt.y, bsmt.w, Math.max(12, (bsmt.h * short) / perLevel))), levels } : undefined,
               gate: { x: gw.x, y: gw.y, side: main },
               floors: F,
@@ -476,3 +582,10 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
 }
 
 export const sqftOf = (m2: number) => m2 * SQFT_PER_M2;
+
+/** Homes in a tower: flats on every floor, less the slots its suites take on the top two, plus the suites. */
+export function towerHomes(t: Tower): number {
+  const perFloor = Object.values(t.perFloor).reduce((a, b) => a + b, 0);
+  const removed = Object.values(t.suites?.removed ?? {}).reduce((a, b) => a + b, 0);
+  return perFloor * t.floors - 2 * removed + (t.suites?.count ?? 0);
+}

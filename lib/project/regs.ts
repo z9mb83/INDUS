@@ -1,4 +1,4 @@
-import { SQFT_PER_M2, type Amenities, type FlatType, type Money, type ProjectRules } from './types';
+import { SQFT_PER_M2, type Amenities, type FlatType, type Money, type ProjectRules, type Shops, type Suites } from './types';
 
 /**
  * Generic India defaults: National Building Code 2016 and the Model Building
@@ -39,7 +39,13 @@ export const GENERIC_INDIA: ProjectRules = {
   maxBasements: 3,
   wallFactor: 1.2,
   superFactor: 1.35,
+  maxCommercialPct: 20,
+  shopEcsPer100: 2,
 };
+
+/** Suites are off unless the builder asks; these are the values offered when they switch them on. */
+export const DEFAULT_SUITES: Suites = { perTower: 0, carpet: 4000, bhk: 4, premiumPct: 20 };
+export const DEFAULT_SHOPS: Shops = { on: false, sharePct: 10, minShop: 300, maxShop: 800, anchor: 8000, floors: 3, saleRate: 15000, buildRate: 3200 };
 
 export const DEFAULT_MONEY: Money = {
   landRate: 3000,

@@ -88,7 +88,7 @@ export default function PlanCanvas({ children, resetKey, overlay }: { children: 
         </div>
       </div>
       {overlay}
-      <div className="absolute right-3 top-3 flex items-center overflow-hidden rounded-lg border border-line bg-card/95 text-ink-2 shadow-sm backdrop-blur">
+      <div className="absolute bottom-3 right-3 flex items-center overflow-hidden rounded-lg border border-line bg-card/95 text-ink-2 shadow-sm backdrop-blur">
         <button onClick={() => zoomAt(1 / 1.25)} className="grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom out" title="Zoom out">
           <Minus className="h-3.5 w-3.5" />
         </button>

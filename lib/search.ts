@@ -24,6 +24,15 @@ export interface Attempt {
   ok: boolean; // passes every hard check
   why: string[]; // checks it fails
   best: boolean; // leads the search so far
+  title?: string; // a search other than the site layout, e.g. "Flat plan · 2BHK"
+  frame?: Frame; // its drawing area when it is not the land
+}
+
+export interface Frame {
+  W: number;
+  D: number;
+  unit: 'm' | 'ft';
+  road: 'N' | 'E' | 'S' | 'W';
 }
 
 export interface Tally {
@@ -33,6 +42,7 @@ export interface Tally {
   passed: number; // of those, how many pass every hard check
   rejected: [string, number][]; // reason, count; most common first
   ms: number;
+  title?: string;
 }
 
 export type SearchEvent = { type: 'attempt'; a: Attempt } | { type: 'tally'; t: Tally };
@@ -46,7 +56,7 @@ export interface Watch {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function watcher(emit: (e: SearchEvent) => void, round: number, every = 6): Watch & { done(): Tally } {
+export function watcher(emit: (e: SearchEvent) => void, round: number, every = 6, meta: { title?: string; frame?: Frame } = {}): Watch & { done(): Tally } {
   let n = 0;
   let built = 0;
   let passed = 0;
@@ -68,10 +78,10 @@ export function watcher(emit: (e: SearchEvent) => void, round: number, every = 6
       const best = rank > lead;
       if (best) lead = rank;
       if (best || built % every === 0)
-        emit({ type: 'attempt', a: { round, n, label, shapes: shapes.map((s) => ({ k: s.k, x: r1(s.x), y: r1(s.y), w: r1(s.w), h: r1(s.h) })), score: Math.round(score), ok, why, best } });
+        emit({ type: 'attempt', a: { round, n, label, shapes: shapes.map((s) => ({ k: s.k, x: r1(s.x), y: r1(s.y), w: r1(s.w), h: r1(s.h) })), score: Math.round(score), ok, why, best, ...meta } });
     },
     done() {
-      const t: Tally = { round, tried: n, built, passed, rejected: [...rejected].sort((a, b) => b[1] - a[1]), ms: Math.round(performance.now() - t0) };
+      const t: Tally = { round, tried: n, built, passed, rejected: [...rejected].sort((a, b) => b[1] - a[1]), ms: Math.round(performance.now() - t0), title: meta.title };
       emit({ type: 'tally', t });
       return t;
     },

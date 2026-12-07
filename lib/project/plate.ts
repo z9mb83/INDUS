@@ -91,3 +91,84 @@ export function makePlate(flats: PlateFlat[], floors: number, height: number, ru
     efficiency: r2(carpet / SQFT_PER_M2 / area),
   };
 }
+
+export interface SuiteFloors {
+  count: number;
+  carpet: number; // average sq ft per suite over both levels
+  lower: Plate;
+  upper: Plate;
+  entries: ('N' | 'S' | 'E' | 'W')[]; // which side each suite is entered from
+  removed: Record<string, number>; // flat slots per level the suites take, by flat type
+}
+
+/**
+ * Duplex suites on the top two floors. Each suite joins neighbouring flat slots at
+ * an end of a row (corner flats, the best views) on both levels, with a private
+ * stair: enough slots to come close to the asked-for size. The other slots on those
+ * floors stay ordinary flats. Two suites take the ends of the back row; four also
+ * take the ends of the front row, either side of the core.
+ */
+export function makeSuiteFloors(p: Plate, n: 2 | 4, target: number): SuiteFloors {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.06;
+  const rowOf = (y0: boolean) => p.flats.map((f, i) => ({ f, i })).filter(({ f }) => (f.box.y === 0) === y0).sort((a, b) => a.f.box.x - b.f.box.x);
+  const front = rowOf(true);
+  const back = rowOf(false);
+  // Runs of touching slots from each end of a row.
+  const runFrom = (row: typeof front, fromEnd: boolean) => {
+    const seq = fromEnd ? [...row].reverse() : row;
+    const out = seq.slice(0, 1);
+    for (const r of seq.slice(1)) {
+      const prev = out[out.length - 1].f.box;
+      const touch = fromEnd ? near(r.f.box.x + r.f.box.w, prev.x) : near(prev.x + prev.w, r.f.box.x);
+      if (!touch) break;
+      out.push(r);
+    }
+    return out;
+  };
+  const coreX = p.core.box.x;
+  const frontLeft = runFrom(front, false).filter(({ f }) => f.box.x < coreX);
+  const frontRight = runFrom(front, true).filter(({ f }) => f.box.x > coreX);
+  const backLeft = runFrom(back, false).slice(0, Math.floor(back.length / 2));
+  const backRight = runFrom(back, true).slice(0, Math.floor(back.length / 2));
+  const runs: { run: typeof front; entry: 'N' | 'S' }[] = [
+    { run: backLeft, entry: 'N' as const },
+    { run: backRight, entry: 'N' as const },
+    ...(n === 4 ? [{ run: frontLeft, entry: 'S' as const }, { run: frontRight, entry: 'S' as const }] : []),
+  ].filter((r) => r.run.length > 0);
+
+  const taken = new Set<number>();
+  const suites: { box: Box; carpet: number; entry: 'N' | 'S' }[] = [];
+  const removed: Record<string, number> = {};
+  for (const { run, entry } of runs) {
+    // As many slots as bring the suite closest to the target (two levels).
+    let best = 1;
+    for (let m = 1; m <= run.length; m++) {
+      const c = 2 * run.slice(0, m).reduce((s, r) => s + r.f.carpet, 0);
+      const cb = 2 * run.slice(0, best).reduce((s, r) => s + r.f.carpet, 0);
+      if (Math.abs(c - target) < Math.abs(cb - target)) best = m;
+    }
+    const use = run.slice(0, best).filter((r) => !taken.has(r.i));
+    if (!use.length) continue;
+    use.forEach((r) => {
+      taken.add(r.i);
+      removed[r.f.typeId] = (removed[r.f.typeId] ?? 0) + 1;
+    });
+    const x0 = Math.min(...use.map((r) => r.f.box.x));
+    const x1 = Math.max(...use.map((r) => r.f.box.x + r.f.box.w));
+    suites.push({ box: { x: r2(x0), y: use[0].f.box.y, w: r2(x1 - x0), h: use[0].f.box.h }, carpet: 2 * use.reduce((s, r) => s + r.f.carpet, 0), entry });
+  }
+  const others = p.flats.filter((_, i) => !taken.has(i));
+  const mk = (level: 'lower' | 'upper'): Plate => {
+    const flats = [...others, ...suites.map((su, k) => ({ box: su.box, typeId: 'suite', label: `Suite ${k + 1}${level === 'upper' ? ' (upper)' : ''}`, carpet: su.carpet }))];
+    const carpet = others.reduce((s, f) => s + f.carpet, 0) + suites.reduce((s, su) => s + su.carpet / 2, 0);
+    return { ...p, flats, carpet, efficiency: r2(carpet / SQFT_PER_M2 / p.area) };
+  };
+  return {
+    count: suites.length,
+    carpet: suites.length ? Math.round(suites.reduce((s, su) => s + su.carpet, 0) / suites.length) : 0,
+    lower: mk('lower'),
+    upper: mk('upper'),
+    entries: suites.map((su) => su.entry),
+    removed,
+  };
+}

@@ -128,6 +128,14 @@ export default function FeasibilityPanel({ layout: l, citations, onSelectTower }
             <Row k="Parking needed" v={`${a.ecsRequired} cars`} />
             <Row k="Parking provided" v={`${a.ecsSurface} open · ${a.ecsStilt} stilt · ${a.ecsBasement} basement`} />
             {a.basementLevels > 0 && <Row k="Basement" v={`${a.basementLevels} level${a.basementLevels > 1 ? 's' : ''} · ${sqft(a.basementM2)} sq ft`} />}
+            {a.suites && <Row k="Duplex suites" v={`${a.suites.count} × ${a.suites.carpet.toLocaleString('en-IN')} sq ft`} />}
+            {a.commercial && (
+              <>
+                <Row k="Shops" v={`${a.commercial.shops} · ${Math.round(a.commercial.carpetSqft).toLocaleString('en-IN')} sq ft carpet`} />
+                <Row k="Commercial share of FSI" v={`${a.commercial.sharePct.toFixed(1)}%`} />
+                <Row k="Shop parking" v={`${a.commercial.ecsRequired} cars (in the total above)`} />
+              </>
+            )}
           </tbody>
         </table>
       </section>
@@ -149,13 +157,19 @@ export default function FeasibilityPanel({ layout: l, citations, onSelectTower }
             <Row k="Design, marketing, finance" v={fmtInr(m.soft)} />
             <Row k="Total cost" v={fmtInr(m.totalCost)} strong />
             <Row k="Revenue" v={fmtInr(m.revenue)} strong />
+            {m.shopRevenue > 0 && (
+              <>
+                <Row k="  from flats and suites" v={fmtInr(m.flatRevenue)} />
+                <Row k="  from shops" v={fmtInr(m.shopRevenue)} />
+              </>
+            )}
             <Row k="Cost per saleable sq ft" v={`₹${Math.round(m.costPerSqft).toLocaleString('en-IN')}`} />
-            <Row k="Break-even sale rate" v={`₹${Math.round(m.breakEvenRate).toLocaleString('en-IN')}/sq ft`} strong />
+            <Row k={m.shopRevenue > 0 ? 'Break-even flat rate' : 'Break-even sale rate'} v={`₹${Math.round(m.breakEvenRate).toLocaleString('en-IN')}/sq ft`} strong />
           </tbody>
         </table>
         <div className="mt-3 grid grid-cols-3 gap-1 text-center text-[11px]">
-          {m.sensitivity.map((s) => (
-            <div key={s.label} className={`rounded-md border px-1 py-1.5 ${s.label === 'Your rate' ? 'border-accent bg-accent-soft' : 'border-line'}`}>
+          {m.sensitivity.map((s, k) => (
+            <div key={s.label} className={`rounded-md border px-1 py-1.5 ${k === 1 ? 'border-accent bg-accent-soft' : 'border-line'}`}>
               <div className="text-ink-3">{s.label}</div>
               <div className="font-mono text-ink-2">₹{Math.round(s.saleRate).toLocaleString('en-IN')}</div>
               <div className={`font-mono font-semibold ${s.profit < 0 ? 'text-err' : 'text-ink'}`}>{fmtInr(s.profit)}</div>

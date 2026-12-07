@@ -1,30 +1,106 @@
 @import 'tailwindcss';
 
 /*
- * Theme: "Sage Garden" from 21st.dev (@serafimcloud/themes/sage-garden), light mode.
- * The shadcn/ui variables are the theme as published, so 21st.dev components drop in unchanged;
- * the INDUS tokens below map onto them, which re-skins every existing screen.
+ * Two themes, switched by <html data-mode>:
+ *   residential  homes for families: warm ivory, terracotta and a soft serif (the default)
+ *   commercial   developments: noir, bronze gold and a high-contrast serif
+ * The shadcn/ui variable names are kept so 21st.dev components drop in unchanged; the
+ * INDUS tokens map onto them, so every screen re-skins when the mode changes.
  */
-:root {
-  --background: #f8f7f4;
-  --foreground: #1a1f2e;
+:root,
+[data-mode='residential'] {
+  --background: #faf6f0;
+  --foreground: #1f1a17;
   --card: #ffffff;
-  --card-foreground: #1a1f2e;
+  --card-foreground: #1f1a17;
   --popover: #ffffff;
-  --popover-foreground: #1a1f2e;
-  --primary: #7c9082;
+  --popover-foreground: #1f1a17;
+  --primary: #b04a26;
   --primary-foreground: #ffffff;
-  --secondary: #ced4bf;
-  --secondary-foreground: #1a1f2e;
-  --muted: #e8e6e1;
-  --muted-foreground: #6b7280;
-  --accent: #bfc9bb;
-  --accent-foreground: #1a1f2e;
-  --destructive: #c73e3a;
-  --border: #e8e6e1;
-  --input: #e8e6e1;
-  --ring: #7c9082;
-  --radius: 0.35rem;
+  --secondary: #f2ebe1;
+  --secondary-foreground: #1f1a17;
+  --muted: #f2ebe1;
+  --muted-foreground: #7a6f64;
+  --accent: #f8e6dc;
+  --accent-foreground: #1f1a17;
+  --destructive: #b42318;
+  --border: #ebe2d6;
+  --input: #ebe2d6;
+  --ring: #b04a26;
+  --radius: 0.6rem;
+
+  --c-paper-2: #f2ebe1;
+  --c-ink-2: #4d453e;
+  --c-line: #ebe2d6;
+  /* terracotta; white text on it passes 4.5:1 contrast */
+  --c-accent: #b04a26;
+  --c-accent-2: #8e3a1d;
+  --c-accent-soft: #f8e6dc;
+  --c-sage: #5f7f63;
+  --c-ok: #3f7a4a;
+  --c-warn: #b0661a;
+  /* the app header and other "chrome" */
+  --c-chrome: #fffdf9;
+  --c-on-chrome: #1f1a17;
+  --c-on-chrome-2: #7a6f64;
+  --c-chrome-accent: #b04a26;
+  --c-chrome-line: #ebe2d6;
+  --lux-from: #c75a32;
+  --lux-to: #a3431f;
+  --lux-text: #ffffff;
+  --lux-glow: rgba(176, 74, 38, 0.45);
+  --shimmer: linear-gradient(100deg, #a3431f 0%, #e08a5f 25%, #b04a26 50%, #e08a5f 75%, #a3431f 100%);
+  --grid-tint: rgb(176 74 38 / 0.06);
+  --display-font: var(--font-fraunces);
+  --display-weight: 560;
+  --display-tracking: -0.025em;
+}
+
+[data-mode='commercial'] {
+  --background: #f7f4ef;
+  --foreground: #15130f;
+  --card: #fffdf9;
+  --card-foreground: #15130f;
+  --popover: #fffdf9;
+  --popover-foreground: #15130f;
+  --primary: #8c6a2e;
+  --primary-foreground: #ffffff;
+  --secondary: #efeae2;
+  --secondary-foreground: #15130f;
+  --muted: #efeae2;
+  --muted-foreground: #756d60;
+  --accent: #f3ead9;
+  --accent-foreground: #15130f;
+  --destructive: #b42318;
+  --border: #e6dfd3;
+  --input: #e6dfd3;
+  --ring: #8c6a2e;
+  --radius: 0.375rem;
+
+  --c-paper-2: #efeae2;
+  --c-ink-2: #4a453c;
+  --c-line: #e6dfd3;
+  /* bronze gold; white text on it passes 4.5:1 contrast */
+  --c-accent: #8c6a2e;
+  --c-accent-2: #6e5222;
+  --c-accent-soft: #f3ead9;
+  --c-sage: #5f7f63;
+  --c-ok: #3f7a4a;
+  --c-warn: #b0661a;
+  --c-chrome: #0d0c0a;
+  --c-on-chrome: #f4efe6;
+  --c-on-chrome-2: #a39a88;
+  --c-chrome-accent: #d4b06a;
+  --c-chrome-line: rgb(212 176 106 / 0.18);
+  --lux-from: #e6c987;
+  --lux-to: #b8914a;
+  --lux-text: #0d0c0a;
+  --lux-glow: rgba(212, 176, 106, 0.7);
+  --shimmer: linear-gradient(100deg, #b8914a 0%, #f1dca8 25%, #c9a35b 50%, #f1dca8 75%, #b8914a 100%);
+  --grid-tint: rgb(140 106 46 / 0.07);
+  --display-font: var(--font-cormorant);
+  --display-weight: 500;
+  --display-tracking: -0.01em;
 }
 
 @theme inline {
@@ -45,33 +121,68 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* INDUS tokens on the theme */
+  /* INDUS tokens, following the mode */
   --color-paper: var(--background);
-  --color-paper-2: #efede8;
+  --color-paper-2: var(--c-paper-2);
   --color-card: var(--card);
   --color-ink: var(--foreground);
-  --color-ink-2: #464c5a;
+  --color-ink-2: var(--c-ink-2);
   --color-ink-3: var(--muted-foreground);
-  --color-line: #e2dfd8;
-  /* the theme's sage, one step deeper so white button text passes 4.5:1 contrast */
-  --color-accent: #667a6c;
-  --color-accent-2: #536558;
-  --color-accent-soft: #e5ebe1;
-  --color-ok: #4f7a5a;
-  --color-warn: #a86b1c;
+  --color-line: var(--c-line);
+  --color-accent: var(--c-accent);
+  --color-accent-2: var(--c-accent-2);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-sage: var(--c-sage);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
   --color-err: var(--destructive);
   --color-blue: #3d5f7a;
+  --color-chrome: var(--c-chrome);
+  --color-on-chrome: var(--c-on-chrome);
+  --color-on-chrome-2: var(--c-on-chrome-2);
+  --color-chrome-accent: var(--c-chrome-accent);
+  --color-chrome-line: var(--c-chrome-line);
+  /* the commercial landing page's fixed palette */
+  --color-gold: #d4b06a;
+  --color-noir: #0d0c0a;
 
-  /* the theme's tighter corners */
+  /* corners */
   --radius-sm: calc(var(--radius) - 0.1rem);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 0.15rem);
   --radius-xl: calc(var(--radius) + 0.3rem);
   --radius-2xl: calc(var(--radius) + 0.5rem);
 
-  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-instrument), ui-serif, Georgia, serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--display-font), ui-serif, Georgia, serif;
   --font-mono: var(--font-jbmono), ui-monospace, monospace;
+}
+
+/* Only one landing page shows: residential unless the mode is commercial. */
+html:not([data-mode='commercial']) .only-commercial,
+html[data-mode='commercial'] .only-residential {
+  display: none !important;
+}
+
+/* A short colour cross-fade while the mode changes. */
+html.mode-switching,
+html.mode-switching * {
+  transition:
+    background-color 0.5s ease,
+    color 0.5s ease,
+    border-color 0.5s ease,
+    fill 0.5s ease !important;
+}
+
+/* The main call-to-action button in each mode. */
+.btn-lux {
+  background-image: linear-gradient(to bottom, var(--lux-from), var(--lux-to));
+  color: var(--lux-text);
+  box-shadow: 0 10px 30px -12px var(--lux-glow);
+  transition: filter 0.2s;
+}
+.btn-lux:hover {
+  filter: brightness(1.08);
 }
 
 html,
@@ -87,8 +198,8 @@ body {
 
 .blueprint-grid {
   background-image:
-    linear-gradient(to right, rgb(124 144 130 / 0.09) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(124 144 130 / 0.09) 1px, transparent 1px);
+    linear-gradient(to right, var(--grid-tint) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-tint) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -144,7 +255,13 @@ body {
   }
 }
 
-/* Shared with the landing page: sage section labels and white cards on paper. */
+/* Headlines: the mode's serif. */
+.font-display {
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+}
+
+/* Shared with the landing page: accent section labels and white cards on paper. */
 .kicker {
   font-size: 0.6875rem;
   font-weight: 600;
@@ -157,5 +274,62 @@ body {
   border-radius: var(--radius-lg);
   background: var(--color-card);
   padding: 1rem;
-  box-shadow: 0 1px 2px rgb(26 31 46 / 0.05);
+  box-shadow: 0 1px 2px rgb(21 19 15 / 0.04), 0 6px 16px -8px rgb(21 19 15 / 0.1);
+}
+
+/* Scroll reveal (landing page). */
+.reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Endless strip. */
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee {
+  animation: marquee 40s linear infinite;
+}
+
+/* Gold shimmer on text. */
+@keyframes shimmer {
+  to {
+    background-position: 200% center;
+  }
+}
+.gold-text {
+  background: var(--shimmer);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+
+/* Line drawing for SVG strokes. */
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .marquee,
+  .gold-text {
+    animation: none;
+  }
 }

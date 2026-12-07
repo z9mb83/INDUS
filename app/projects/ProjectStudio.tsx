@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Pencil, Play, Plus, Redo2, Undo2 } from 'lucide-react';
+import { Pencil, Play, Plus, Redo2, Undo2 } from 'lucide-react';
 import type { Citation } from '@/lib/schema';
 import type { ProjectEvent } from '@/lib/agents/project-graph';
 import { floorsLabel } from '@/lib/project/massing';
@@ -12,10 +12,15 @@ import PlanCanvas from '../components/PlanCanvas';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration, type Stage } from '../components/ProgressTimeline';
 import { LiveCursors } from '../components/LiveAgents';
+import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import { downloadJson, downloadPng, downloadSvg, downloadText } from '../components/exporters';
 import SitePlanView from '../components/project/SitePlanView';
-import FloorPlateView from '../components/project/FloorPlateView';
+import FloorPlateView, { type PlateLevel } from '../components/project/FloorPlateView';
+import ShopBlockView from '../components/project/ShopBlockView';
+import PlanView from '../components/PlanView';
+import { planUnits } from '@/lib/project/units';
+import type { UnitPlan } from '@/lib/project/types';
 import FeasibilityPanel from '../components/project/FeasibilityPanel';
 import ProjectBuild from '../components/project/ProjectBuild';
 import LiveSearch from '../components/LiveSearch';
@@ -43,11 +48,19 @@ interface Saved {
 }
 
 const KEY = 'indus:project';
-const CHANGES = ['Add one more tower', 'Park in the middle', 'More 3BHK', 'Raise sale rate to 9000'];
+/** Change chips; the shops and suites chips offer the opposite of what the option already has. */
+const changesFor = (l?: { shops?: unknown; towers: { suites?: unknown }[] }) => [
+  'Add one more tower',
+  'Park in the middle',
+  l?.shops ? 'No shops' : 'Add a shopping block',
+  l?.towers.some((t) => t.suites) ? 'No suites' : '2 duplex suites per tower',
+  'Bigger master bedroom in 3BHK',
+];
 const STAGES: Stage[] = [
   { key: 'read', nodes: ['parse'], title: 'Reading the land and flat mix', hint: '' },
   { key: 'rules', nodes: ['retrieve'], title: 'Looking up FSI, setback and fire rules', hint: '' },
   { key: 'mass', nodes: ['solve', 'review', 'critic'], title: 'Placing towers, parking and park', hint: '' },
+  { key: 'units', nodes: ['units'], title: 'Planning the rooms in each flat', hint: '' },
   { key: 'explain', nodes: ['explain'], title: 'Writing the feasibility summary', hint: '' },
 ];
 
@@ -83,7 +96,63 @@ function LandDraft({ input, steps, svgRef }: { input: ProjectInput; steps: Trace
   );
 }
 
+const SIDE = { N: 'north', S: 'south', E: 'east', W: 'west' } as const;
+
+/** Every flat plan in the option: one card per flat type and size, with its entrance variants. */
+function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: string) => void }) {
+  const groups = new Map<string, UnitPlan[]>();
+  for (const u of units) {
+    const k = `${u.label}|${u.carpet}|${Math.round(u.wFt * u.dFt)}`;
+    groups.set(k, [...(groups.get(k) ?? []), u]);
+  }
+  return (
+    <div className="blueprint-grid scrollbar-thin flex-1 overflow-y-auto p-4 lg:min-h-0">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="font-display text-xl">Flat plans</h2>
+        <p className="text-xs text-ink-3">Rooms drawn inside each flat&apos;s real footprint · click a plan to open it</p>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+        {[...groups.values()].map((list) => {
+          const u = list[0];
+          const best = Math.max(...list.map((x) => x.plan.scores.overall));
+          return (
+            <div key={u.key} className="panel flex flex-col gap-2 p-3">
+              <div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-semibold">{u.label}</span>
+                  <span className="rounded bg-paper px-1.5 py-0.5 font-mono text-[11px] text-ink-2">score {best}</span>
+                </div>
+                <p className="text-xs text-ink-2">
+                  {u.carpet.toLocaleString('en-IN')} sq ft{u.levels > 1 ? ' · 2 levels' : ''} · {Math.round(u.wFt)} × {Math.round(u.dFt)} ft
+                </p>
+              </div>
+              <button onClick={() => onOpen(u.key)} className={`grid gap-1.5 rounded-md border border-line bg-paper p-1.5 transition-colors hover:border-accent ${u.levels > 1 ? 'grid-cols-2' : ''}`}>
+                {Array.from({ length: u.levels }, (_, lv) => (
+                  <div key={lv} className="relative" style={{ aspectRatio: u.levels > 1 ? '1' : `${Math.max(0.8, Math.min(1.6, u.wFt / u.dFt))}` }}>
+                    <PlanView layout={u.plan} floor={lv} compact roadLabel="CORRIDOR" />
+                    {u.levels > 1 && <span className="absolute left-1 top-1 rounded bg-card/90 px-1 text-[10px] text-ink-3">{lv ? 'Upper' : 'Lower'}</span>}
+                  </div>
+                ))}
+              </button>
+              {list.length > 1 && (
+                <div className="flex flex-wrap gap-1">
+                  {list.map((x) => (
+                    <button key={x.key} onClick={() => onOpen(x.key)} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-2 hover:border-accent hover:text-ink">
+                      Entry {SIDE[x.entry]} · {x.plan.scores.overall}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function ProjectStudio() {
+  useMode('commercial');
   const [setup, setSetup] = useState<ProjectSetup>(DEFAULT_PROJECT);
   const [versions, setVersions] = useState<PVersion[]>([]);
   const [current, setCurrent] = useState(0);
@@ -94,6 +163,7 @@ export default function ProjectStudio() {
   const [option, setOption] = useState(0);
   const [view, setView] = useState<string>('site'); // 'site' or a tower id
   const [selected, setSelected] = useState<string | null>(null);
+  const [unitFloor, setUnitFloor] = useState(0);
   const [editing, setEditing] = useState(false);
   const [build, setBuild] = useState<{ layout: ProjectLayout; key: number } | null>(null);
   const [placed, setPlaced] = useState<Set<string>>(new Set());
@@ -123,7 +193,9 @@ export default function ProjectStudio() {
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ setup, versions, current, messages } satisfies Saved));
+      // Unit plans are large and quick to redraw, so they are not stored.
+      const slim = versions.map((v) => ({ ...v, layouts: v.layouts.map(({ units: _u, ...l }) => l) }));
+      localStorage.setItem(KEY, JSON.stringify({ setup, versions: slim, current, messages } satisfies Saved));
     } catch {
       /* storage full */
     }
@@ -136,9 +208,21 @@ export default function ProjectStudio() {
   const layout = version?.layouts[Math.min(option, version.layouts.length - 1)];
   const hasPlan = !!layout;
   const building = !!build && build.layout === layout && view === 'site';
-  const focus = building || !!search;
+  // The side panels only appear once there is a plan to talk about; the wizard and the live search get the full width.
+  const focus = building || !!search || !hasPlan || (editing && !busy);
   const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
-  const tower = layout?.towers.find((t) => t.id === view);
+  const tower = layout?.towers.find((t) => t.id === view.split(':')[0]);
+  const plateLevel: PlateLevel = view.endsWith(':lower') ? 'lower' : view.endsWith(':upper') ? 'upper' : 'typical';
+  const suiteTower = layout?.towers.find((t) => t.suites);
+  // Unit plans: from the agents for the recommended option, otherwise drawn here when first needed.
+  const needUnits = !!layout && view !== 'site' && !view.startsWith('shops');
+  const unitCache = useMemo(() => new Map<string, UnitPlan>(), [version]);
+  const units = useMemo(() => {
+    if (!layout || !version || !needUnits) return undefined;
+    const list = layout.units ?? planUnits(layout, version.input, unitCache);
+    return new Map(list.map((u) => [u.key, u]));
+  }, [layout, version, needUnits, unitCache]);
+  const unit = view.startsWith('unit:') ? units?.get(view.slice(5)) : undefined;
   const plates = useMemo(() => {
     // One entry per distinct typical floor.
     const seen = new Map<string, string>();
@@ -254,42 +338,39 @@ export default function ProjectStudio() {
         <div className="absolute inset-0">
           <LandDraft input={setup.input} steps={[]} svgRef={draftRef} />
         </div>
-        <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">Your land to scale · road on the {({ N: 'north', E: 'east', S: 'south', W: 'west' } as const)[setup.input.land.roads[0].side]}</p>
+        <p className="pointer-events-none absolute bottom-3 left-3 right-3 rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">Your land to scale · road on the {({ N: 'north', E: 'east', S: 'south', W: 'west' } as const)[setup.input.land.roads[0].side]}</p>
       </div>
     </div>
   );
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line/70 bg-paper/85 px-5 backdrop-blur">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
         <div className="flex items-center gap-3">
           <Link href="/" className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-md bg-ink font-display text-lg text-paper">I</div>
-            <span className="font-display text-2xl tracking-tight">INDUS</span>
+            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
           </Link>
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-xs text-ink-2 sm:inline-flex">
-            <Building2 className="h-3 w-3 text-accent" /> For builders
+          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">
+            Builder studio
           </span>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <Link href="/studio" className="hidden rounded-md px-2.5 py-1 text-ink-2 hover:bg-paper-2 hover:text-ink sm:inline">
-            Family homes →
-          </Link>
+          <ModeToggle />
           {provider && (
-            <span className={`hidden rounded-md border bg-card px-2.5 py-1 lg:inline ${provider.configured ? 'border-line text-ink-2' : 'border-warn/40 text-warn'}`}>
+            <span className={`hidden rounded-full border px-3 py-1 lg:inline ${provider.configured ? 'border-chrome-line text-on-chrome-2' : 'border-[#e0a25a]/50 text-[#c77a2a]'}`}>
               {provider.label}
               {!provider.configured && ' · key missing, using rules'}
             </span>
           )}
           {hasPlan && (
-            <button onClick={newProject} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-2 disabled:opacity-50">
+            <button onClick={newProject} disabled={busy} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50">
               <Plus className="h-3.5 w-3.5" /> New project
             </button>
           )}
         </div>
       </header>
 
-      <div className={focus ? 'grid flex-1 lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[300px_minmax(0,1fr)_340px]'}>
+      <div className={focus ? 'grid flex-1 lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 gap-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[280px_minmax(0,1fr)_320px]'}>
         {!focus && (
           <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
             {hasPlan && (
@@ -359,8 +440,9 @@ export default function ProjectStudio() {
           ) : hasPlan && layout ? (
             <>
               {!building && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-3 py-2">
-                  <div className="flex items-center gap-1">
+                <div className="space-y-1.5 border-b border-line bg-paper px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1">
                     {version.layouts.map((l, k) => (
                       <button
                         key={l.id}
@@ -369,26 +451,13 @@ export default function ProjectStudio() {
                           setSelected(null);
                           if (view !== 'site') setView('site');
                         }}
-                        className={`rounded-md px-3 py-1.5 text-sm ${k === option ? 'border border-line bg-card font-medium text-ink shadow-sm' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
+                        className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm ${k === option ? 'border border-line bg-card font-medium text-ink shadow-sm' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
                       >
                         {l.name} <span className={`ml-1 font-mono text-xs ${k === option ? 'text-accent-2' : 'text-ink-3'}`}>{Math.max(0, l.scores.overall)}</span>
                       </button>
                     ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex rounded-md border border-line bg-card p-0.5 text-xs">
-                      <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-white' : 'text-ink-2'}`}>
-                        Site plan
-                      </button>
-                      {plates.map((id) => (
-                        <button key={id} onClick={() => setView(id)} className={`rounded px-2.5 py-1 ${view === id ? 'bg-accent text-white' : 'text-ink-2'}`}>
-                          {layout.towers.find((t) => t.id === id)?.label} floor
-                        </button>
-                      ))}
                     </div>
-                    <button onClick={() => startBuild(layout)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40" title="Animate this option being drawn, piece by piece">
-                      <Play className="h-3.5 w-3.5" /> Replay drawing
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
                     <div className="flex items-center rounded-md border border-line bg-card text-xs">
                       <button onClick={() => setCurrent((c) => Math.max(0, c - 1))} disabled={busy || current === 0} className="px-2 py-1.5 text-ink-2 disabled:opacity-30" aria-label="Undo">
                         <Undo2 className="h-3.5 w-3.5" />
@@ -408,56 +477,149 @@ export default function ProjectStudio() {
                         ...layout.towers
                           .filter((t) => plates.includes(t.id))
                           .map((t) => ({ label: `${t.label} typical floor`, hint: `${t.plate.flats.length} flats`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(t), `${base}-${t.id.toLowerCase()}-floor.dxf`, 'application/dxf') })),
+                        ...(suiteTower
+                          ? (['lower', 'upper'] as const).map((lv) => ({
+                              label: `Suite floor, ${lv} level`,
+                              hint: suiteTower.label,
+                              fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(suiteTower, lv), `${base}-suites-${lv}.dxf`, 'application/dxf'),
+                            }))
+                          : []),
+                        ...(layout.shops ? [{ label: 'Shopping block', hint: `${layout.shops.shops} shops`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).shopsToDxf(layout.shops!), `${base}-shops.dxf`, 'application/dxf') }] : []),
+                        ...(unit
+                          ? [
+                              {
+                                label: `${unit.label} flat plan`,
+                                hint: unit.levels > 1 ? `level ${unitFloor + 1}` : 'Furnished',
+                                fn: async () => downloadText((await import('@/lib/export/dxf')).layoutToDxf(unit.plan, unitFloor, 'mm'), `${base}-${unit.label.replace(/\s+/g, '-').toLowerCase()}-plan.dxf`, 'application/dxf'),
+                              },
+                            ]
+                          : []),
                         { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${base}-${view}.png`) },
                         { label: 'SVG', hint: 'Vector, as shown', fn: () => svgRef.current && downloadSvg(svgRef.current, `${base}-${view}.svg`) },
                         { group: 'Data', label: 'JSON', hint: 'Inputs and all options', fn: () => downloadJson({ input: version.input, options: version.layouts }, `${base}.json`) },
                       ]}
                     />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="scrollbar-thin flex min-w-0 shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
+                      <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                        Site plan
+                      </button>
+                      {plates.map((id) => (
+                        <button key={id} onClick={() => setView(id)} className={`rounded px-2.5 py-1 ${view === id ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                          {layout.towers.find((t) => t.id === id)?.label} floor
+                        </button>
+                      ))}
+                      {suiteTower && (
+                        <button onClick={() => setView(`${suiteTower.id}:lower`)} className={`rounded px-2.5 py-1 ${view.startsWith(`${suiteTower.id}:`) ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                          Suite floors
+                        </button>
+                      )}
+                      {layout.shops && (
+                        <button onClick={() => setView('shops:ground')} className={`rounded px-2.5 py-1 ${view.startsWith('shops') ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                          Shops
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setView('units')}
+                        className={`rounded px-2.5 py-1 ${view === 'units' || view.startsWith('unit:') ? 'bg-accent text-white' : 'text-ink-2'}`}
+                      >
+                        Flat plans
+                      </button>
+                    </div>
+                    <button onClick={() => startBuild(layout)} disabled={busy} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40" title="Animate this option being drawn, piece by piece">
+                      <Play className="h-3.5 w-3.5" /> Replay
+                    </button>
                   </div>
                 </div>
               )}
+              {view === 'units' ? (
+                <UnitGallery units={[...(units?.values() ?? [])]} onOpen={(k) => { setUnitFloor(0); setView(`unit:${k}`); }} />
+              ) : (
               <div className="blueprint-grid relative flex-1 lg:min-h-0">
                 <PlanCanvas
                   resetKey={`${current}-${option}-${view}`}
                   overlay={
                     <>
                       {building && <ProjectBuild key={build!.key} svg={svgRef} layout={layout} onPlaced={(k) => setPlaced((p) => new Set(p).add(k))} onDone={() => setBuild(null)} />}
-                      {!building && view === 'site' && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · click a tower to see its floor</p>}
+                      {!building && view === 'site' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">{layout.strategy} · click a tower or the shops to see a floor</p>}
+                      {(plateLevel !== 'typical' || view.startsWith('shops') || unit) && (
+                        <div className="absolute left-3 top-3 flex items-center gap-2">
+                          {unit && (
+                            <button onClick={() => setView('units')} className="rounded-md border border-line bg-card px-2.5 py-1 text-xs text-ink-2 shadow-sm hover:text-ink">
+                              ← All flat plans
+                            </button>
+                          )}
+                          <div className="flex rounded-md border border-line bg-card p-0.5 text-xs shadow-sm">
+                            {(unit
+                              ? unit.levels > 1
+                                ? [['Lower level', 0], ['Upper level', 1]]
+                                : []
+                              : view.startsWith('shops')
+                                ? [['Ground floor', 'shops:ground'], ...(layout.shops && layout.shops.floors > 1 ? [['Upper floors', 'shops:upper']] : [])]
+                                : [['Lower level', `${tower?.id}:lower`], ['Upper level', `${tower?.id}:upper`]]
+                            ).map(([label, v]) => {
+                              const on = unit ? unitFloor === v : view === v;
+                              return (
+                                <button key={String(v)} onClick={() => (unit ? setUnitFloor(v as number) : setView(v as string))} className={`rounded px-2.5 py-1 ${on ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      {tower && !unit && plateLevel === 'typical' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">Click a flat to open its plan · scroll to zoom</p>}
                     </>
                   }
                 >
                   <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pl-64' : ''}`}>
-                    {view === 'site' || !tower ? (
+                    {unit ? (
+                      <PlanView ref={svgRef} layout={unit.plan} floor={unitFloor} roadLabel="CORRIDOR" />
+                    ) : view.startsWith('shops') && layout.shops ? (
+                      <ShopBlockView ref={svgRef} shops={layout.shops} level={view === 'shops:upper' ? 'upper' : 'ground'} />
+                    ) : view === 'site' || !tower ? (
                       <SitePlanView
                         ref={svgRef}
                         layout={layout}
                         placed={building ? placed : undefined}
                         selected={selected}
                         onSelect={(id) => {
-                          if (id && id === selected) setView(id);
+                          if (id && id === selected) setView(id === 'shops' ? 'shops:ground' : id);
                           setSelected(id);
                         }}
                       />
                     ) : (
-                      <FloorPlateView ref={svgRef} tower={tower} />
+                      <FloorPlateView
+                        ref={svgRef}
+                        tower={tower}
+                        level={plateLevel}
+                        units={units}
+                        onOpenUnit={(k) => {
+                          setUnitFloor(plateLevel === 'upper' ? 1 : 0);
+                          setView(`unit:${k}`);
+                        }}
+                      />
                     )}
                   </div>
                 </PlanCanvas>
               </div>
+              )}
               {!building && (
-                <div className="rise border-t border-line bg-paper px-3 py-3">
-                  <div className="mx-auto max-w-3xl">
+                <div className="rise border-t border-line bg-paper px-3 py-2">
+                  <div className="mx-auto max-w-3xl space-y-1.5">
                     {!busy && (
-                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                        <span className="kicker mr-1">Want changes?</span>
-                        {CHANGES.map((c) => (
-                          <button key={c} onClick={() => run('refine', c)} className="rounded-md border border-line bg-card px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
+                      <div className="scrollbar-thin flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5">
+                        <span className="kicker mr-0.5 shrink-0">Try</span>
+                        {changesFor(layout).map((c) => (
+                          <button key={c} onClick={() => run('refine', c)} className="shrink-0 rounded-full border border-line bg-card px-2.5 py-0.5 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
                             {c}
                           </button>
                         ))}
                       </div>
                     )}
-                    <Composer value={text} onChange={setText} onSubmit={() => text.trim() && run('refine', text.trim())} busy={busy} placeholder="Describe a change, e.g. “two more floors, no pool, sale rate 8,500”" label="Change project" />
+                    <Composer compact value={text} onChange={setText} onSubmit={() => text.trim() && run('refine', text.trim())} busy={busy} placeholder="Describe a change, e.g. “two more floors, no pool, sale rate 8,500”" label="Change project" />
                   </div>
                 </div>
               )}

@@ -20,12 +20,14 @@ import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
+import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
 const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
 
 export default function Studio() {
+  useMode('residential');
   const params = useSearchParams();
   const [sessionId, setSessionId] = useState(newId);
   const [createdAt, setCreatedAt] = useState(() => Date.now());
@@ -277,7 +279,8 @@ export default function Studio() {
   const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
-  const focus = building || !!search;
+  // The side panels only appear once there is a plan; the setup questions and the live search get the full width.
+  const focus = building || !!search || (!hasPlan && !busy) || (editing && hasPlan && !busy);
   const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
   // The brief the current plans came from: the latest one marked as a brief (old sessions: the first user message).
   const briefIdx = useMemo(() => {
@@ -335,7 +338,7 @@ export default function Studio() {
         <div className="absolute inset-0">
           <DraftBoard plot={form} steps={[]} svgRef={draftRef} />
         </div>
-        <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">
+        <p className="pointer-events-none absolute bottom-3 left-3 right-3 rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">
           Your plot to scale · {form.width}×{form.depth} ft · {form.width * form.depth} sq ft
         </p>
       </div>
@@ -344,25 +347,25 @@ export default function Studio() {
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line/70 bg-paper/85 px-5 backdrop-blur">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
         <div className="flex items-center gap-3">
           <Link href="/" className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-md bg-ink font-display text-lg text-paper">I</div>
-            <span className="font-display text-2xl tracking-tight">INDUS</span>
+            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
           </Link>
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-xs text-ink-2 sm:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Studio
+          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">
+            Family studio
           </span>
         </div>
         <div className="flex items-center gap-2 text-xs">
+          <ModeToggle />
           {provider && (
-            <span className={`hidden rounded-md border bg-card px-2.5 py-1 sm:inline ${provider.configured ? 'border-line text-ink-2' : 'border-warn/40 text-warn'}`} title="Model serving the agents">
+            <span className={`hidden rounded-full border px-3 py-1 sm:inline ${provider.configured ? 'border-chrome-line text-on-chrome-2' : 'border-[#e0a25a]/50 text-[#c77a2a]'}`} title="Model serving the agents">
               {provider.label}
               {!provider.configured && ' · key missing, using rules'}
             </span>
           )}
           {hasPlan && (
-            <button onClick={newPlan} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-2 disabled:opacity-50" disabled={busy}>
+            <button onClick={newPlan} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50" disabled={busy}>
               <Plus className="h-3.5 w-3.5" /> New plan
             </button>
           )}
@@ -488,7 +491,7 @@ export default function Studio() {
                     </div>
                   )}
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
-                    <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[#5f7a68]" />
+                    <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[var(--c-accent)]" />
                     Furniture
                   </label>
                   <button
@@ -550,7 +553,7 @@ export default function Studio() {
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
                         {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
-                        {!selected && !building && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
+                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
                       </>
                     }
                   >

@@ -1,17 +1,39 @@
 'use client';
 
 import type { Ref } from 'react';
-import type { Tower } from '@/lib/project/types';
+import type { Tower, UnitPlan } from '@/lib/project/types';
+import { unitKeyFor } from '@/lib/project/units';
+import PlanView from '../PlanView';
 import { FLAT_FILL, FLAT_STROKE } from './SitePlanView';
 
 const INK = '#1a1f2e';
 /** Box (x, y, w, h) to SVG rect attributes. */
 const R = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x, y: b.y, width: b.w, height: b.h });
-const bhkOf = (label: string) => Math.min(6, Number(label.match(/\d/)?.[0] ?? 5));
+const bhkOf = (f: { label: string; typeId: string }) => (f.typeId === 'suite' ? 5 : Math.min(6, Number(f.label.match(/\d/)?.[0] ?? 5)));
 
-/** Typical floor of one tower: flats as labelled blocks around the lift and stair core. */
-export default function FloorPlateView({ tower, ref }: { tower: Tower; ref?: Ref<SVGSVGElement> }) {
-  const p = tower.plate;
+export type PlateLevel = 'typical' | 'lower' | 'upper';
+
+/**
+ * One floor of a tower around its lift and stair core: the typical floor, or the
+ * lower or upper level of the duplex suites. With unit plans, each flat shows its
+ * rooms and furniture; without, a labelled block.
+ */
+export default function FloorPlateView({
+  tower,
+  level = 'typical',
+  units,
+  onOpenUnit,
+  ref,
+}: {
+  tower: Tower;
+  level?: PlateLevel;
+  units?: Map<string, UnitPlan>;
+  onOpenUnit?: (key: string) => void;
+  ref?: Ref<SVGSVGElement>;
+}) {
+  const p = level === 'typical' || !tower.suites ? tower.plate : tower.suites[level];
+  const suiteFlats = p.flats.filter((f) => f.typeId === 'suite');
+  const keyOf = (f: (typeof p.flats)[number]) => (f.typeId === 'suite' ? unitKeyFor(f, tower.suites?.entries[suiteFlats.indexOf(f)]) : unitKeyFor(f));
   const pad = Math.max(6, p.length * 0.12);
   const fs = Math.max(0.8, Math.min(1.4, p.length / 45));
   const c = p.core.box;
@@ -27,9 +49,25 @@ export default function FloorPlateView({ tower, ref }: { tower: Tower; ref?: Ref
       <rect x={0} y={0} width={p.length} height={p.depth} fill="#fff" />
 
       {p.flats.map((f, i) => {
-        const b = bhkOf(f.label);
+        const b = bhkOf(f);
         const cx = f.box.x + f.box.w / 2;
         const cy = f.box.y + f.box.h / 2;
+        const key = keyOf(f);
+        const u = units?.get(key);
+        if (u) {
+          // The flat's own plan, with a small tag on the corridor side.
+          const tagY = f.box.y === 0 ? f.box.y + f.box.h - fs * 1.3 : f.box.y + 0.25;
+          return (
+            <g key={i} onClick={() => onOpenUnit?.(key)} style={onOpenUnit ? { cursor: 'pointer' } : undefined}>
+              <PlanView layout={u.plan} floor={level === 'upper' ? 1 : 0} embed={f.box} roadLabel="CORRIDOR" />
+              <rect {...R(f.box)} fill="none" stroke={FLAT_STROKE[b]} strokeWidth={0.18} />
+              <rect x={cx - fs * 3.2} y={tagY} width={fs * 6.4} height={fs * 1.05} rx={0.2} fill="#fff" opacity={0.9} stroke={FLAT_STROKE[b]} strokeWidth={0.06} />
+              <text x={cx} y={tagY + fs * 0.55} textAnchor="middle" dominantBaseline="middle" fontSize={fs * 0.55} fontWeight={700} fill={INK}>
+                {f.label} · {f.carpet.toLocaleString('en-IN')} sq ft
+              </text>
+            </g>
+          );
+        }
         return (
           <g key={i}>
             <rect {...R(f.box)} fill={FLAT_FILL[b]} stroke={FLAT_STROKE[b]} strokeWidth={0.12} />
@@ -99,7 +137,7 @@ export default function FloorPlateView({ tower, ref }: { tower: Tower; ref?: Ref
         </text>
       </g>
       <text x={p.length / 2} y={p.depth + pad * 0.55} textAnchor="middle" fontSize={fs * 0.75} fill="#4a5160">
-        {tower.label} · typical floor · {p.flats.length} flats · {p.core.lifts} lifts, {p.core.stairs} stair{p.core.stairs > 1 ? 's' : ''} · efficiency {Math.round(p.efficiency * 100)}%
+        {tower.label} · {level === 'typical' ? 'typical floor' : `suite floor, ${level} level`} · {p.flats.length} homes · {p.core.lifts} lifts, {p.core.stairs} stair{p.core.stairs > 1 ? 's' : ''} · efficiency {Math.round(p.efficiency * 100)}%
       </text>
     </svg>
   );

@@ -12,10 +12,10 @@ const frame = (l: Layout) => {
 };
 
 /** Hero drawing: a real plan produced by the solver at build time. */
-export function HeroPlan({ layout, prompt }: { layout: Layout; prompt: string }) {
+export function HeroPlan({ layout, prompt, bare = false }: { layout: Layout; prompt: string; bare?: boolean }) {
   const [furniture, setFurniture] = useState(true);
   return (
-    <figure className="rounded-2xl border border-line bg-card p-3 shadow-[0_20px_60px_-30px_rgba(31,36,48,0.35)]">
+    <figure className={bare ? '' : 'rounded-2xl border border-line bg-card p-3 shadow-[0_20px_60px_-30px_rgba(31,36,48,0.35)]'}>
       <div className="flex items-center justify-between px-1 pb-2">
         <figcaption className="truncate pr-3 text-xs text-ink-2">“{prompt}”</figcaption>
         <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] text-accent-2">{layout.scores.overall}/100</span>
@@ -24,7 +24,7 @@ export function HeroPlan({ layout, prompt }: { layout: Layout; prompt: string })
         <PlanView layout={layout} floor={0} showFurniture={furniture} />
       </div>
       <label className="mt-2 flex cursor-pointer items-center gap-1.5 px-1 text-xs text-ink-3">
-        <input type="checkbox" checked={furniture} onChange={(e) => setFurniture(e.target.checked)} className="accent-[#5f7a68]" />
+        <input type="checkbox" checked={furniture} onChange={(e) => setFurniture(e.target.checked)} className="accent-[var(--c-accent)]" />
         Show furniture
       </label>
     </figure>
@@ -37,12 +37,13 @@ export function RefineDemo({ before, after, change }: { before: Layout; after: L
   const lawn = (l: Layout) => Math.round(l.open.filter((o) => o.kind === 'lawn').reduce((s, o) => s + o.area, 0));
   const shown = showAfter ? after : before;
   return (
-    <div className="grid items-center gap-8 lg:grid-cols-[1fr_1.1fr]">
+    <div className="grid items-center gap-8 md:grid-cols-[1fr_1.1fr]">
       <div>
-        <h2 className="font-display text-3xl tracking-tight">Change it by asking.</h2>
-        <p className="mt-3 text-ink-2">
-          Every plan can be refined in plain English. The planning agent turns your words into changes to the room graph, and the solver redraws the house, keeping
-          everything you did not ask to change. Every version is saved, so you can step back at any time.
+        <p className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.32em] text-accent"><span className="h-px w-8 bg-accent/50" />Refine</p>
+        <h3 className="mt-6 font-display text-5xl leading-[1.02]">Change it <em className="text-accent">by asking.</em></h3>
+        <p className="mt-6 text-lg leading-relaxed text-ink-2">
+          Ask in plain English. The planning agent turns your words into changes and the solver redraws the house, keeping everything you did not ask to change.
+          Every version is saved.
         </p>
         <div className="mt-6 inline-flex rounded-full border border-line bg-card p-1 text-sm">
           <button onClick={() => setShowAfter(false)} className={`rounded-full px-4 py-1.5 ${!showAfter ? 'bg-ink text-paper' : 'text-ink-2'}`}>

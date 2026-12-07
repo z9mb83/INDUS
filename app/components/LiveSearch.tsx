@@ -23,6 +23,7 @@ function fillOf(k: string) {
   if (k === 'tower') return '#d9e2ec';
   if (k === 'park') return '#dfe9d6';
   if (k === 'club') return '#efe3d0';
+  if (k === 'shop') return '#eedfe8';
   const t = k.slice(5) as keyof typeof ROOM_DEFAULTS;
   return ZONE_FILL[ROOM_DEFAULTS[t]?.zone ?? 'circulation'] ?? '#eeece6';
 }
@@ -50,10 +51,12 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
   useEffect(() => {
     if (shown >= attempts.length) return;
     const backlog = attempts.length - shown;
-    const delay = Math.max(35, Math.min(170, 2600 / backlog));
-    const t = setTimeout(() => setShown((s) => s + 1), delay);
+    // Once the agents are done, catch up in about a second and a half rather than replaying every step.
+    const step = finished ? Math.max(1, Math.ceil(backlog / 35)) : 1;
+    const delay = finished ? 40 : Math.max(35, Math.min(170, 2600 / backlog));
+    const t = setTimeout(() => setShown((s) => Math.min(attempts.length, s + step)), delay);
     return () => clearTimeout(t);
-  }, [shown, attempts.length]);
+  }, [shown, attempts.length, finished]);
 
   useEffect(() => {
     if (!finished || shown < attempts.length || called.current) return;
@@ -69,17 +72,21 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
   const round = last?.round ?? 1;
   const leader = [...seen].reverse().find((a) => a.best && a.round === round);
   const tally = tallies.find((t) => t.round === round);
+  // A flat-plan search draws in the flat's own frame.
+  const frame = last?.frame ?? { W, D, unit, road };
   const caughtUp = shown >= attempts.length;
   const roundDone = !!tally && caughtUp;
   // Once a round is fully shown, only its winner stays on the canvas.
   const cur = roundDone ? leader : last;
   const trail = roundDone ? [] : seen.slice(-5, -1).filter((a) => a !== leader && a.round === round);
 
-  const pad = Math.max(W, D) * 0.08;
-  const fs = Math.max(W, D) / 55;
-  const sw = Math.max(W, D) / 400;
+  const FW = frame.W;
+  const FD = frame.D;
+  const pad = Math.max(FW, FD) * 0.08;
+  const fs = Math.max(FW, FD) / 55;
+  const sw = Math.max(FW, FD) / 400;
   const roadW = pad * 0.55;
-  const roadBox = { N: { x: -pad, y: -roadW - sw * 4, w: W + 2 * pad, h: roadW }, S: { x: -pad, y: D + sw * 4, w: W + 2 * pad, h: roadW }, E: { x: W + sw * 4, y: -pad, w: roadW, h: D + 2 * pad }, W: { x: -roadW - sw * 4, y: -pad, w: roadW, h: D + 2 * pad } }[road];
+  const roadBox = { N: { x: -pad, y: -roadW - sw * 4, w: FW + 2 * pad, h: roadW }, S: { x: -pad, y: FD + sw * 4, w: FW + 2 * pad, h: roadW }, E: { x: FW + sw * 4, y: -pad, w: roadW, h: FD + 2 * pad }, W: { x: -roadW - sw * 4, y: -pad, w: roadW, h: FD + 2 * pad } }[frame.road];
 
   const shapes = (list: Shape[], mode: 'lead' | 'cur' | 'trail', a: Attempt, o = 1) =>
     list.map((s, i) => (
@@ -99,11 +106,11 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
 
   return (
     <div className="relative h-full w-full">
-      <svg viewBox={`${-pad} ${-pad} ${W + 2 * pad} ${D + 2 * pad}`} className="h-full w-full p-4" style={{ fontFamily: 'var(--font-sans)' }}>
+      <svg viewBox={`${-pad} ${-pad} ${FW + 2 * pad} ${FD + 2 * pad}`} className="h-full w-full p-4" style={{ fontFamily: 'var(--font-sans)' }}>
         <rect {...{ x: roadBox.x, y: roadBox.y, width: roadBox.w, height: roadBox.h }} fill="#e8e5dc" />
-        <rect x={0} y={0} width={W} height={D} fill="#fbfaf6" stroke={INK} strokeWidth={sw * 1.4} strokeDasharray={`${sw * 8} ${sw * 3}`} />
-        <text x={W / 2} y={D + pad * 0.6} textAnchor="middle" fontSize={fs * 0.8} fill="#4a5160" style={{ fontFamily: 'var(--font-mono)' }}>
-          {W} × {D} {unit} · road on the {({ N: 'north', E: 'east', S: 'south', W: 'west' } as const)[road]}
+        <rect x={0} y={0} width={FW} height={FD} fill="#fbfaf6" stroke={INK} strokeWidth={sw * 1.4} strokeDasharray={`${sw * 8} ${sw * 3}`} />
+        <text x={FW / 2} y={FD + pad * 0.6} textAnchor="middle" fontSize={fs * 0.8} fill="#4a5160" style={{ fontFamily: 'var(--font-mono)' }}>
+          {FW} × {FD} {frame.unit} · {last?.frame ? 'entrance from the corridor on the' : 'road on the'} {({ N: 'north', E: 'east', S: 'south', W: 'west' } as const)[frame.road]}
         </text>
         {trail.map((a, i) => (
           <g key={`t${a.n}`}>{shapes(a.shapes, 'trail', a, 0.12 + i * 0.07)}</g>
@@ -115,7 +122,7 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
       {/* What is on the canvas right now */}
       <div className="pointer-events-none absolute left-3 top-3 w-[min(22rem,calc(100%-1.5rem))] space-y-2">
         <div className="panel px-3.5 py-2.5 text-sm">
-          <p className="kicker">{round > 1 ? 'Search, round 2 · after the review fixes' : 'Live search'}</p>
+          <p className="kicker">{last?.title ?? (round > 1 ? 'Search, round 2 · after the review fixes' : 'Live search')}</p>
           {cur ? (
             <>
               <p className="mt-1 font-mono text-xs text-ink-3">
@@ -138,6 +145,12 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
           </p>
         )}
       </div>
+
+      {finished && !caughtUp && onCaughtUp && (
+        <button onClick={() => { called.current = true; onCaughtUp(); }} className="absolute bottom-16 left-1/2 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-xs font-medium text-paper shadow-lg hover:bg-ink/90">
+          Show the result
+        </button>
+      )}
 
       {/* Real numbers for the finished round */}
       {(roundDone || (caughtUp && cur && !finished && status)) && (

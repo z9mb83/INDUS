@@ -90,6 +90,11 @@ export function applyRuleGuards(prompt: string, llm: Requirements, rules: Requir
   // Rooms the user named but the model dropped.
   for (const t of ['pooja', 'study', 'store', 'utility'] as const)
     if (!req.rooms.some((r) => r.type === t) && rules.rooms.some((r) => r.type === t)) req = { ...req, rooms: [...req.rooms, rules.rooms.find((r) => r.type === t)!] };
+  // Every home needs these, whatever the model left out.
+  for (const t of ['living', 'kitchen'] as const)
+    if (!req.rooms.some((r) => r.type === t)) req = { ...req, rooms: [...req.rooms, rules.rooms.find((r) => r.type === t) ?? { type: t, size: 'medium' }] };
+  if (!req.rooms.some((r) => r.type === 'bathroom' || r.type === 'toilet' || r.attachedBath))
+    req = { ...req, rooms: [...req.rooms, rules.rooms.find((r) => r.type === 'bathroom') ?? { type: 'bathroom', size: 'medium' }] };
   if (!/car|parking|garage|vehicle/i.test(prompt)) req = { ...req, parkingCars: rules.parkingCars, parkingSeparateFromLawn: rules.parkingSeparateFromLawn };
   else if (/no\s+(parking|car)/i.test(prompt)) req = { ...req, parkingCars: 0 };
   if (!/lawn|garden|green|yard/i.test(prompt)) req = { ...req, lawn: rules.lawn };

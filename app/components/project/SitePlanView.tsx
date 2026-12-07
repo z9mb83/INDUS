@@ -1,7 +1,9 @@
 'use client';
 
+import { useAccent } from '../mode/ModeToggle';
+
 import type { Ref } from 'react';
-import { floorsLabel } from '@/lib/project/massing';
+import { floorsLabel, towerHomes } from '@/lib/project/massing';
 import type { Box, Plate, ProjectLayout, Tower } from '@/lib/project/types';
 
 /** Flat colours by bedrooms, shared with the floor plate view and the report. */
@@ -17,6 +19,7 @@ export function siteKeys(l: ProjectLayout): string[] {
   return [
     'fire',
     'drop',
+    ...(l.shops ? ['shops'] : []),
     ...l.towers.map((t) => `t:${t.id}`),
     ...(l.surfaceParking.length ? ['parking'] : []),
     ...(l.basement ? ['basement'] : []),
@@ -67,6 +70,7 @@ export default function SitePlanView({
   onSelect?: (towerId: string | null) => void;
   ref?: Ref<SVGSVGElement>;
 }) {
+  const ACCENT = useAccent();
   const { W, D } = l.land;
   const show = (k: string) => !placed || placed.has(k);
   const pad = Math.max(14, Math.min(26, Math.max(W, D) * 0.08));
@@ -140,7 +144,7 @@ export default function SitePlanView({
           </text>
         </g>
       )}
-      {show('drop') && <circle cx={l.gate.x} cy={l.gate.y} r={fs * 0.6} fill="#5f7a68" stroke="#fff" strokeWidth={0.3} />}
+      {show('drop') && <circle cx={l.gate.x} cy={l.gate.y} r={fs * 0.6} fill={ACCENT} stroke="#fff" strokeWidth={0.3} />}
 
       {/* Surface parking */}
       {show('parking') &&
@@ -170,6 +174,56 @@ export default function SitePlanView({
             </g>
           );
         })}
+
+      {/* Shopping block, its customer parking and gate */}
+      {l.shops && show('shops') && (
+        <g
+          className="fade-in cursor-pointer"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect?.('shops');
+          }}
+        >
+          {(() => {
+            const sh = l.shops!;
+            const b = sh.parking.box;
+            const horiz = b.w >= b.h;
+            const n = Math.floor((horiz ? b.w : b.h) / 2.5);
+            const k = sh.box;
+            const lf = Math.min(fs, Math.min(k.w, k.h) / 3.2);
+            return (
+              <>
+                <rect {...R(b)} fill="#eeece6" stroke="#bdb8ab" strokeWidth={0.15} />
+                {Array.from({ length: n + 1 }, (_, i) =>
+                  horiz ? (
+                    <line key={i} x1={b.x + i * 2.5} y1={sh.gate.y < b.y + b.h / 2 ? b.y + b.h - 5 : b.y} x2={b.x + i * 2.5} y2={sh.gate.y < b.y + b.h / 2 ? b.y + b.h : b.y + 5} stroke="#a9a496" strokeWidth={0.12} />
+                  ) : (
+                    <line key={i} x1={sh.gate.x < b.x + b.w / 2 ? b.x + b.w - 5 : b.x} y1={b.y + i * 2.5} x2={sh.gate.x < b.x + b.w / 2 ? b.x + b.w : b.x + 5} y2={b.y + i * 2.5} stroke="#a9a496" strokeWidth={0.12} />
+                  ),
+                )}
+                <rect x={k.x + 0.6} y={k.y + 0.6} width={k.w} height={k.h} fill={INK} opacity={0.08} />
+                <rect {...R(k)} fill="#f4ebf1" />
+                {sh.groundWorld.map((u, i) => (
+                  <rect key={i} {...R(u)} fill={sh.ground[i]?.anchor ? '#e7d3df' : '#f1e3ec'} stroke="#a5708f" strokeWidth={0.12} />
+                ))}
+                {sh.coreWorld && <rect {...R(sh.coreWorld)} fill="#cfcbc1" stroke={INK} strokeWidth={0.15} />}
+                <rect {...R(k)} fill="none" stroke={selected === 'shops' ? ACCENT : INK} strokeWidth={selected === 'shops' ? 0.8 : 0.45} />
+                <rect x={k.x + k.w / 2 - lf * 4.6} y={k.y + k.h / 2 - lf * 1.2} width={lf * 9.2} height={lf * 2.4} rx={0.6} fill="#fff" opacity={0.92} stroke="#d6d2c8" strokeWidth={0.12} />
+                <text x={k.x + k.w / 2} y={k.y + k.h / 2 - lf * 0.32} textAnchor="middle" dominantBaseline="middle" fontSize={lf * 0.78} fill={INK} fontWeight={700}>
+                  Shopping block
+                </text>
+                <text x={k.x + k.w / 2} y={k.y + k.h / 2 + lf * 0.6} textAnchor="middle" dominantBaseline="middle" fontSize={lf * 0.52} fill="#4a5160">
+                  {floorsLabel(sh.floors, false)} · {sh.shops} shops
+                </text>
+                <text x={b.x + b.w / 2} y={b.y + b.h / 2} textAnchor="middle" dominantBaseline="middle" fontSize={fs * 0.5} fill="#6b7280">
+                  SHOPPERS · {sh.parking.spaces} CARS
+                </text>
+                <circle cx={sh.gate.x} cy={sh.gate.y} r={fs * 0.6} fill="#a5708f" stroke="#fff" strokeWidth={0.3} />
+              </>
+            );
+          })()}
+        </g>
+      )}
 
       {/* Park, pool, play */}
       {show('park') &&
@@ -226,14 +280,14 @@ export default function SitePlanView({
           >
             <rect x={t.box.x + 0.8} y={t.box.y + 0.8} width={t.box.w} height={t.box.h} fill="#1a1f2e" opacity={0.08} />
             <PlateInside t={t} />
-            <rect {...R(t.box)} fill="none" stroke={selected === t.id ? '#5f7a68' : INK} strokeWidth={selected === t.id ? 0.8 : 0.45} />
+            <rect {...R(t.box)} fill="none" stroke={selected === t.id ? ACCENT : INK} strokeWidth={selected === t.id ? 0.8 : 0.45} />
             <g>
               <rect x={t.box.x + t.box.w / 2 - lf * 4.2} y={t.box.y + t.box.h / 2 - lf * 1.25} width={lf * 8.4} height={lf * 2.5} rx={0.6} fill="#fff" opacity={0.92} stroke="#d6d2c8" strokeWidth={0.12} />
               <text x={t.box.x + t.box.w / 2} y={t.box.y + t.box.h / 2 - lf * 0.35} textAnchor="middle" dominantBaseline="middle" fontSize={lf * 0.8} fill={INK} fontWeight={700}>
                 {t.label}
               </text>
               <text x={t.box.x + t.box.w / 2} y={t.box.y + t.box.h / 2 + lf * 0.6} textAnchor="middle" dominantBaseline="middle" fontSize={lf * 0.55} fill="#4a5160">
-                {floorsLabel(t.floors, l.stilt)} · {Object.values(t.perFloor).reduce((a, b) => a + b, 0) * t.floors} flats
+                {floorsLabel(t.floors, l.stilt)} · {towerHomes(t)} homes
               </text>
             </g>
           </g>

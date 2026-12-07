@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Check, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
-import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, FLAT_PRESETS, GENERIC_INDIA } from '@/lib/project/regs';
+import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, DEFAULT_SUITES, FLAT_PRESETS, GENERIC_INDIA } from '@/lib/project/regs';
 import { M2_PER_ACRE, M_PER_FT, SQFT_PER_M2, type FlatType, type ParkingMode, type ProjectInput } from '@/lib/project/types';
 
 export interface ProjectSetup {
@@ -26,7 +26,7 @@ export const DEFAULT_PROJECT: ProjectSetup = {
   notes: '',
 };
 
-const STEPS = ['Land', 'Flat mix', 'Amenities & parking', 'Money', 'Rules', 'Anything specific'];
+const STEPS = ['Land', 'Flat mix', 'Suites & shops', 'Amenities & parking', 'Money', 'Rules', 'Anything specific'];
 const SIDES = { N: 'North', E: 'East', S: 'South', W: 'West' } as const;
 const LAND_PRESETS: [number, number, number][] = [
   [1, 64, 63],
@@ -53,7 +53,9 @@ export function setupSummary(s: ProjectSetup): string {
     .filter(([, v]) => v)
     .map(([k]) => k)
     .join(', ');
-  return `${acres.toFixed(2)} acres (${dims}), ${roads}. ${mix}.${i.floors ? ` ${i.floors} floors.` : ''}${i.towers ? ` ${i.towers} towers.` : ''} ${PARKING.find((p) => p[0] === i.parking)?.[1]} parking${am ? `; ${am}` : ''}. Sale rate ₹${i.money.saleRate.toLocaleString('en-IN')}/sq ft.${s.notes.trim() ? ` ${s.notes.trim()}` : ''}`;
+  const suites = i.suites?.perTower ? ` ${i.suites.perTower} duplex suites per tower of ${i.suites.carpet.toLocaleString('en-IN')} sq ft.` : '';
+  const shops = i.shops?.on ? ` Shopping block, ${i.shops.sharePct}% of FSI, shops of ${i.shops.minShop}–${i.shops.maxShop} sq ft${i.shops.anchor ? ` and a ${i.shops.anchor.toLocaleString('en-IN')} sq ft anchor store` : ''}.` : '';
+  return `${acres.toFixed(2)} acres (${dims}), ${roads}. ${mix}.${suites}${shops}${i.floors ? ` ${i.floors} floors.` : ''}${i.towers ? ` ${i.towers} towers.` : ''} ${PARKING.find((p) => p[0] === i.parking)?.[1]} parking${am ? `; ${am}` : ''}. Sale rate ₹${i.money.saleRate.toLocaleString('en-IN')}/sq ft.${s.notes.trim() ? ` ${s.notes.trim()}` : ''}`;
 }
 
 function Choice({ on, onClick, children, wide = false }: { on: boolean; onClick: () => void; children: ReactNode; wide?: boolean }) {
@@ -141,7 +143,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {LAND_PRESETS.map(([ac, w, d]) => (
                 <Choice key={ac} on={i.land.width === w && i.land.depth === d} onClick={() => setIn({ land: { ...i.land, width: w, depth: d } })}>
                   <span className="font-medium">{ac} acre{ac > 1 ? 's' : ''}</span>
@@ -183,7 +185,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
             </div>
             <div>
               <p className="mb-1.5 text-xs font-medium text-ink-2">Main road width</p>
-              <div className="grid grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                 {ROAD_WIDTHS.map((w) => (
                   <Choice key={w} on={main.width === w} onClick={() => setIn({ land: { ...i.land, roads: [{ ...main, width: w }, ...i.land.roads.slice(1)] } })}>
                     <span className="font-mono text-xs">{w} m</span>
@@ -270,7 +272,67 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
           </>
         )}
 
-        {step === 2 && (
+        {step === 2 &&
+          (() => {
+            const su = i.suites ?? DEFAULT_SUITES;
+            const sh = i.shops ?? DEFAULT_SHOPS;
+            return (
+              <>
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-ink-2">Duplex suites on the top two floors of each tower</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([0, 2, 4] as const).map((n) => (
+                      <Choice key={n} on={su.perTower === n} onClick={() => setIn({ suites: { ...su, perTower: n } })}>
+                        {n === 0 ? 'None' : `${n} per tower`}
+                      </Choice>
+                    ))}
+                  </div>
+                  {su.perTower > 0 && (
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      <Field label="Size" suffix="sq ft" value={su.carpet} min={1500} max={12000} step={100} onChange={(n) => setIn({ suites: { ...su, carpet: n } })} />
+                      <Field label="Bedrooms" value={su.bhk} min={3} max={6} onChange={(n) => setIn({ suites: { ...su, bhk: Math.round(n) } })} />
+                      <Field label="Price above flats" suffix="%" value={su.premiumPct} max={100} onChange={(n) => setIn({ suites: { ...su, premiumPct: n } })} />
+                    </div>
+                  )}
+                  <p className="mt-1.5 text-xs text-ink-3">Each suite joins corner flats on both levels and gets its own stair. Towers need at least 5 floors.</p>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-ink-2">Shopping block at the road front</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Choice on={!sh.on} onClick={() => setIn({ shops: { ...sh, on: false } })}>
+                      No shops
+                    </Choice>
+                    <Choice on={sh.on} onClick={() => setIn({ shops: { ...sh, on: true } })}>
+                      Add a shopping block
+                    </Choice>
+                  </div>
+                  {sh.on && (
+                    <>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-xs text-ink-2">Floors</span>
+                        {[1, 2, 3].map((n) => (
+                          <Choice key={n} on={sh.floors === n} onClick={() => setIn({ shops: { ...sh, floors: n } })}>
+                            {n === 1 ? 'G' : `G+${n - 1}`}
+                          </Choice>
+                        ))}
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <Field label="Share of total FSI" suffix="%" value={sh.sharePct} max={40} onChange={(n) => setIn({ shops: { ...sh, sharePct: n } })} />
+                        <Field label="Anchor store (0 = none)" suffix="sq ft" value={sh.anchor} max={60000} step={500} onChange={(n) => setIn({ shops: { ...sh, anchor: n } })} />
+                        <Field label="Smallest shop" suffix="sq ft" value={sh.minShop} min={100} max={5000} step={25} onChange={(n) => setIn({ shops: { ...sh, minShop: n, maxShop: Math.max(n, sh.maxShop) } })} />
+                        <Field label="Largest shop" suffix="sq ft" value={sh.maxShop} min={100} max={10000} step={25} onChange={(n) => setIn({ shops: { ...sh, maxShop: Math.max(n, sh.minShop) } })} />
+                        <Field label="Shop sale rate" suffix="₹/sq ft" value={sh.saleRate} step={250} onChange={(n) => setIn({ shops: { ...sh, saleRate: n } })} />
+                        <Field label="Shop build rate" suffix="₹/sq ft" value={sh.buildRate} step={50} onChange={(n) => setIn({ shops: { ...sh, buildRate: n } })} />
+                      </div>
+                      <p className="mt-1.5 text-xs text-ink-3">Shops face the main road with customer parking in front and their own gate; residents drive past to their own entrance. All shops are sold.</p>
+                    </>
+                  )}
+                </div>
+              </>
+            );
+          })()}
+
+        {step === 3 && (
           <>
             <div>
               <p className="mb-1.5 text-xs font-medium text-ink-2">Amenities</p>
@@ -313,7 +375,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
           </>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <>
             <p className="text-sm text-ink-2">Your rates, in rupees. INDUS never guesses market prices; change these to your city.</p>
             <div className="grid grid-cols-2 gap-2">
@@ -334,7 +396,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
           </>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <>
             <div className="flex items-start justify-between gap-3">
               <p className="text-sm text-ink-2">Generic India defaults (NBC 2016 and the Model Building Bye-Laws). Change them to your city&apos;s rules.</p>
@@ -355,6 +417,8 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
               <Field label="Fire road" suffix="m" value={i.rules.fireRoad} min={3.5} max={12} step={0.5} onChange={(n) => setIn({ rules: { ...i.rules, fireRoad: n } })} />
               <Field label="Built-up ÷ carpet" value={i.rules.wallFactor} min={1} max={1.5} step={0.01} onChange={(n) => setIn({ rules: { ...i.rules, wallFactor: n } })} />
               <Field label="Saleable ÷ carpet" value={i.rules.superFactor} min={1} max={1.8} step={0.01} onChange={(n) => setIn({ rules: { ...i.rules, superFactor: n } })} />
+              <Field label="Commercial up to" suffix="% of FSI" value={i.rules.maxCommercialPct ?? 20} max={100} onChange={(n) => setIn({ rules: { ...i.rules, maxCommercialPct: n } })} />
+              <Field label="Shop parking" suffix="cars/100 m²" value={i.rules.shopEcsPer100 ?? 2} max={10} step={0.5} onChange={(n) => setIn({ rules: { ...i.rules, shopEcsPer100: n } })} />
             </div>
             <div className="rounded-md bg-paper-2 px-3 py-2 text-xs leading-relaxed text-ink-2">
               <p>
@@ -369,7 +433,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
           </>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <>
             <p className="text-sm text-ink-2">Anything the agents should know. Optional.</p>
             <textarea

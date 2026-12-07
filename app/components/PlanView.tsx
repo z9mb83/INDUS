@@ -1,5 +1,7 @@
 'use client';
 
+import { useAccent } from './mode/ModeToggle';
+
 import { forwardRef } from 'react';
 import type { Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
 import { interior } from '@/lib/solver/furniture';
@@ -117,10 +119,15 @@ interface Props {
   compact?: boolean;
   /** While agents furnish the plan: only these pieces are drawn (`f3` = floor furniture[3], `s1` = site[1]). */
   placed?: Set<string>;
+  /** Draw inside another drawing (a flat on a tower floor): no road, plot, dimensions or north arrow; fills this box. */
+  embed?: { x: number; y: number; w: number; h: number };
+  /** What the road band is called; a flat is entered from the corridor. */
+  roadLabel?: string;
 }
 
 /** Scaled architectural plan; 1 SVG unit = 1 foot, north up. */
-const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed }, ref) {
+const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed, embed, roadLabel = 'ROAD' }, ref) {
+  const ACCENT = useAccent();
   const { plot, building } = layout;
   const f = layout.floors[floor] ?? layout.floors[0];
   const ground = f.level === 0;
@@ -144,7 +151,13 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
   const dimLeft = plot.roadSide !== 'W';
 
   return (
-    <svg ref={ref} viewBox={vb} className="h-full w-full" role="img" aria-label={`${layout.name} floor plan, ${ground ? 'ground floor' : `floor ${f.level}`}`}>
+    <svg
+      ref={ref}
+      viewBox={embed ? `0 0 ${W} ${D}` : vb}
+      {...(embed ? { x: embed.x, y: embed.y, width: embed.w, height: embed.h, preserveAspectRatio: 'none', overflow: 'visible' } : { className: 'h-full w-full' })}
+      role="img"
+      aria-label={`${layout.name} floor plan, ${ground ? 'ground floor' : `floor ${f.level}`}`}
+    >
       <defs>
         <pattern id="lawn" width="0.9" height="0.9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
           <rect width="0.9" height="0.9" fill="#e4efdb" />
@@ -158,8 +171,10 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           <line x1="0" y1="0" x2="0" y2="0.8" stroke="#d8d3c7" strokeWidth="0.05" />
         </pattern>
       </defs>
-      <rect x={-pad} y={-pad} width={W + pad * 2} height={D + pad * 2} fill={PAPER} />
+      {!embed && <rect x={-pad} y={-pad} width={W + pad * 2} height={D + pad * 2} fill={PAPER} />}
 
+      {!embed && (
+      <>
       {/* road */}
       <rect {...road} fill="#dedbd4" />
       <line
@@ -183,11 +198,13 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         transform={vertical ? `rotate(-90 ${road.x + road.w / 2} ${road.y + road.h / 2})` : undefined}
         style={{ fontFamily: 'var(--font-sans)', fontWeight: 600 }}
       >
-        ROAD
+        {roadLabel}
       </text>
 
       {/* plot, setbacks and site */}
       <rect x={0} y={0} width={W} height={D} fill="url(#setback)" stroke={INK} strokeWidth={0.12} strokeDasharray="1.2 0.4 0.2 0.4" />
+      </>
+      )}
       {ground &&
         layout.open.map((o, i) => (!placed || placed.has(`o${i}`)) && (
           <g key={i}>
@@ -250,14 +267,14 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           .filter((r) => r.id === highlight)
           .map((r) => {
             const i = interiors.get(r.id)!;
-            return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill="#5f7a68" fillOpacity={0.08} stroke="#5f7a68" strokeWidth={0.18} pointerEvents="none" />;
+            return <rect key="hl" x={i.x} y={i.y} width={i.w} height={i.h} fill={ACCENT} fillOpacity={0.08} stroke={ACCENT} strokeWidth={0.18} pointerEvents="none" />;
           })}
       {selected &&
         f.rooms
           .filter((r) => r.id === selected)
           .map((r) => {
             const i = interiors.get(r.id)!;
-            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill="#5f7a68" fillOpacity={0.12} stroke="#5f7a68" strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
+            return <rect key="sel" x={i.x + 0.1} y={i.y + 0.1} width={i.w - 0.2} height={i.h - 0.2} fill={ACCENT} fillOpacity={0.12} stroke={ACCENT} strokeWidth={0.28} strokeDasharray="0.8 0.4" pointerEvents="none" />;
           })}
       {ground &&
         f.doors
@@ -270,14 +287,14 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
               textAnchor="middle"
               fontSize={0.65}
               fontWeight={700}
-              fill="#5f7a68"
+              fill={ACCENT}
               style={{ fontFamily: 'var(--font-sans)' }}
             >
               ENTRY
             </text>
           ))}
 
-      {!compact && (
+      {!compact && !embed && (
       <>
       {/* dimensions */}
       <Dim

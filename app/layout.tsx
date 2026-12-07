@@ -1,20 +1,31 @@
 import type { Metadata } from 'next';
-import { Instrument_Serif, JetBrains_Mono, Manrope } from 'next/font/google';
+import { Cormorant_Garamond, Fraunces, Geist, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope' });
-const instrument = Instrument_Serif({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-instrument' });
+const geist = Geist({ subsets: ['latin'], variable: '--font-geist' });
+const cormorant = Cormorant_Garamond({ subsets: ['latin'], weight: ['500', '600'], style: ['normal', 'italic'], variable: '--font-cormorant' });
+const fraunces = Fraunces({ subsets: ['latin'], style: ['normal', 'italic'], variable: '--font-fraunces' });
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jbmono' });
 
 export const metadata: Metadata = {
-  title: 'INDUS · Design your home by describing it',
+  title: 'INDUS · Homes and developments, designed by description',
   description:
-    'INDUS turns a plain-English description of your home into rule-aware floor plans using RAG, LangGraph agents and free open-source models.',
+    'INDUS designs family homes and residential-commercial developments from a plain-English brief: rule-checked floor plans, site plans and feasibility.',
 };
+
+/**
+ * Pick the mode before the first paint, so the page never flashes the wrong theme:
+ * the studios fix it (family studio residential, builder studio commercial); elsewhere
+ * it is the visitor's last choice.
+ */
+const MODE_SCRIPT = `(function(){try{var p=location.pathname,m=p.indexOf('/projects')===0?'commercial':p.indexOf('/studio')===0?'residential':localStorage.getItem('indus-mode');document.documentElement.dataset.mode=m==='commercial'?'commercial':'residential';}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${instrument.variable} ${mono.variable}`}>
+    <html lang="en" className={`${geist.variable} ${cormorant.variable} ${fraunces.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: MODE_SCRIPT }} />
+      </head>
       <body className="min-h-screen">{children}</body>
     </html>
   );

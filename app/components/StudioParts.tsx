@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { ArrowUp, Download, Loader2 } from 'lucide-react';
 
 /** Shared by the family and builder studios. */
-export function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = false }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; placeholder: string; label: string; big?: boolean }) {
+export function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = false, compact = false }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; placeholder: string; label: string; big?: boolean; compact?: boolean }) {
   return (
-    <div className={`flex items-end gap-2 rounded-lg bg-card p-2 shadow-sm ${big ? '' : 'border border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15'}`}>
+    <div className={`flex items-end gap-2 rounded-lg bg-card shadow-sm ${compact ? 'p-1' : 'p-2'} ${big ? '' : 'border border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15'}`}>
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -16,10 +16,10 @@ export function Composer({ value, onChange, onSubmit, busy, placeholder, label, 
             onSubmit();
           }
         }}
-        rows={big ? 3 : 2}
+        rows={big ? 3 : compact ? 1 : 2}
         placeholder={placeholder}
         aria-label={label}
-        className={`max-h-48 flex-1 resize-none bg-transparent px-1.5 outline-none placeholder:text-ink-3 ${big ? 'min-h-[76px] text-base' : 'min-h-[44px] text-sm'}`}
+        className={`max-h-48 flex-1 resize-none bg-transparent px-1.5 outline-none placeholder:text-ink-3 ${big ? 'min-h-[76px] text-base' : compact ? 'min-h-[36px] py-2 text-sm' : 'min-h-[44px] text-sm'}`}
         disabled={busy}
         autoFocus={big}
       />

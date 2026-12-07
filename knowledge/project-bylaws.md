@@ -37,3 +37,9 @@ A point block puts four to six flats around one central core of lifts and stairs
 
 ## Project feasibility
 A first feasibility study compares what the land allows (FSI, coverage, height) with what the builder wants (flat mix and sizes), then checks cost against revenue. Costs are land, construction (towers, basements, clubhouse, site works), premium FSI and approval charges, and soft costs such as design, marketing and finance. Revenue is saleable area times the expected sale rate, plus any parking or amenity charges. The break-even sale rate and the profit at plus and minus ten percent sale rate show how risky the project is.
+
+## Mixed use: shops in a residential project
+Most Indian development control rules allow a share of commercial use, such as convenience shops, a supermarket or offices, inside a group-housing scheme in a residential zone. The cap is commonly 10 to 20 percent of the total FSI, and the commercial area counts towards the same FSI. Shops are best placed in a separate low block along the main road with their own entry and customer parking, so shoppers do not enter the residential compound. Commercial parking is set per 100 square metres of floor area, typically 1.5 to 3 car spaces for retail. A shop is usually 9 to 14 metres deep, with a service corridor behind for deliveries and fire escape; an anchor store such as a supermarket takes one end of the ground floor.
+
+## Duplex and penthouse suites
+Duplex suites on the top two floors of a tower sell at a premium of 15 to 30 percent over typical flats. Each suite spans both levels with a private internal stair; living, dining, kitchen and a guest bedroom are usually on the lower level, and the master bedroom with family lounge and terraces on the upper level. The building's fire stairs and lifts must still serve both suite floors.

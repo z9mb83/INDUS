@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_SHOPS, DEFAULT_SUITES } from './regs';
 import { ParkingMode, type ProjectInput } from './types';
 
 /** A change to a project, from a refine message or the brief's notes. Every field optional. */
@@ -23,6 +24,12 @@ export const ProjectAdjust = z.object({
   amenities: z.object({ clubhouse: z.boolean(), pool: z.boolean(), play: z.boolean(), jogging: z.boolean() }).partial().optional(),
   money: z.object({ saleRate: z.number(), buildRate: z.number(), landRate: z.number(), parkingPrice: z.number() }).partial().optional(),
   rules: z.object({ baseFsi: z.number(), premiumFsi: z.number(), maxHeight: z.number(), maxCoverage: z.number(), openSpacePct: z.number() }).partial().optional(),
+  suites: z.object({ perTower: z.number().int().min(0).max(4), carpet: z.number().min(1500).max(12000), bhk: z.number().int().min(3).max(6) }).partial().optional(),
+  shops: z
+    .object({ on: z.boolean(), sharePct: z.number().min(0).max(40), sizeFactor: z.number().min(0.3).max(3), anchor: z.number().min(0).max(60000), floors: z.number().int().min(1).max(3) })
+    .partial()
+    .optional(),
+  rooms: z.array(z.object({ bhk: z.number().int().min(0).max(9).optional(), room: z.enum(['master_bedroom', 'bedroom', 'living', 'kitchen', 'dining', 'bathroom']), size: z.enum(['small', 'medium', 'large']) })).optional(),
 });
 export type ProjectAdjust = z.infer<typeof ProjectAdjust>;
 
@@ -31,9 +38,50 @@ const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s.replace(/,/g, ''));
 
 /** Rule-based reading of common change requests; used when no model is reachable and to double-check one. */
 export function heuristicAdjust(text: string): ProjectAdjust {
-  const t = text.toLowerCase();
+  let t = text.toLowerCase();
   const a: ProjectAdjust = {};
   let m: RegExpMatchArray | null;
+
+  // Shops first, and their floors taken out, so "shops on 2 floors" is not read as the towers' floors.
+  const shops: NonNullable<ProjectAdjust['shops']> = {};
+  if ((m = t.match(/\b(?:shops?|shopping block|commercial|retail)\b[^.]{0,20}?\b(?:g\s*\+\s*(\d)|(\d)\s*(?:floors?|storeys?|levels?))/))) {
+    shops.floors = m[1] ? num(m[1]) + 1 : num(m[2]);
+    t = t.replace(m[0], ' shops ');
+  }
+  if (/\b(no|remove|drop|without)\s+(the\s+)?(shops?|shopping( block)?|commercial|retail)\b/.test(t)) shops.on = false;
+  else if (/\b(add|with|include|want)\s+(a\s+|some\s+)?(shops?|shopping( block)?|commercial( block)?|retail)\b/.test(t)) shops.on = true;
+  if ((m = t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:of\s+(?:the\s+)?(?:fsi|area)\s+)?(?:as\s+)?(?:commercial|shops?|retail)/)) || (m = t.match(/(?:commercial|shops?|retail)\s*(?:share|area)?\s*(?:of|at|to)?\s*(\d+(?:\.\d+)?)\s*%/))) {
+    shops.sharePct = Math.min(40, Number(m[1]));
+    shops.on = true;
+  }
+  if (/(bigger|larger) shops/.test(t)) shops.sizeFactor = 1.5;
+  else if (/smaller shops/.test(t)) shops.sizeFactor = 0.7;
+  if (/\b(no|remove|without)\s+(the\s+)?(supermarket|anchor|hypermarket)/.test(t)) shops.anchor = 0;
+  else if (/\b(supermarket|anchor store|hypermarket)\b/.test(t)) {
+    shops.anchor = (m = t.match(/(\d[\d,]{2,})\s*(?:sq\.? ?ft|sqft)\s*(?:supermarket|anchor|hypermarket)|(?:supermarket|anchor store|hypermarket)\s*(?:of)?\s*(\d[\d,]{2,})/)) ? num(m[1] ?? m[2]) : 8000;
+    shops.on = true;
+  }
+  if (Object.keys(shops).length) a.shops = shops;
+
+  const suites: NonNullable<ProjectAdjust['suites']> = {};
+  if (/\b(no|remove|drop|without)\s+(the\s+)?(duplex\s+|penthouse\s+)?(suites?|penthouses?|duplex(es)?)\b/.test(t)) suites.perTower = 0;
+  else if ((m = t.match(/\b(\d|one|two|three|four)\s+(?:duplex\s+|penthouse\s+)?(?:suites?|penthouses?|duplex(?:es)?)\b/))) suites.perTower = num(m[1]) >= 3 ? 4 : 2;
+  else if (/\b(add|with)\s+(duplex\s+|penthouse\s+)?(suites?|penthouses?|duplex(es)?)\b/.test(t)) suites.perTower = 2;
+  if ((m = t.match(/\b(?:suites?|penthouses?|duplex(?:es)?)[^.\d]{0,20}?(\d[\d,]{3,})\s*(?:sq\.? ?ft|sqft)/))) suites.carpet = num(m[1]);
+  if ((m = t.match(/\b(\d)\s*bhk\s+(?:duplex\s+)?(?:suites?|penthouses?|duplex(?:es)?)\b/))) suites.bhk = Math.max(3, num(m[1]));
+  if (Object.keys(suites).length) a.suites = suites;
+  // Suites and shops are read; keep the flat rules below from seeing them.
+  t = t.replace(/\b\d\s*bhk\s+(?:duplex\s+)?(?:suites?|penthouses?|duplex(?:es)?)\b/g, ' suites ');
+
+  // Rooms inside the flats: "bigger master bedroom in 3BHK", "larger kitchens", "smaller living room in the suites".
+  const rooms: NonNullable<ProjectAdjust['rooms']> = [];
+  for (const mm of t.matchAll(/\b(bigger|larger|more spacious|spacious|smaller|compact)\s+(master bed ?rooms?|bed ?rooms?|living(?: rooms?)?|hall|kitchens?|dining(?: rooms?)?|bath ?rooms?|toilets?)(?:\s+in\s+(?:the\s+|all\s+)?(?:(\d)\s*bhks?|(suites?|penthouses?)))?/g)) {
+    const word = mm[2].replace(/\s+/g, '');
+    const room = /master/.test(word) ? 'master_bedroom' : /bed/.test(word) ? 'bedroom' : /living|hall/.test(word) ? 'living' : /kitchen/.test(word) ? 'kitchen' : /dining/.test(word) ? 'dining' : 'bathroom';
+    rooms.push({ room, size: /smaller|compact/.test(mm[1]) ? 'small' : 'large', bhk: mm[3] ? Number(mm[3]) : mm[4] ? 9 : undefined });
+    t = t.replace(mm[0], ' ');
+  }
+  if (rooms.length) a.rooms = rooms;
   if ((m = t.match(/\b(add|one more|\d+ more|two more|another)\b[^.]*?\btowers?\b/))) {
     const n = t.match(/\b(\d+|one|two|three|a|an|another) (?:more )?(?:extra )?towers?/);
     a.addTowers = n ? (n[1] === 'another' ? 1 : num(n[1])) : 1;
@@ -121,6 +169,28 @@ export function applyAdjust(input: ProjectInput, a: ProjectAdjust, towersNow?: n
   if (a.amenities) next.amenities = { ...next.amenities, ...a.amenities };
   if (a.money) next.money = { ...next.money, ...a.money };
   if (a.rules) next.rules = { ...next.rules, ...a.rules };
+  if (a.suites && Object.keys(a.suites).length) {
+    const s = { ...(next.suites ?? DEFAULT_SUITES) };
+    if (a.suites.perTower !== undefined) s.perTower = a.suites.perTower <= 0 ? 0 : a.suites.perTower >= 3 ? 4 : 2;
+    if (a.suites.carpet) s.carpet = a.suites.carpet;
+    if (a.suites.bhk) s.bhk = a.suites.bhk;
+    if (a.suites.perTower === undefined && !next.suites?.perTower) s.perTower = 2; // asking about suites means wanting some
+    next.suites = s;
+  }
+  if (a.shops && Object.keys(a.shops).length) {
+    const s = { ...(next.shops ?? DEFAULT_SHOPS) };
+    if (a.shops.on !== undefined) s.on = a.shops.on;
+    else s.on = true;
+    if (a.shops.sharePct !== undefined) s.sharePct = a.shops.sharePct;
+    if (a.shops.floors) s.floors = a.shops.floors;
+    if (a.shops.anchor !== undefined) s.anchor = a.shops.anchor;
+    if (a.shops.sizeFactor) {
+      s.minShop = Math.round(Math.max(100, s.minShop * a.shops.sizeFactor));
+      s.maxShop = Math.round(Math.max(s.minShop, s.maxShop * a.shops.sizeFactor));
+    }
+    next.shops = s;
+  }
+  if (a.rooms?.length) next.unitRooms = [...(next.unitRooms ?? []), ...a.rooms].slice(-12);
   return next;
 }
 
@@ -142,6 +212,19 @@ export function describeAdjust(a: ProjectAdjust): string[] {
   for (const [k, v] of Object.entries(a.amenities ?? {})) out.push(`${v ? 'with' : 'no'} ${k}`);
   for (const [k, v] of Object.entries(a.money ?? {})) out.push(`${k.replace(/Rate/, ' rate').replace('saleRate', 'sale rate')} ₹${Number(v).toLocaleString('en-IN')}`);
   for (const [k, v] of Object.entries(a.rules ?? {})) out.push(`${k} ${v}`);
+  if (a.suites && Object.keys(a.suites).length) {
+    if (a.suites.perTower === 0) out.push('no duplex suites');
+    else out.push(`${a.suites.perTower ?? 2} duplex suites per tower${a.suites.carpet ? ` of ${a.suites.carpet.toLocaleString('en-IN')} sq ft` : ''}${a.suites.bhk ? `, ${a.suites.bhk} bedrooms` : ''}`);
+  }
+  if (a.shops && Object.keys(a.shops).length) {
+    if (a.shops.on === false) out.push('no shops');
+    else {
+      const bits = [a.shops.sharePct !== undefined && `${a.shops.sharePct}% commercial`, a.shops.floors && `shops on ${a.shops.floors} floor${a.shops.floors > 1 ? 's' : ''}`, a.shops.sizeFactor && (a.shops.sizeFactor > 1 ? 'bigger shops' : 'smaller shops'), a.shops.anchor !== undefined && (a.shops.anchor ? `anchor store of ${a.shops.anchor.toLocaleString('en-IN')} sq ft` : 'no anchor store')].filter(Boolean);
+      out.push(bits.length ? (bits as string[]).join(', ') : 'add a shopping block');
+    }
+  }
+  const ROOM = { master_bedroom: 'master bedroom', bedroom: 'bedrooms', living: 'living room', kitchen: 'kitchen', dining: 'dining', bathroom: 'bathrooms' } as const;
+  for (const r of a.rooms ?? []) out.push(`${r.size === 'large' ? 'bigger' : r.size === 'small' ? 'smaller' : 'normal'} ${ROOM[r.room]}${r.bhk === 9 ? ' in the suites' : r.bhk !== undefined ? ` in ${r.bhk}BHK` : ''}`);
   return out;
 }
 
