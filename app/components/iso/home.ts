@@ -1,0 +1,162 @@
+import { WALL, type Furniture, type Layout, type RoomType } from '@/lib/schema';
+import type { Block, Rect } from './engine';
+
+/**
+ * One floor of a home (a family house, or a flat inside a tower) as 3D pieces: floors, cut-away
+ * walls with door gaps and glazed windows, and furniture. Plans are in feet; `place` maps them
+ * into the drawing (unchanged for a house; scaled to metres and moved into the flat for a tower).
+ */
+
+export const FLOOR: Record<RoomType, string> = {
+  living: '#e9d2b0',
+  dining: '#e9d2b0',
+  hallway: '#eadbc4',
+  master_bedroom: '#e2c6a2',
+  bedroom: '#e5cbaa',
+  study: '#e5cbaa',
+  pooja: '#f2d9b8',
+  kitchen: '#ecebe4',
+  bathroom: '#e3e9e8',
+  toilet: '#e3e9e8',
+  utility: '#e6e4dc',
+  store: '#e6e4dc',
+  staircase: '#dcd2c4',
+};
+
+type Colors = readonly [string, string, string];
+const BED: [number, Colors] = [1.8, ['#d9c9b4', '#cbb9a2', '#f7f1e8']];
+const WOOD: Colors = ['#a87c55', '#94694a', '#c19a72'];
+const STONE: [number, Colors] = [3, ['#cfc8bd', '#bdb5a8', '#ebe6dd']];
+const WHITE: Colors = ['#e4e1da', '#d3cfc6', '#fbfaf7'];
+const DARK_WOOD: Colors = ['#8f6a4a', '#7c5b3f', '#a98262'];
+/** Height (ft) and colours of each piece of furniture. */
+const FURN: Partial<Record<Furniture['kind'], [number, Colors]>> = {
+  bed_king: BED,
+  bed_queen: BED,
+  bed_single: BED,
+  nightstand: [1.8, WOOD],
+  wardrobe: [4.2, DARK_WOOD],
+  sofa3: [2.4, ['#b5704f', '#a1603f', '#c98a68']],
+  sofa2: [2.4, ['#b5704f', '#a1603f', '#c98a68']],
+  armchair: [2.4, ['#7f9479', '#6d8267', '#97ab90']],
+  coffee_table: [1.3, WOOD],
+  tv_unit: [1.8, ['#5a4a3e', '#4b3d33', '#6e5c4e']],
+  dining_table: [2.4, WOOD],
+  counter: STONE,
+  sink_kitchen: STONE,
+  hob: STONE,
+  fridge: [4.2, ['#d6d8d8', '#c4c6c6', '#eef0f0']],
+  wc: [1.4, WHITE],
+  basin: [2.6, WHITE],
+  shower: [0.3, ['#cfdcdd', '#bfcdce', '#dfe9ea']],
+  desk: [2.4, WOOD],
+  chair: [1.6, WOOD],
+  bookshelf: [4.2, DARK_WOOD],
+  pooja_unit: [3, ['#c98b3c', '#b3782f', '#e0a854']],
+  shelves: [3.6, ['#9a7656', '#866447', '#b18e6d']],
+  washing_machine: [2.8, WHITE],
+  utility_sink: STONE,
+  car: [2.3, ['#7a4a35', '#683e2c', '#94604a']],
+  decor: [1.2, ['#c9b79c', '#b8a68b', '#ddd0bb']],
+};
+
+const WALL_C: Colors = ['#efe4d4', '#dccbb5', '#3b2f27'];
+const GLASS: Colors = ['#bcd6da', '#a9c6cb', '#5b7a80'];
+
+/** Plan feet to drawing units: x' = ox + x * sx, y' = oy + y * sy, heights * sz. */
+export interface Place {
+  ox: number;
+  oy: number;
+  sx: number;
+  sy: number;
+  sz: number;
+}
+export const SAME: Place = { ox: 0, oy: 0, sx: 1, sy: 1, sz: 1 };
+
+export interface HomeScene {
+  floors: { key: string; r: Rect; fill: string }[];
+  blocks: Block[];
+  greens: { x: number; y: number; r: number; h: number; start: number }[];
+  labels: { key: string; x: number; y: number; z: number; text: string }[];
+}
+
+/**
+ * @param wallH cut-away wall height, ft
+ * @param t0 when this home starts to build (s), so several flats can follow each other
+ * @param site include the car, trees and shrubs outside the house
+ */
+export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4.5, t0 = 0, site = true, key = 'h' }: { place?: Place; wallH?: number; t0?: number; site?: boolean; key?: string } = {}): HomeScene {
+  const floor = l.floors[floorIdx] ?? l.floors[0];
+  const B = l.building;
+  const R = (r: Rect): Rect => ({ x: place.ox + r.x * place.sx, y: place.oy + r.y * place.sy, w: r.w * place.sx, h: r.h * place.sy });
+  const Z = (z: number) => z * place.sz;
+  const blocks: Block[] = [];
+  const span = Math.max(B.w, B.h) || 1;
+
+  // Walls, cut into short pieces so they sort correctly; doors leave gaps, outside windows show glass.
+  const seen = new Set<string>();
+  const onEdge = (o: 'h' | 'v', at: number) => (o === 'h' ? Math.abs(at - B.y) < 0.3 || Math.abs(at - (B.y + B.h)) < 0.3 : Math.abs(at - B.x) < 0.3 || Math.abs(at - (B.x + B.w)) < 0.3);
+  const addEdge = (o: 'h' | 'v', at: number, from: number, to: number) => {
+    const ext = onEdge(o, at);
+    const th = ext ? WALL.ext : WALL.int;
+    for (let s = from; s < to - 0.05; s += 1) {
+      const e = Math.min(to, s + 1);
+      const k = `${o}:${Math.round(at * 4)}:${Math.round(s * 4)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const c = (s + e) / 2;
+      const hit = <T extends { x: number; y: number; orientation: 'h' | 'v'; width: number }>(list: T[]) =>
+        list.find((d) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7 && Math.abs((o === 'h' ? d.x : d.y) - c) < d.width / 2);
+      if (hit(floor.doors)) continue;
+      const r = R(o === 'h' ? { x: s, y: at - th / 2, w: e - s, h: th } : { x: at - th / 2, y: s, w: th, h: e - s });
+      const start = t0 + 0.2 + ((o === 'h' ? c - B.x : at - B.x) / span) * 0.35 + ((o === 'h' ? at - B.y : c - B.y) / span) * 0.35;
+      if (ext && hit(floor.windows)) {
+        blocks.push({ key: `${key}${k}s`, r, z0: 0, z1: Z(2.4), colors: WALL_C, start, grow: 0.8 });
+        blocks.push({ key: `${key}${k}g`, r, z0: Z(2.4), z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.7 });
+      } else blocks.push({ key: `${key}${k}`, r, z0: 0, z1: Z(wallH), colors: WALL_C, start, grow: 0.8 });
+    }
+  };
+  for (const r of floor.rooms) {
+    addEdge('h', r.y, r.x, r.x + r.w);
+    addEdge('h', r.y + r.h, r.x, r.x + r.w);
+    addEdge('v', r.x, r.y, r.y + r.h);
+    addEdge('v', r.x + r.w, r.y, r.y + r.h);
+  }
+
+  // Furniture inside, and the car outside (a body and a smaller glass cabin).
+  const things = [...floor.furniture, ...(site && floorIdx === 0 ? l.site.filter((f) => f.kind === 'car') : [])];
+  things.forEach((f, i) => {
+    const spec = FURN[f.kind];
+    if (!spec) return;
+    const start = t0 + 1 + (i % 14) * 0.05;
+    if (f.kind === 'car') {
+      blocks.push({ key: `${key}f${i}`, r: R(f), z0: Z(0.4), z1: Z(2.3), colors: spec[1], start, grow: 0.5 });
+      const long = f.w > f.h;
+      const ins = (a: number, len: number, k: number) => [a + len * k, len * (1 - 2 * k)] as const;
+      const [x, w] = ins(f.x, f.w, long ? 0.24 : 0.08);
+      const [y, h] = ins(f.y, f.h, long ? 0.08 : 0.24);
+      blocks.push({ key: `${key}f${i}c`, r: R({ x, y, w, h }), z0: Z(2.3), z1: Z(3.9), colors: ['#9fb3bd', '#8aa0ab', '#4e5a66'], start: start + 0.2, grow: 0.4 });
+      return;
+    }
+    blocks.push({ key: `${key}f${i}`, r: R(f), z0: 0, z1: Z(Math.min(spec[0], wallH - 0.3)), colors: spec[1], start, grow: 0.45 });
+  });
+
+  const greens = (site && floorIdx === 0 ? l.site.filter((f) => f.kind === 'tree' || f.kind === 'shrub' || f.kind === 'planter') : []).map((g, i) => {
+    const big = g.kind === 'tree';
+    const rr = big ? Math.max(1.6, Math.min(g.w, g.h) / 2) : Math.max(0.7, Math.min(g.w, g.h) / 2);
+    const c = R({ x: g.x + g.w / 2, y: g.y + g.h / 2, w: 0, h: 0 });
+    return { x: c.x, y: c.y, r: rr * place.sx, h: Z(big ? 6 : 1.2), start: t0 + 1.4 + (i % 10) * 0.08 };
+  });
+
+  return {
+    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' }))],
+    blocks,
+    greens,
+    labels: floor.rooms
+      .filter((r) => r.area >= 60 && r.type !== 'hallway')
+      .map((r) => {
+        const c = R({ x: r.x + r.w / 2, y: r.y + r.h / 2, w: 0, h: 0 });
+        return { key: `${key}l${r.id}`, x: c.x, y: c.y, z: Z(wallH + 0.6), text: r.label.replace(/\s*\(.*\)/, '').toUpperCase() };
+      }),
+  };
+}

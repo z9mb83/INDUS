@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Play, Plus, Redo2, Undo2 } from 'lucide-react';
+import { Pencil, Play, Plus, Redo2, RotateCw, Undo2 } from 'lucide-react';
 import type { Citation } from '@/lib/schema';
 import type { ProjectEvent } from '@/lib/agents/project-graph';
 import { floorsLabel } from '@/lib/project/massing';
@@ -23,6 +23,9 @@ import { planUnits } from '@/lib/project/units';
 import type { UnitPlan } from '@/lib/project/types';
 import FeasibilityPanel from '../components/project/FeasibilityPanel';
 import ProjectBuild from '../components/project/ProjectBuild';
+import Site3D from '../components/project/Site3D';
+import Plate3D from '../components/project/Plate3D';
+import House3D from '../components/landing/House3D';
 import LiveSearch from '../components/LiveSearch';
 import type { Attempt, Tally } from '@/lib/search';
 import ProjectWizard, { DEFAULT_PROJECT, setupSummary, type ProjectSetup } from '../components/project/ProjectWizard';
@@ -162,6 +165,9 @@ export default function ProjectStudio() {
   const [startedAt, setStartedAt] = useState(0);
   const [option, setOption] = useState(0);
   const [view, setView] = useState<string>('site'); // 'site' or a tower id
+  // 3D model (built live by the agents) or the measured drawing; `turn` walks the 3D camera round the site.
+  const [dim, setDim] = useState<'3d' | 'plan'>('3d');
+  const [turn, setTurn] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [unitFloor, setUnitFloor] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -528,9 +534,28 @@ export default function ProjectStudio() {
                         Flat plans
                       </button>
                     </div>
-                    <button onClick={() => startBuild(layout)} disabled={busy} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40" title="Animate this option being drawn, piece by piece">
-                      <Play className="h-3.5 w-3.5" /> Replay
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex rounded-md border border-line bg-card p-0.5 text-xs" role="group" aria-label="Drawing or 3D model">
+                        {(
+                          [
+                            ['3d', '3D'],
+                            ['plan', 'Plan'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`rounded px-2.5 py-1 ${dim === k ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {dim === '3d' && !view.startsWith('shops') && view !== 'units' && (
+                        <button onClick={() => setTurn((t) => (t + 1) % 4)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink" title="Walk round to the next side">
+                          <RotateCw className="h-3.5 w-3.5" /> Turn
+                        </button>
+                      )}
+                      <button onClick={() => startBuild(layout)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40" title="Watch the agents build this option again">
+                        <Play className="h-3.5 w-3.5" /> Replay
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -542,7 +567,7 @@ export default function ProjectStudio() {
                   resetKey={`${current}-${option}-${view}`}
                   overlay={
                     <>
-                      {building && <ProjectBuild key={build!.key} svg={svgRef} layout={layout} onPlaced={(k) => setPlaced((p) => new Set(p).add(k))} onDone={() => setBuild(null)} />}
+                      {building && dim === 'plan' && <ProjectBuild key={build!.key} svg={svgRef} layout={layout} onPlaced={(k) => setPlaced((p) => new Set(p).add(k))} onDone={() => setBuild(null)} />}
                       {!building && view === 'site' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">{layout.strategy} · click a tower or the shops to see a floor</p>}
                       {(plateLevel !== 'typical' || view.startsWith('shops') || unit) && (
                         <div className="absolute left-3 top-3 flex items-center gap-2">
@@ -574,11 +599,36 @@ export default function ProjectStudio() {
                     </>
                   }
                 >
-                  <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pl-64' : ''}`}>
-                    {unit ? (
+                  <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building && dim === 'plan' ? 'pl-64' : ''}`}>
+                    {unit && dim === '3d' ? (
+                      <House3D key={`${unit.key}-${unitFloor}`} ref={svgRef} layout={unit.plan} floor={unitFloor} turn={turn} roadLabel="CORRIDOR" start="now" className="h-full w-full" />
+                    ) : unit ? (
                       <PlanView ref={svgRef} layout={unit.plan} floor={unitFloor} roadLabel="CORRIDOR" />
                     ) : view.startsWith('shops') && layout.shops ? (
                       <ShopBlockView ref={svgRef} shops={layout.shops} level={view === 'shops:upper' ? 'upper' : 'ground'} />
+                    ) : dim === '3d' && (view === 'site' || !tower) ? (
+                      <Site3D
+                        ref={svgRef}
+                        layout={layout}
+                        turn={turn}
+                        animate={building}
+                        runKey={build?.key}
+                        onDone={() => setBuild(null)}
+                        onTower={(id) => setView(id)}
+                        onShops={() => setView('shops:ground')}
+                      />
+                    ) : dim === '3d' && tower ? (
+                      <Plate3D
+                        ref={svgRef}
+                        tower={tower}
+                        level={plateLevel}
+                        units={units}
+                        turn={turn}
+                        onOpenUnit={(k) => {
+                          setUnitFloor(plateLevel === 'upper' ? 1 : 0);
+                          setView(`unit:${k}`);
+                        }}
+                      />
                     ) : view === 'site' || !tower ? (
                       <SitePlanView
                         ref={svgRef}

@@ -43,9 +43,10 @@ const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s.replace(/,/g, ''));
  * which can quietly make the land unbuildable. A field survives only if its topic is mentioned.
  */
 const TOPICS: Record<keyof ProjectAdjust, RegExp> = {
+  // Counts are checked against the number itself in keepAsked; here only the topic.
   towers: /tower|block|building/i,
-  addTowers: /tower|block|building/i,
-  floors: /floor|storey|story|g\s*\+|high|tall|height/i,
+  addTowers: /\b(more|fewer|less|add|another|extra|remove|drop)\b[^.,;]{0,16}\b(towers?|blocks?|buildings?)\b|\b(towers?|blocks?)\b[^.,;]{0,16}\b(more|fewer|less)\b/i,
+  floors: /floor|storey|story|g\s*\+|tall|height/i,
   layout: /\b(middle|centre|center|central|back|rear|side|corner)\b/i,
   // A size word and the park in the same short phrase ("bigger park", "make the park smaller"), not "park, more 3BHK".
   openSpaceFactor: /\b(bigger|larger|more|smaller|less|reduce|increase|grow|shrink)\b[^.,;]{0,24}\b(park|garden|green|open space)|\b(park|garden|green|open space)\b[^.,;]{0,24}\b(bigger|larger|more|smaller|less|reduce|increase)\b/i,
@@ -59,10 +60,23 @@ const TOPICS: Record<keyof ProjectAdjust, RegExp> = {
   rooms: /bedroom|living|kitchen|dining|bath|room/i,
 };
 
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+/** Is this count written in the request ("6 towers", "six towers", "G+15" for 16 floors)? */
+function says(text: string, n: number, gPlus = false): boolean {
+  const t = text.toLowerCase();
+  if (new RegExp(`\\b${n}\\b`).test(t) || (WORDS[n] && new RegExp(`\\b${WORDS[n]}\\b`).test(t))) return true;
+  return gPlus && new RegExp(`g\\s*\\+\\s*${n - 1}\\b`).test(t);
+}
+
 export function keepAsked(adj: ProjectAdjust, text: string): ProjectAdjust {
   const out: ProjectAdjust = {};
   for (const [k, v] of Object.entries(adj) as [keyof ProjectAdjust, unknown][]) {
-    if (v !== undefined && TOPICS[k]?.test(text)) (out as Record<string, unknown>)[k] = v;
+    if (v === undefined || !TOPICS[k]?.test(text)) continue;
+    // "Premium towers" is not "4 towers": a count stays only if that number is in the request.
+    if (k === 'towers' && !says(text, v as number)) continue;
+    if (k === 'floors' && !says(text, v as number, true)) continue;
+    (out as Record<string, unknown>)[k] = v;
   }
   return out;
 }
