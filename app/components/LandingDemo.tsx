@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { Layout } from '@/lib/schema';
 import { plotSize } from '@/lib/solver/geometry';
 import PlanView from './PlanView';
+import House3D from './landing/House3D';
 
 /** Same proportions as PlanView's viewBox (8 ft margin each side), so the drawing fills its frame. */
 const frame = (l: Layout) => {
@@ -28,6 +29,38 @@ export function HeroPlan({ layout, prompt, bare = false }: { layout: Layout; pro
         Show furniture
       </label>
     </figure>
+  );
+}
+
+/** The hero card: the same home as a 3D cut-away (default) or as the drawn plan. */
+export function HeroHome({ layout, prompt }: { layout: Layout; prompt: string }) {
+  const [view, setView] = useState<'3d' | 'plan'>('3d');
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-3 px-1">
+        <div className="inline-flex rounded-full border border-line bg-paper p-0.5 text-xs">
+          {(
+            [
+              ['3d', '3D view'],
+              ['plan', 'Plan'],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className={`rounded-full px-3 py-1 font-medium transition-colors ${view === k ? 'btn-lux' : 'text-ink-2 hover:text-ink'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] text-accent-2">{layout.scores.overall}/100</span>
+      </div>
+      {view === '3d' ? (
+        <figure>
+          <figcaption className="truncate px-1 pb-1 text-xs text-ink-2">“{prompt}”</figcaption>
+          <House3D layout={layout} className="w-full" />
+        </figure>
+      ) : (
+        <HeroPlan layout={layout} prompt={prompt} bare />
+      )}
+    </div>
   );
 }
 

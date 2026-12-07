@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, BookOpen, Building2, Check, Compass, FileDown, Hammer, Layers, Sofa, Sparkles, Wand2 } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
-import { HeroPlan, RefineDemo } from '../LandingDemo';
+import { HeroHome, RefineDemo } from '../LandingDemo';
 import { Marquee, Odometer, Reveal } from './Motion';
 import ModeToggle, { SwitchMode } from '../mode/ModeToggle';
 
@@ -95,7 +95,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
 
           <Reveal delay={200} className="relative">
             <div className="relative rotate-[1.2deg] rounded-[1.75rem] border border-line bg-card p-4 shadow-[0_50px_100px_-40px_rgba(120,60,30,0.45)] transition-transform duration-500 hover:rotate-0">
-              <HeroPlan layout={home} prompt={prompt} bare />
+              <HeroHome layout={home} prompt={prompt} />
             </div>
             <div className="absolute -left-6 top-16 hidden rounded-2xl border border-line bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:block">
               <p className="text-[11px] text-ink-3">Your brief</p>
