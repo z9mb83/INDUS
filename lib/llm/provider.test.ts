@@ -15,7 +15,7 @@ vi.mock('@langchain/ollama', () => ({
   },
 }));
 
-const { extractJson, invokeJson, openRouterModels, OPENROUTER_FREE_MODELS, providerName } = await import('./provider');
+const { callTimeoutMs, extractJson, invokeJson, openRouterModels, OPENROUTER_FREE_MODELS, providerName, withLlmBudget } = await import('./provider');
 
 afterEach(() => {
   replies.length = 0;
@@ -105,5 +105,25 @@ describe('openRouterModels', () => {
     expect(new Set(list).size).toBe(list.length);
     vi.stubEnv('OPENROUTER_MODEL', '');
     expect(openRouterModels()).toEqual(OPENROUTER_FREE_MODELS);
+  });
+});
+
+describe('request time budget', () => {
+  it('uses the per-call limit outside a request', () => expect(callTimeoutMs(20000)).toBe(20000));
+  it('cuts a call to what the request has left', async () => {
+    vi.stubEnv('LLM_PROVIDER', 'openrouter');
+    await withLlmBudget(10000, async () => {
+      const ms = callTimeoutMs(20000);
+      expect(ms).toBeLessThanOrEqual(10000);
+      expect(ms).toBeGreaterThan(9000);
+    });
+  });
+  it('stops calling once too little time is left', async () => {
+    vi.stubEnv('LLM_PROVIDER', 'openrouter');
+    await withLlmBudget(2000, async () => expect(() => callTimeoutMs(20000)).toThrow(/budget/));
+  });
+  it('never limits local Ollama', async () => {
+    vi.stubEnv('LLM_PROVIDER', 'ollama');
+    await withLlmBudget(1000, async () => expect(callTimeoutMs(90000)).toBe(90000));
   });
 });

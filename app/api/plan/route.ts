@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runPlan } from '@/lib/agents/graph';
 import { Constraints, Requirements, Side, VastuLevel, type AgentEvent } from '@/lib/schema';
+import { withLlmBudget } from '@/lib/llm/provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,8 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (ev: AgentEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
       try {
-        await runPlan(body, send);
+        // Model calls share 45 s, leaving room within maxDuration (60 s) for solving and streaming.
+        await withLlmBudget(45000, () => runPlan(body, send));
       } catch (e) {
         send({ type: 'error', message: (e as Error).message ?? 'Planner failed' });
       } finally {

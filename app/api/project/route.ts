@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runProject, type ProjectEvent } from '@/lib/agents/project-graph';
 import { ProjectInput } from '@/lib/project/types';
+import { withLlmBudget } from '@/lib/llm/provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (ev: ProjectEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
       try {
-        await runProject(body, send);
+        // Model calls share 45 s, leaving room within maxDuration (60 s) for solving and streaming.
+        await withLlmBudget(45000, () => runProject(body, send));
       } catch (e) {
         send({ type: 'error', message: (e as Error).message ?? 'Project planner failed' });
       } finally {

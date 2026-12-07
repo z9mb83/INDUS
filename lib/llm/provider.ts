@@ -1,5 +1,6 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { z } from 'zod';
 
 /**
@@ -43,13 +44,36 @@ export function providerLabel(): string {
 }
 
 /**
- * Per-call time limit. Hosted models answer in seconds; a hung call must not eat the 60 s serverless budget,
- * because the run makes up to four calls and still has to stream a result. Local Ollama on a CPU is slower.
+ * Per-call time limit. A hung call must not eat the 60 s serverless budget, because a run makes up to
+ * four calls and still has to stream a result. Free OpenRouter models are slower than Groq; local
+ * Ollama on a CPU is slowest.
  */
 export function defaultTimeoutMs(): number {
   const env = Number(process.env.LLM_TIMEOUT_MS);
   if (env > 0) return env;
-  return providerName() === 'ollama' ? 90000 : 12000;
+  const p = providerName();
+  return p === 'ollama' ? 90000 : p === 'openrouter' ? 20000 : 12000;
+}
+
+/**
+ * One time budget shared by all model calls of a request, so slow calls cannot together run past the
+ * serverless limit: each call gets at most what is left, and calls stop once too little remains.
+ */
+const budget = new AsyncLocalStorage<{ deadline: number }>();
+
+export function withLlmBudget<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  // Local Ollama runs on your own machine, with no serverless limit (and needs minutes on a CPU).
+  if (providerName() === 'ollama') return fn();
+  return budget.run({ deadline: Date.now() + ms }, fn);
+}
+
+/** The time limit for the next call: the per-call limit, cut to what the request has left. */
+export function callTimeoutMs(perCall = defaultTimeoutMs()): number {
+  const b = budget.getStore();
+  if (!b) return perCall;
+  const left = b.deadline - Date.now();
+  if (left < 4000) throw new Error('time budget for this request is used up');
+  return Math.min(perCall, left);
 }
 
 export async function getModel(opts: { json?: boolean; temperature?: number } = {}): Promise<BaseChatModel> {
@@ -74,7 +98,9 @@ export async function getModel(opts: { json?: boolean; temperature?: number } = 
       apiKey: process.env.OPENROUTER_API_KEY,
       temperature,
       maxRetries: 1,
-      modelKwargs: { models }, // OpenRouter's fallback list
+      maxTokens: 1200, // the longest reply (the design rationale) is a few paragraphs
+      // OpenRouter's fallback list; no hidden "thinking" before answering, which costs many seconds.
+      modelKwargs: { models, reasoning: { enabled: false } },
       configuration: { baseURL: 'https://openrouter.ai/api/v1', defaultHeaders: { 'X-Title': 'INDUS' } },
     }) as unknown as BaseChatModel;
   }
@@ -119,7 +145,7 @@ export function extractJson(text: string): unknown {
  * tool-calling needed, which small local models handle poorly): the reply is
  * parsed and validated, and one retry is made with the validation error.
  */
-export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: string, timeoutMs = defaultTimeoutMs()): Promise<T> {
+export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: string, timeoutMs?: number): Promise<T> {
   const model = await getModel({ json: true, temperature: 0.1 });
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -127,7 +153,7 @@ export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: 
       new SystemMessage(`${system}\n\nReply with ONE JSON object only. No prose, no markdown.`),
       new HumanMessage(attempt === 0 ? user : `${user}\n\nYour previous reply was invalid: ${lastError}\nFix it and reply with valid JSON only.`),
     ];
-    const reply = await withTimeout(model.invoke(messages), timeoutMs);
+    const reply = await withTimeout(model.invoke(messages), callTimeoutMs(timeoutMs));
     try {
       const parsed = schema.safeParse(extractJson(contentText(reply.content)));
       if (parsed.success) return parsed.data;
@@ -142,9 +168,9 @@ export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: 
   throw new Error(`Model returned invalid JSON: ${lastError}`);
 }
 
-export async function invokeText(system: string, user: string, timeoutMs = defaultTimeoutMs()): Promise<string> {
+export async function invokeText(system: string, user: string, timeoutMs?: number): Promise<string> {
   const model = await getModel({ temperature: 0.4 });
-  const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), timeoutMs);
+  const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), callTimeoutMs(timeoutMs));
   return contentText(reply.content).trim();
 }
 
