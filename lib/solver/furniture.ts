@@ -527,7 +527,7 @@ function decorate(ctx: Ctx): { under: Furniture[]; over: Furniture[] } {
   const { inner, room } = ctx;
   const area = inner.w * inner.h;
   const wet = room.type === 'bathroom' || room.type === 'toilet';
-  const max = wet ? 2 : Math.max(1, Math.min(7, Math.round(area / 30)));
+  const max = wet ? 3 : Math.max(1, Math.min(10, Math.round(area / 24)));
   const under: Furniture[] = [];
   const over: Furniture[] = [];
   const usedHosts = new Set<Furniture>();
@@ -628,7 +628,7 @@ function yardDecor(taken: Furniture[], open: OpenSpace[]): Furniture[] {
   const out: Furniture[] = [];
   for (const o of open) {
     if (o.kind !== 'lawn') continue;
-    const max = Math.min(4, Math.floor((o.w * o.h) / 90));
+    const max = Math.min(7, Math.floor((o.w * o.h) / 70));
     const items = CATALOG.filter((c) => c.spot === 'yard').sort((a, b) => a.priority - b.priority || hash(a.id + o.x) - hash(b.id + o.x));
     for (const c of items) {
       if (out.length >= max) break;

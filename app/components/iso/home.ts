@@ -1,4 +1,5 @@
 import { WALL, type Furniture, type Layout, type RoomType } from '@/lib/schema';
+import { CATALOG_BY_ID, type Shape } from '@/lib/catalog/items';
 import type { Block, Rect } from './engine';
 
 /**
@@ -59,6 +60,19 @@ const FURN: Partial<Record<Furniture['kind'], [number, Colors]>> = {
   car: [2.3, ['#7a4a35', '#683e2c', '#94604a']],
   decor: [1.2, ['#c9b79c', '#b8a68b', '#ddd0bb']],
 };
+
+/** Height (ft) of each catalog symbol family in 3D. */
+const DECOR_H: Record<Shape, number> = {
+  pot: 1.8, plant: 4, vase: 2, bowl: 0.4, rug: 0.06, rug_round: 0.06, lamp: 5, side_table: 1.8, round_table: 2.4, cabinet: 3.5,
+  shelf: 5, chest: 3, bench: 1.6, stool: 1.5, ottoman: 1.6, beanbag: 1.6, basket: 1.2, screen: 5.5, aquarium: 4, piano: 4,
+  console: 2.6, mirror: 5.5, crib: 3, swing: 4, birdbath: 2.5, umbrella: 6, lantern: 1.6, rack: 4, bin: 1.6,
+};
+/** A catalog tint as the three faces of a block: two darker sides and the tint on top. */
+function shades(hex: string): Colors {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (k: number) => '#' + [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * k).toString(16).padStart(2, '0')).join('');
+  return [f(0.9), f(0.82), hex];
+}
 
 const WALL_C: Colors = ['#efe4d4', '#dccbb5', '#3b2f27'];
 const GLASS: Colors = ['#bcd6da', '#a9c6cb', '#5b7a80'];
@@ -123,6 +137,7 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
     addEdge('v', r.x + r.w, r.y, r.y + r.h);
   }
 
+  const rugs: HomeScene['floors'] = [];
   // Furniture inside, and the car outside (a body and a smaller glass cabin).
   const things = [...floor.furniture, ...(site && floorIdx === 0 ? l.site.filter((f) => f.kind === 'car') : [])];
   things.forEach((f, i) => {
@@ -138,6 +153,22 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
       blocks.push({ key: `${key}f${i}c`, r: R({ x, y, w, h }), z0: Z(2.3), z1: Z(3.9), colors: ['#9fb3bd', '#8aa0ab', '#4e5a66'], start: start + 0.2, grow: 0.4 });
       return;
     }
+    if (f.kind === 'decor') {
+      const c = CATALOG_BY_ID.get(f.item ?? '');
+      if (c && (c.shape === 'rug' || c.shape === 'rug_round')) {
+        // Rugs lie on the floor, under whatever stands on them.
+        rugs.push({ key: `${key}rug${i}`, r: R(f), fill: c.tint });
+        return;
+      }
+      if (c) {
+        // Pieces that sit on a table, desk or nightstand start at its top.
+        const host = c.spot === 'on' ? floor.furniture.find((h) => h !== f && h.kind !== 'decor' && f.x >= h.x - 0.1 && f.y >= h.y - 0.1 && f.x + f.w <= h.x + h.w + 0.1 && f.y + f.h <= h.y + h.h + 0.1) : undefined;
+        const base = host ? Math.min(FURN[host.kind]?.[0] ?? 0, wallH - 0.6) : 0;
+        const tall = c.spot === 'on' ? Math.min(DECOR_H[c.shape], 1.5) : DECOR_H[c.shape];
+        blocks.push({ key: `${key}f${i}`, r: R(f), z0: Z(base), z1: Z(Math.min(base + tall, wallH - 0.2)), colors: shades(c.tint), start: start + 0.25, grow: 0.4 });
+        return;
+      }
+    }
     blocks.push({ key: `${key}f${i}`, r: R(f), z0: 0, z1: Z(Math.min(spec[0], wallH - 0.3)), colors: spec[1], start, grow: 0.45 });
   });
 
@@ -149,7 +180,7 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   });
 
   return {
-    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' }))],
+    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' })), ...rugs],
     blocks,
     greens,
     labels: floor.rooms
