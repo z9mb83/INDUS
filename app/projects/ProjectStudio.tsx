@@ -25,6 +25,7 @@ import FeasibilityPanel from '../components/project/FeasibilityPanel';
 import ProjectBuild from '../components/project/ProjectBuild';
 import Site3D from '../components/project/Site3D';
 import Plate3D from '../components/project/Plate3D';
+import Shops3D from '../components/project/Shops3D';
 import House3D from '../components/landing/House3D';
 import LiveSearch from '../components/LiveSearch';
 import type { Attempt, Tally } from '@/lib/search';
@@ -547,7 +548,7 @@ export default function ProjectStudio() {
                           </button>
                         ))}
                       </div>
-                      {dim === '3d' && !view.startsWith('shops') && view !== 'units' && (
+                      {dim === '3d' && view !== 'units' && (
                         <button onClick={() => setTurn((t) => (t + 1) % 4)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink" title="Walk round to the next side">
                           <RotateCw className="h-3.5 w-3.5" /> Turn
                         </button>
@@ -604,6 +605,8 @@ export default function ProjectStudio() {
                       <House3D key={`${unit.key}-${unitFloor}`} ref={svgRef} layout={unit.plan} floor={unitFloor} turn={turn} roadLabel="CORRIDOR" start="now" className="h-full w-full" />
                     ) : unit ? (
                       <PlanView ref={svgRef} layout={unit.plan} floor={unitFloor} roadLabel="CORRIDOR" />
+                    ) : view.startsWith('shops') && layout.shops && dim === '3d' ? (
+                      <Shops3D ref={svgRef} shops={layout.shops} level={view === 'shops:upper' ? 'upper' : 'ground'} turn={turn} />
                     ) : view.startsWith('shops') && layout.shops ? (
                       <ShopBlockView ref={svgRef} shops={layout.shops} level={view === 'shops:upper' ? 'upper' : 'ground'} />
                     ) : dim === '3d' && (view === 'site' || !tower) ? (
