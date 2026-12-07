@@ -377,7 +377,7 @@ export default function ProjectStudio() {
         </div>
       </header>
 
-      <div className={focus ? 'grid flex-1 lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 gap-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[280px_minmax(0,1fr)_320px]'}>
+      <div className={focus ? 'grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[280px_minmax(0,1fr)_320px]'}>
         {!focus && (
           <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
             {hasPlan && (
@@ -428,7 +428,7 @@ export default function ProjectStudio() {
           </aside>
         )}
 
-        <main className="flex min-h-[75vh] flex-col lg:min-h-0">
+        <main className="flex min-h-[75vh] min-w-0 flex-col lg:min-h-0">
           {search ? (
             <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
@@ -449,7 +449,7 @@ export default function ProjectStudio() {
               {!building && (
                 <div className="space-y-1.5 border-b border-line bg-paper px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1">
+                    <div className="scrollbar-thin flex min-w-0 items-center gap-1 overflow-x-auto">
                     {version.layouts.map((l, k) => (
                       <button
                         key={l.id}
@@ -508,8 +508,8 @@ export default function ProjectStudio() {
                     />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="scrollbar-thin flex min-w-0 shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                    <div className="scrollbar-thin flex min-w-0 max-w-full shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
                       <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-white' : 'text-ink-2'}`}>
                         Site plan
                       </button>

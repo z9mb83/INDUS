@@ -54,7 +54,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
           <div className="absolute -right-40 -top-32 h-[520px] w-[520px] rounded-full bg-[radial-gradient(closest-side,rgba(224,138,95,0.35),transparent)]" />
           <div className="absolute -left-40 top-64 h-[480px] w-[480px] rounded-full bg-[radial-gradient(closest-side,rgba(95,127,99,0.22),transparent)]" />
         </div>
-        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-6 pb-20 pt-14 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+        <div className="relative mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-14 px-6 pb-20 pt-14 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
           <div>
             <Reveal>
               <Label>For families building a home</Label>
@@ -203,7 +203,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
 
       {/* ───────── Drawings ───────── */}
       <section id="home-drawings" className="scroll-mt-20 border-t border-line bg-card">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-20 lg:grid-cols-[1fr_1.2fr]">
+        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-12 px-6 py-20 lg:grid-cols-[1fr_1.2fr]">
           <Reveal>
             <Label>Drawings</Label>
             <h2 className="mt-5 font-display text-4xl leading-[1.05]">Take it to your architect.</h2>

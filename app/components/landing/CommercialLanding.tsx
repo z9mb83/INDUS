@@ -159,7 +159,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
       {/* ───────── Projects ───────── */}
       <section id="projects" className="relative scroll-mt-4 overflow-hidden bg-noir text-[#f4efe6]">
         <div aria-hidden className="pointer-events-none absolute -left-40 top-20 h-[600px] w-[800px] rounded-full bg-[radial-gradient(closest-side,rgba(212,176,106,0.12),transparent)]" />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-16 px-6 py-28 lg:grid-cols-[1.1fr_1fr]">
+        <div className="relative mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-16 px-6 py-28 lg:grid-cols-[1.1fr_1fr]">
           <Reveal className="order-2 lg:order-1">
             <Window title="Builder studio · 5 acres · 18 m road" dark>
               <div className="bg-[#f7f4ef] p-3">
@@ -241,7 +241,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
 
       {/* ───────── Drawings ───────── */}
       <section id="drawings" className="scroll-mt-4 border-t border-line bg-card">
-        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-24 lg:grid-cols-[1fr_1.3fr]">
+        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] gap-12 px-6 py-24 lg:grid-cols-[1fr_1.3fr]">
           <Reveal>
             <Label>Drawings</Label>
             <h2 className="mt-6 font-display text-5xl leading-[1.02]">Ready for your architect.</h2>
