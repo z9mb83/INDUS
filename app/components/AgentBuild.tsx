@@ -203,7 +203,6 @@ export default function AgentBuild({
   floor,
   onPlaced,
   onDone,
-  onSkip,
   title = 'Agents are building',
 }: {
   svg: RefObject<SVGSVGElement | null>;
@@ -211,8 +210,6 @@ export default function AgentBuild({
   floor: number;
   onPlaced: (key: string) => void;
   onDone: () => void;
-  /** Skip the rest of the build (every floor). */
-  onSkip?: () => void;
   title?: string;
 }) {
   const seq = useMemo(() => buildSequence(layout, floor), [layout, floor]);
@@ -346,12 +343,6 @@ export default function AgentBuild({
     return () => cancelAnimationFrame(raf);
   }, [seq, crews, svg]);
 
-  const skip = () => {
-    if (onSkip) return onSkip();
-    for (const p of Object.values(seq.queues).flat()) cb.current.onPlaced(p.key);
-    cb.current.onDone();
-  };
-
   const glow = new Map<Tool, string>();
   for (const c of crews) {
     const p = carrying[c];
@@ -406,10 +397,6 @@ export default function AgentBuild({
           ))}
         </div>
       </div>
-
-      <button onClick={skip} className="pointer-events-auto absolute bottom-10 right-3 rounded-full border border-line bg-card px-3 py-1 text-xs text-ink-2 shadow-sm hover:border-ink/30">
-        Skip to finished plan
-      </button>
 
       {crews.map((c) => {
         const color = CREWS[c].color;

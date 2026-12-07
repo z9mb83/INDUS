@@ -69,3 +69,7 @@ export async function downloadDxf(layout: import('@/lib/schema').Layout, floor: 
   const { layoutToDxf } = await import('@/lib/export/dxf');
   save(new Blob([layoutToDxf(layout, floor, units)], { type: 'application/dxf' }), name);
 }
+/** Any text file (CSV, DXF built elsewhere). */
+export function downloadText(text: string, name: string, type = 'text/plain') {
+  save(new Blob([text], { type }), name);
+}

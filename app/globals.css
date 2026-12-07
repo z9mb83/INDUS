@@ -126,8 +126,20 @@ body {
 .rise {
   animation: rise 0.35s ease-out;
 }
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade-in {
+  animation: fade-in 0.4s ease-out;
+}
 @media (prefers-reduced-motion: reduce) {
-  .rise {
+  .rise,
+  .fade-in {
     animation: none;
   }
 }

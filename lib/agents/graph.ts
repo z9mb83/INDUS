@@ -2,6 +2,7 @@ import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from
 import { Adjustments, type AgentEvent, type Citation, type Constraints, type Layout, type Requirements } from '../schema';
 import { applyAdjustments, requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
+import { watcher } from '../search';
 import { retrieve } from '../rag/retrieve';
 import { invokeJson, invokeText, providerLabel } from '../llm/provider';
 import { applyRuleGuards, keepMentioned, parseHeuristic, refineHeuristic } from './heuristic';
@@ -150,11 +151,13 @@ function describeAdjustments(a: Adjustments): string[] {
 
 async function solveNode(state: S, config: LangGraphRunnableConfig): Promise<Partial<S>> {
   step(config, 'solve', 'start', state.attempts ? 'Re-solving with the review fixes' : 'Generating, furnishing and scoring 300 candidate layouts');
-  const layouts = solve(state.constraints!);
+  const watch = watcher((e) => config.writer?.(e), state.attempts + 1, 6);
+  const layouts = solve(state.constraints!, 3, 300, watch);
+  const tally = watch.done();
   const top = layouts[0];
   const prevBest = state.best?.layouts[0];
   const best = !prevBest || top.scores.overall >= prevBest.scores.overall ? { layouts, constraints: state.constraints! } : state.best!;
-  step(config, 'solve', 'done', `Best: ${top.name} scores ${top.scores.overall}/100${prevBest && best !== state.best ? ` (was ${prevBest.scores.overall})` : prevBest ? ` (kept earlier ${prevBest.scores.overall})` : ''}`);
+  step(config, 'solve', 'done', `Tried ${tally.tried} layouts. Best: ${top.name} scores ${top.scores.overall}/100${prevBest && best !== state.best ? ` (was ${prevBest.scores.overall})` : prevBest ? ` (kept earlier ${prevBest.scores.overall})` : ''}`);
   return { layouts, best, attempts: state.attempts + 1 };
 }
 

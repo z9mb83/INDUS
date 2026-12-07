@@ -5,7 +5,9 @@ import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import type { TraceStep } from './AgentTrace';
 
 /** The stages a user sees, in order; agent nodes map onto them. */
-const STAGES: { key: string; nodes: string[]; title: string; hint: string }[] = [
+export type Stage = { key: string; nodes: string[]; title: string; hint: string };
+
+const STAGES: Stage[] = [
   { key: 'read', nodes: ['parse'], title: 'Reading your request', hint: 'Plot, rooms, directions, lawn and parking' },
   { key: 'rules', nodes: ['retrieve'], title: 'Looking up building rules', hint: 'Room sizes, setbacks and planning norms (RAG)' },
   { key: 'plan', nodes: ['plan'], title: 'Planning the layout', hint: 'Which rooms go where and what sits next to what' },
@@ -41,7 +43,7 @@ function fmt(ms: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
-export default function ProgressTimeline({ steps, startedAt, provider, compact = false, title = 'Updating the plan' }: { steps: TraceStep[]; startedAt: number; provider?: string; compact?: boolean; title?: string }) {
+export default function ProgressTimeline({ steps, startedAt, provider, compact = false, title = 'Updating the plan', stages = STAGES }: { steps: TraceStep[]; startedAt: number; provider?: string; compact?: boolean; title?: string; stages?: Stage[] }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -49,7 +51,7 @@ export default function ProgressTimeline({ steps, startedAt, provider, compact =
   }, []);
   const elapsed = now - startedAt;
   const expected = expectedMs(provider);
-  const stageState = STAGES.map((s) => {
+  const stageState = stages.map((s) => {
     const mine = steps.filter((x) => s.nodes.includes(x.node));
     if (!mine.length) return { ...s, status: 'pending' as const, detail: undefined };
     const running = mine.some((x) => x.status === 'running');
@@ -58,14 +60,14 @@ export default function ProgressTimeline({ steps, startedAt, provider, compact =
   });
   const doneCount = stageState.filter((s) => s.status === 'done').length;
   // Blend stage progress with elapsed time so the bar keeps moving during long LLM calls, but never claims 100%.
-  const pct = Math.min(96, Math.max((doneCount / STAGES.length) * 100, (elapsed / expected) * 90));
+  const pct = Math.min(96, Math.max((doneCount / stages.length) * 100, (elapsed / expected) * 90));
   const remaining = expected - elapsed;
 
   return (
     <div className={compact ? 'w-80 rounded-xl border border-line bg-card/95 p-4 shadow-lg backdrop-blur' : 'w-full max-w-md'}>
       {!compact && <h2 className="font-display text-3xl tracking-tight">Drafting your home…</h2>}
       <div className={`${compact ? '' : 'mt-4'} flex items-baseline justify-between text-xs text-ink-2`}>
-        <span className="font-medium text-ink">{compact ? title : `${doneCount} of ${STAGES.length} steps`}</span>
+        <span className="font-medium text-ink">{compact ? title : `${doneCount} of ${stages.length} steps`}</span>
         <span className="font-mono">
           {fmt(elapsed)}
           {remaining > 1500 ? ` · about ${fmt(remaining)} left` : elapsed > expected ? ' · almost there' : ''}

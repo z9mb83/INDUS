@@ -274,4 +274,5 @@ export type AgentEvent =
       explanation: string;
       provider: string;
     }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | import('./search').SearchEvent;

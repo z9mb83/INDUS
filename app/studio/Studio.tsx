@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Columns3, Download, History, Library, Loader2, Pencil, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { Columns3, History, Library, Loader2, Pencil, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
 import type { FormState } from '../components/PlotForm';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
@@ -13,10 +13,14 @@ import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
 import ReviewPanel from '../components/ReviewPanel';
 import AgentBuild, { CatalogPanel } from '../components/AgentBuild';
+import LiveSearch from '../components/LiveSearch';
+import type { Attempt, Tally } from '@/lib/search';
+import { plotSize } from '@/lib/solver/geometry';
 import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
+import { Composer, ExportMenu } from '../components/StudioParts';
 import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
 const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
@@ -49,6 +53,8 @@ export default function Studio() {
   const [build, setBuild] = useState<{ layout: Layout; floor: number; key: number } | null>(null);
   const [placed, setPlaced] = useState<Set<string>>(new Set());
   const [catalogOpen, setCatalogOpen] = useState(false);
+  // The live search: real candidate plans from the solver, shown until the canvas has caught up with the result.
+  const [search, setSearch] = useState<{ attempts: Attempt[]; tallies: Tally[]; finished: boolean; plot: { width: number; depth: number; roadSide: 'N' | 'E' | 'S' | 'W' } } | null>(null);
   const [recent, setRecent] = useState<ReturnType<typeof listSessions>>([]);
   const svgRef = useRef<SVGSVGElement>(null);
   const draftRef = useRef<SVGSVGElement>(null);
@@ -113,8 +119,13 @@ export default function Studio() {
     setEditing(false);
     setMessages((m) => [...m, { role: 'user', text: opts.edited ? `Edited brief: ${prompt}` : prompt, ...(mode === 'plan' ? { brief: true, setup: opts.setup } : {}) }]);
     let gotResult = false;
+    setBuild(null);
+    const plot0 = mode === 'refine' && base ? base.requirements.plot : form;
+    setSearch({ attempts: [], tallies: [], finished: false, plot: { width: plot0.width, depth: plot0.depth, roadSide: plot0.roadSide } });
     const onEvent = (ev: AgentEvent) => {
-      if (ev.type === 'step') {
+      if (ev.type === 'attempt') setSearch((s) => s && { ...s, attempts: [...s.attempts, ev.a] });
+      else if (ev.type === 'tally') setSearch((s) => s && { ...s, tallies: [...s.tallies, ev.t] });
+      else if (ev.type === 'step') {
         setTrace((t) => {
           const next = [...t];
           if (ev.status === 'start') next.push({ node: ev.node, status: 'running', detail: ev.detail });
@@ -126,6 +137,7 @@ export default function Studio() {
           return next;
         });
       } else if (ev.type === 'plot') {
+        setSearch((s) => s && { ...s, plot: { width: ev.plot.width, depth: ev.plot.depth, roadSide: ev.plot.roadSide } });
         if (mode === 'plan') setForm({ width: ev.plot.width, depth: ev.plot.depth, roadSide: ev.plot.roadSide, floors: ev.plot.floors });
       } else if (ev.type === 'result') {
         gotResult = true;
@@ -139,7 +151,7 @@ export default function Studio() {
         });
         setVariant(0);
         setFloor(0);
-        startBuild(ev.layouts[0]);
+        setSearch((s) => s && { ...s, finished: true });
         if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
         if (ev.provider) recordDuration(ev.provider, Date.now() - t0);
@@ -176,6 +188,7 @@ export default function Studio() {
       setMessages((m) => [...m, { role: 'error', text: (e as Error).message }]);
     } finally {
       setBusy(false);
+      if (!gotResult) setSearch(null);
     }
   }
 
@@ -264,6 +277,8 @@ export default function Studio() {
   const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
+  const focus = building || !!search;
+  const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
   // The brief the current plans came from: the latest one marked as a brief (old sessions: the first user message).
   const briefIdx = useMemo(() => {
     const marked = messages.map((m) => !!m.brief).lastIndexOf(true);
@@ -354,8 +369,9 @@ export default function Studio() {
         </div>
       </header>
 
-      <div className="grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
-        {/* Left: plot, conversation, refinements */}
+      <div className={focus ? 'grid flex-1 lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]'}>
+        {/* Left: plot, conversation, refinements. Hidden while the agents build, so only the build shows. */}
+        {!focus && (
         <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
           <div className="panel m-3 mb-0 shrink-0">
             <PlotForm value={form} onChange={setForm} disabled={busy || (hasPlan && !editing)} />
@@ -410,13 +426,27 @@ export default function Studio() {
             <div ref={chatEnd} />
           </div>
         </aside>
+        )}
 
         {/* Centre: start, progress, plan or compare */}
         <main className="flex min-h-[75vh] flex-col lg:min-h-0">
-          {editing && hasPlan && !busy ? (
+          {search ? (
+            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+              <div className="absolute inset-0">
+                {(() => {
+                  const { W, D } = plotSize(search.plot);
+                  return <LiveSearch W={W} D={D} unit="ft" road={search.plot.roadSide} attempts={search.attempts} tallies={search.tallies} status={status} finished={search.finished} onCaughtUp={() => setSearch(null)} />;
+                })()}
+              </div>
+              <div className="absolute right-3 top-3">
+                <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact title={hasPlan ? 'Updating your plan' : 'Drafting your home'} />
+              </div>
+            </div>
+          ) : editing && hasPlan && !busy ? (
             setupScreen
           ) : hasPlan && layout ? (
             <>
+              {!building && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-3 py-2">
                 <div className="flex items-center gap-1">
                   {layouts.map((l, i) => (
@@ -465,9 +495,9 @@ export default function Studio() {
                     onClick={() => startBuild(layout)}
                     disabled={busy || building}
                     className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
-                    title="Watch the agents build this plan again"
+                    title="Animate this plan being drawn, piece by piece"
                   >
-                    <Play className="h-3.5 w-3.5" /> Watch build
+                    <Play className="h-3.5 w-3.5" /> Replay drawing
                   </button>
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
@@ -491,6 +521,7 @@ export default function Studio() {
                   />
                 </div>
               </div>
+              )}
               {compare ? (
                 <CompareGrid
                   layouts={layouts}
@@ -514,23 +545,16 @@ export default function Studio() {
                             floor={floorIdx}
                             onPlaced={(k) => setPlaced((p) => new Set(p).add(k))}
                             onDone={nextFloor}
-                            onSkip={() => setBuild(null)}
                             title={layout.floors.length > 1 ? `Building the ${['ground', 'first', 'second', 'third'][floorIdx] ?? `level ${floorIdx}`} floor (${floorIdx + 1} of ${layout.floors.length})` : 'Agents are building'}
                           />
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
                         {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
-                        {busy && <LiveCursors svg={svgRef} plot={layout.plot} steps={trace} />}
-                        {busy && (
-                          <div className="absolute left-1/2 top-3 -translate-x-1/2">
-                            <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact />
-                          </div>
-                        )}
                         {!selected && !building && <p className="pointer-events-none absolute bottom-2 left-3 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
                       </>
                     }
                   >
-                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building || catalogOpen ? 'pl-60' : ''}`}>
+                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pl-64' : catalogOpen ? 'pl-60' : ''}`}>
                       <PlanView
                         ref={svgRef}
                         layout={layout}
@@ -578,7 +602,8 @@ export default function Studio() {
           )}
         </main>
 
-        {/* Right: review and agent trace */}
+        {/* Right: review and agent trace (after the build) */}
+        {!focus && (
         <aside className="scrollbar-thin space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
           {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
                 const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
@@ -591,38 +616,8 @@ export default function Studio() {
             <AgentTrace steps={trace} busy={busy} />
           </div>
         </aside>
+        )}
       </div>
-    </div>
-  );
-}
-
-function Composer({ value, onChange, onSubmit, busy, placeholder, label, big = false }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; placeholder: string; label: string; big?: boolean }) {
-  return (
-    <div className={`flex items-end gap-2 rounded-lg bg-card p-2 shadow-sm ${big ? '' : 'border border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15'}`}>
-      <textarea
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            onSubmit();
-          }
-        }}
-        rows={big ? 3 : 2}
-        placeholder={placeholder}
-        aria-label={label}
-        className={`max-h-48 flex-1 resize-none bg-transparent px-1.5 outline-none placeholder:text-ink-3 ${big ? 'min-h-[76px] text-base' : 'min-h-[44px] text-sm'}`}
-        disabled={busy}
-        autoFocus={big}
-      />
-      <button
-        onClick={onSubmit}
-        disabled={busy || !value.trim()}
-        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent font-medium text-white hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
-        aria-label={label}
-      >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : big ? <>{label} <ArrowUp className="h-4 w-4" /></> : <ArrowUp className="h-4 w-4" />}
-      </button>
     </div>
   );
 }
@@ -706,43 +701,6 @@ function Versions({ versions, current, onGo, disabled }: { versions: Version[]; 
                 </span>
               </span>
             </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface ExportItem {
-  group?: string;
-  label: string;
-  hint: string;
-  fn: () => void;
-}
-
-function ExportMenu({ items }: { items: ExportItem[] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs text-paper hover:bg-ink/90">
-        <Download className="h-3.5 w-3.5" /> Export
-      </button>
-      {open && (
-        <div className="absolute right-0 z-20 mt-1 w-60 overflow-hidden rounded-lg border border-line bg-card py-1 shadow-lg" onMouseLeave={() => setOpen(false)}>
-          {items.map((it) => (
-            <div key={it.label}>
-              {it.group && <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-3">{it.group}</p>}
-              <button
-                onClick={() => {
-                  it.fn();
-                  setOpen(false);
-                }}
-                className="flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-paper-2"
-              >
-                <span>{it.label}</span>
-                <span className="text-[11px] text-ink-3">{it.hint}</span>
-              </button>
-            </div>
           ))}
         </div>
       )}

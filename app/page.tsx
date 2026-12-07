@@ -2,6 +2,9 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BookOpen,
+  Building2,
+  Calculator,
+  Car,
   Compass,
   FileDown,
   Hammer,
@@ -13,6 +16,7 @@ import {
   ShieldCheck,
   Sofa,
   Sparkles,
+  Trees,
   Wand2,
 } from 'lucide-react';
 import { parseHeuristic, refineHeuristic } from '@/lib/agents/heuristic';
@@ -65,6 +69,26 @@ function BuildButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
   );
 }
 
+function BuilderButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  return (
+    <Link
+      href="/projects?new=1"
+      className={`inline-flex items-center gap-2 rounded-md border border-ink/20 bg-card font-medium text-ink shadow-sm transition-colors hover:border-ink/40 ${size === 'sm' ? 'px-4 py-2 text-sm' : 'px-6 py-3'}`}
+    >
+      <Building2 className={size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+      Plan a project
+    </Link>
+  );
+}
+
+/** What builders get. */
+const builderFeatures = [
+  { icon: Building2, title: 'Towers and floors', text: 'Give the land, road sides and your 2, 3 and 4 BHK mix. INDUS works out how many towers, how tall, and how many flats on each floor.' },
+  { icon: Car, title: 'Parking that adds up', text: 'Cars needed for every flat size plus visitors, placed in open bays, stilt and basements, sized to what is actually short.' },
+  { icon: Trees, title: 'Parks, clubhouse, fire road', text: 'Open space, a clubhouse, pool and play area, with a fire road around every tower and safe gaps between them.' },
+  { icon: Calculator, title: 'Feasibility in rupees', text: 'FSI, coverage and setback checks, an area statement, total cost, revenue, profit and break-even rate. Every rate is editable.' },
+];
+
 function SectionHead({ kicker, title, text }: { kicker: string; title: string; text?: string }) {
   return (
     <div className="max-w-2xl">
@@ -92,6 +116,9 @@ export default function Home() {
             <a href="#how" className="hover:text-ink">
               How it works
             </a>
+            <a href="#builders" className="hover:text-ink">
+              For builders
+            </a>
             <a href="#cad" className="hover:text-ink">
               CAD export
             </a>
@@ -113,11 +140,21 @@ export default function Home() {
               INDUS turns a few answers about your plot into a complete, furnished floor plan. A team of AI agents checks building rules, lays out every room, reviews its
               own work and explains each choice.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <BuildButton />
-              <a href="#how" className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-5 py-3 font-medium text-ink hover:border-ink/30">
-                See how it works <ArrowRight className="h-4 w-4" />
-              </a>
+            <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-2">
+              <Link href="/studio?new=1" className="group rounded-lg border border-accent/40 bg-card p-4 shadow-sm transition-colors hover:border-accent">
+                <p className="kicker">For families</p>
+                <p className="mt-1 flex items-center gap-2 font-semibold">
+                  <Hammer className="h-4 w-4 text-accent" /> Build your home <ArrowRight className="ml-auto h-4 w-4 text-ink-3 transition-transform group-hover:translate-x-0.5" />
+                </p>
+                <p className="mt-1 text-sm text-ink-2">One plot, a furnished plan for every floor.</p>
+              </Link>
+              <Link href="/projects?new=1" className="group rounded-lg border border-line bg-card p-4 shadow-sm transition-colors hover:border-ink/40">
+                <p className="kicker">For builders</p>
+                <p className="mt-1 flex items-center gap-2 font-semibold">
+                  <Building2 className="h-4 w-4 text-accent" /> Plan a project <ArrowRight className="ml-auto h-4 w-4 text-ink-3 transition-transform group-hover:translate-x-0.5" />
+                </p>
+                <p className="mt-1 text-sm text-ink-2">Towers, parking, parks and the numbers.</p>
+              </Link>
             </div>
             <p className="mt-4 text-sm text-ink-3">Free, no sign-up. Your plans stay in your browser.</p>
           </div>
@@ -170,6 +207,31 @@ export default function Home() {
         </div>
       </section>
 
+      <section id="builders" className="scroll-mt-16 border-t border-line">
+        <div className="mx-auto max-w-6xl px-5 py-20">
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <SectionHead
+              kicker="For builders"
+              title="A whole project, planned and costed."
+              text="Tell INDUS the land, the roads and the flats you want to sell. It lays out the towers, parking and open spaces, checks them against the rules, and shows whether the project pays."
+            />
+            <BuilderButton />
+          </div>
+          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {builderFeatures.map((f) => (
+              <li key={f.title} className="rounded-lg border border-line bg-card p-5 shadow-sm">
+                <div className="grid h-9 w-9 place-items-center rounded-md bg-accent-soft">
+                  <f.icon className="h-4 w-4 text-accent-2" />
+                </div>
+                <h3 className="mt-4 font-semibold">{f.title}</h3>
+                <p className="mt-1.5 text-sm text-ink-2">{f.text}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 text-sm text-ink-3">Starts from general Indian rules (NBC). Change FSI, setbacks, parking and rates to match your city.</p>
+        </div>
+      </section>
+
       <section id="cad" className="scroll-mt-16 border-t border-line bg-paper-2/60">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 lg:grid-cols-[1fr_1.2fr]">
           <SectionHead
@@ -198,10 +260,13 @@ export default function Home() {
         <div className="mx-auto max-w-6xl px-5 py-20">
           <div className="blueprint-grid flex flex-col items-start justify-between gap-6 rounded-xl border border-line bg-card px-8 py-12 md:flex-row md:items-center">
             <div>
-              <h2 className="font-display text-4xl tracking-tight">Ready to see your home?</h2>
-              <p className="mt-2 text-ink-2">Five quick questions, then the agents get to work.</p>
+              <h2 className="font-display text-4xl tracking-tight">Ready to start?</h2>
+              <p className="mt-2 text-ink-2">A few quick questions, then the agents get to work.</p>
             </div>
-            <BuildButton />
+            <div className="flex flex-wrap gap-3">
+              <BuildButton />
+              <BuilderButton />
+            </div>
           </div>
         </div>
       </section>

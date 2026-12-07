@@ -1,3 +1,4 @@
+import type { Watch } from '../search';
 import type { Constraints, FloorPlan, Furniture, Issue, Layout, PlacedRoom, Rect, RoomSpec, Side } from '../schema';
 import { computeWindows, furnishFloor, furnishSite } from './furniture';
 import { ROOM_DEFAULTS, dirVector } from './rules';
@@ -226,6 +227,17 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
   return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 10, signature };
 }
 
+const ISSUE_WORDS: Record<string, string> = {
+  'over-capacity': 'rooms too big for the plot',
+  unreachable: 'a room has no door',
+  'no-entry': 'no main entrance',
+  'adjacency-missing': 'rooms that should touch do not',
+  'min-area': 'a room is too small',
+  'min-side': 'a room is too narrow',
+  'plot-too-small': 'plot too small',
+  'adjacency-forbidden': 'rooms that should be apart touch',
+};
+
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
@@ -240,11 +252,23 @@ function dedupeIssues(issues: Issue[]): Issue[] {
  * Generate many candidate layouts (3 slicing strategies x random jitter on the
  * desired positions), score them, and return the best distinct `count`.
  */
-export function solve(c: Constraints, count = 3, candidates = 300): Layout[] {
+export function solve(c: Constraints, count = 3, candidates = 300, watch?: Watch): Layout[] {
   const all: Candidate[] = [];
   for (let seed = 0; seed < candidates; seed++) {
     const strategy = STRATEGIES[seed % STRATEGIES.length].key;
-    all.push(buildCandidate(c, seed, strategy));
+    const cand = buildCandidate(c, seed, strategy);
+    all.push(cand);
+    if (watch) {
+      const l = cand.layout;
+      const why = [...new Set(l.issues.filter((i) => i.severity === 'error' || i.code === 'unreachable' || i.code.startsWith('adjacency')).map((i) => ISSUE_WORDS[i.code] ?? i.code.replace(/-/g, ' ')))];
+      watch.tried(
+        `${STRATEGIES[seed % STRATEGIES.length].name} #${seed + 1}`,
+        l.floors[0].rooms.filter((r) => !/^(duct|lobby|terrace)-/.test(r.id)).map((r) => ({ k: `room:${r.type}`, x: r.x, y: r.y, w: r.w, h: r.h })),
+        l.scores.overall,
+        cand.rank,
+        why,
+      );
+    }
   }
   all.sort((a, b) => b.rank - a.rank);
   const picked: Candidate[] = [];
