@@ -90,6 +90,7 @@ Coordinates are in feet: x runs east, y runs south.
 
 - **Phase 1 (this build):** prompt-driven planning with realistic drafting, road-relative zoning, no Vastu.
 - **Phase 2:** optional Vastu scoring (rules already drafted in `docs/phase2/vastu.md`).
+- **Phase 3:** food outlets, restaurants and hotels, plus fitting out the builder's shops (plan in `docs/phase-3-hospitality-plan.md`).
 - Later: non-rectangular rooms, 3D view, cost estimate.
 
 ## Limits
