@@ -15,7 +15,7 @@ vi.mock('@langchain/ollama', () => ({
   },
 }));
 
-const { extractJson, invokeJson, providerName } = await import('./provider');
+const { extractJson, invokeJson, openRouterModels, OPENROUTER_FREE_MODELS, providerName } = await import('./provider');
 
 afterEach(() => {
   replies.length = 0;
@@ -70,6 +70,17 @@ describe('providerName', () => {
     vi.stubEnv('LLM_PROVIDER', 'openrouter');
     expect(providerName()).toBe('openrouter');
   });
+  it('uses the provider that has a key when LLM_PROVIDER names one without', () => {
+    vi.stubEnv('LLM_PROVIDER', 'groq');
+    vi.stubEnv('GROQ_API_KEY', '');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test');
+    expect(providerName()).toBe('openrouter');
+  });
+  it('keeps Ollama when asked for it, keys or not', () => {
+    vi.stubEnv('LLM_PROVIDER', 'ollama');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test');
+    expect(providerName()).toBe('ollama');
+  });
   it('picks Groq when only a Groq key is set', () => {
     vi.stubEnv('LLM_PROVIDER', '');
     vi.stubEnv('GROQ_API_KEY', 'test');
@@ -80,5 +91,19 @@ describe('providerName', () => {
     vi.stubEnv('GROQ_API_KEY', '');
     vi.stubEnv('OPENROUTER_API_KEY', '');
     expect(providerName()).toBe('ollama');
+  });
+});
+
+describe('openRouterModels', () => {
+  it('tries the chosen model first, then free fallbacks, at most three', () => {
+    vi.stubEnv('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free');
+    expect(openRouterModels()).toEqual(['meta-llama/llama-3.3-70b-instruct:free', ...OPENROUTER_FREE_MODELS.slice(0, 2)]);
+  });
+  it('uses the free list when nothing is chosen, without repeats', () => {
+    vi.stubEnv('OPENROUTER_MODEL', OPENROUTER_FREE_MODELS[1]);
+    const list = openRouterModels();
+    expect(new Set(list).size).toBe(list.length);
+    vi.stubEnv('OPENROUTER_MODEL', '');
+    expect(openRouterModels()).toEqual(OPENROUTER_FREE_MODELS);
   });
 });

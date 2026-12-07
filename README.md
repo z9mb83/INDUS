@@ -33,7 +33,7 @@ Refinements ("make the lawn bigger", "move the kitchen to the north-west") edit 
 | Where | Provider | Setting |
 |---|---|---|
 | Production (Vercel) | [Groq](https://console.groq.com) free tier, Llama 3.3 70B | `LLM_PROVIDER=groq`, `GROQ_API_KEY` |
-| Backup | [OpenRouter](https://openrouter.ai) free models | `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY` |
+| Backup | [OpenRouter](https://openrouter.ai) free models (Gemma 4, with automatic fallbacks) | `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY` |
 | Local development | [Ollama](https://ollama.com), `qwen2.5:3b` or `qwen2.5:7b` | `LLM_PROVIDER=ollama` |
 
 Embeddings for RAG run inside the app (transformers.js), so retrieval needs no external service.

@@ -4,6 +4,7 @@ import type { z } from 'zod';
 
 /**
  * One switch for the whole app: LLM_PROVIDER=groq | openrouter | ollama.
+ * A hosted provider is only used when its key is set; otherwise any provider that has a key is.
  * All three serve free, open-weight models; no OpenAI account is needed
  * (the OpenAI client is only used because OpenRouter speaks its API).
  */
@@ -11,16 +12,33 @@ export type ProviderName = 'groq' | 'openrouter' | 'ollama';
 
 export function providerName(): ProviderName {
   const p = (process.env.LLM_PROVIDER ?? '').toLowerCase();
-  if (p === 'groq' || p === 'openrouter' || p === 'ollama') return p;
-  if (process.env.GROQ_API_KEY) return 'groq';
-  if (process.env.OPENROUTER_API_KEY) return 'openrouter';
+  const groq = !!process.env.GROQ_API_KEY;
+  const openrouter = !!process.env.OPENROUTER_API_KEY;
+  if (p === 'ollama') return 'ollama';
+  // A hosted provider named without its key would only ever fall back to rules: use one that has a key.
+  if ((p === 'groq' && groq) || (p === 'openrouter' && openrouter)) return p;
+  if (groq) return 'groq';
+  if (openrouter) return 'openrouter';
+  if (p === 'groq' || p === 'openrouter') return p; // reported as not configured
   return 'ollama';
+}
+
+/**
+ * Free OpenRouter models come and go. The app asks for a short list and OpenRouter
+ * moves to the next one when a model is retired, rate-limited or down.
+ * OPENROUTER_MODEL, when set, is tried first.
+ */
+export const OPENROUTER_FREE_MODELS = ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'];
+
+export function openRouterModels(): string[] {
+  const chosen = process.env.OPENROUTER_MODEL?.trim();
+  return [...new Set([...(chosen ? [chosen] : []), ...OPENROUTER_FREE_MODELS])].slice(0, 3);
 }
 
 export function providerLabel(): string {
   const p = providerName();
   if (p === 'groq') return `Groq · ${process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'}`;
-  if (p === 'openrouter') return `OpenRouter · ${process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free'}`;
+  if (p === 'openrouter') return `OpenRouter · ${openRouterModels()[0]}`;
   return `Ollama · ${process.env.OLLAMA_MODEL || 'qwen2.5:3b'}`;
 }
 
@@ -50,12 +68,14 @@ export async function getModel(opts: { json?: boolean; temperature?: number } = 
   if (p === 'openrouter') {
     const { ChatOpenAI } = await import('@langchain/openai');
     if (!process.env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set');
+    const models = openRouterModels();
     return new ChatOpenAI({
-      model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+      model: models[0],
       apiKey: process.env.OPENROUTER_API_KEY,
       temperature,
       maxRetries: 1,
-      configuration: { baseURL: 'https://openrouter.ai/api/v1' },
+      modelKwargs: { models }, // OpenRouter's fallback list
+      configuration: { baseURL: 'https://openrouter.ai/api/v1', defaultHeaders: { 'X-Title': 'INDUS' } },
     }) as unknown as BaseChatModel;
   }
   const { ChatOllama } = await import('@langchain/ollama');
