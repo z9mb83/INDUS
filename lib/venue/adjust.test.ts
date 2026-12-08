@@ -49,6 +49,9 @@ describe('reading plain-language venue edits', () => {
     // A guessed cuisine the request does not name is dropped; a named one stays.
     expect(keepVenueAsked({ cuisines: { add: ['bakery', 'south_indian'] } }, 'dosa counter by the door')).toEqual({ cuisines: { add: ['south_indian'] } });
     expect(keepVenueAsked({ cuisines: { add: ['bakery'] } }, 'dosa counter by the door')).toEqual({});
+    // What the live model read into it: a dosa counter is not counter service.
+    expect(keepVenueAsked({ cuisines: { add: ['south_indian'] }, service: 'counter' }, 'dosa counter by the door')).toEqual({ cuisines: { add: ['south_indian'] } });
+    expect(keepVenueAsked({ service: 'counter' }, 'switch to counter service')).toEqual({ service: 'counter' });
   });
 });
 

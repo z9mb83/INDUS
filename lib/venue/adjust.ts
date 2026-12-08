@@ -63,7 +63,8 @@ const TOPICS: Record<keyof VenueAdjust, RegExp> = {
   jain: /jain/i,
   separateVegNonveg: /separate|apart|own (kitchen|line)/i,
   cuisines: new RegExp(`${CUISINES.map((c) => CUISINE_LABEL[c].split(' ')[0]).join('|')}|dosa|idli|noodle|momo|kebab|cake|coffee|shake|cuisine|menu`, 'i'),
-  service: /service|counter|self|buffet|delivery only|waiter/i,
+  // The service style itself, not any counter: "a dosa counter" says nothing about how guests order.
+  service: /counter service|order(?:ing)? at (?:the|a) counter|self[- ]service|buffet|table service|waiters?|delivery[- ]only|service style/i,
   openKitchen: /open kitchen|live kitchen|closed kitchen|show kitchen/i,
   tandoor: /tandoor/i,
   bakery: /bakery|bake|oven/i,
