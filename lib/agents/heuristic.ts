@@ -98,14 +98,67 @@ export function applyRuleGuards(prompt: string, llm: Requirements, rules: Requir
   if (!/car|parking|garage|vehicle/i.test(prompt)) req = { ...req, parkingCars: rules.parkingCars, parkingSeparateFromLawn: rules.parkingSeparateFromLawn };
   else if (/no\s+(parking|car)/i.test(prompt)) req = { ...req, parkingCars: 0 };
   if (!/lawn|garden|green|yard/i.test(prompt)) req = { ...req, lawn: rules.lawn };
-  return req;
+  return applyHouseWishes(prompt, req);
 }
+/**
+ * "No room on the ground floor, just a big hall, bathroom and staircase": the room types the user
+ * keeps on the ground floor, or null when the prompt does not limit it.
+ */
+export function groundFloorOnly(prompt: string): Set<RoomType> | null {
+  const text = prompt.toLowerCase();
+  const m = text.match(
+    /\b(?:no|without)\s+(?:other\s+)?(?:bed)?rooms?\s+(?:on|in|at)\s+(?:the\s+)?ground(?:\s+floor)?|\bground\s+floor\s*(?:has|will have|with|is|:)?\s*(?:only|just)\b|\bonly\s+[a-z ,&]+?\s+(?:on|in)\s+(?:the\s+)?ground\s+floor/,
+  );
+  if (!m) return null;
+  // The list runs to the end of the sentence, or to the next thought ("there will be 2 entries").
+  const rest = text.slice(m.index!).split(/[.;!?\n]|\bthere\s+(?:will|should|must)\b|\bentr(?:y|ies|ance)/)[0];
+  const types = roomTypesIn(rest.replace(/\b(?:no|without)\s+(?:other\s+)?(?:bed)?rooms?\b/, ''));
+  types.delete('bedroom');
+  types.delete('master_bedroom');
+  return types.size ? types : null;
+}
+
+/** "2 entries, one on north and one on west": entrance sides other than the road side. */
+export function extraEntrances(prompt: string, roadSide: Side): Side[] {
+  const text = prompt.toLowerCase();
+  const i = text.search(/\bentr(?:y|ies|ance|ances)\b|\b(?:main|front|side|back)\s+doors?\b/);
+  if (i < 0) return [];
+  const clause = text.slice(i).split(/[.;!?\n]/)[0];
+  const sides = [...clause.matchAll(/\b(north|south|east|west)\b(?![\s-]*(?:east|west|facing))/g)].map((x) => x[1][0].toUpperCase() as Side);
+  return [...new Set(sides)].filter((s) => s !== roadSide);
+}
+
+/**
+ * Floor and entrance wishes that no model reliably carries: the rooms the user kept on the ground
+ * floor (the rest go up), and extra entrances. Applied after both the rule parse and the model's.
+ */
+export function applyHouseWishes(prompt: string, req: Requirements): Requirements {
+  let out = req;
+  const entrances = extraEntrances(prompt, req.plot.roadSide);
+  if (entrances.length) out = { ...out, entrances };
+  const ground = (req.plot.floors ?? 1) > 1 ? groundFloorOnly(prompt) : null;
+  if (!ground) return out;
+  const mentioned = roomTypesIn(prompt);
+  // The hall doubles as the dining space unless a dining room was asked for.
+  let rooms = out.rooms.filter((r) => r.type !== 'dining' || mentioned.has('dining'));
+  for (const t of ground) if (t !== 'staircase' && !rooms.some((r) => r.type === t)) rooms = [...rooms, { type: t, size: 'medium' }];
+  const big = /(big|large|spacious|huge)\s+(hall|living)/i.test(prompt);
+  // With two or more floors above, the kitchen and the rooms that go with it take the first floor and the
+  // bedrooms (with their baths) the floors above; with one floor above, everything shares it.
+  const floors = req.plot.floors ?? 1;
+  const BED = new Set(['bedroom', 'master_bedroom']);
+  let nextBedFloor = 0;
+  const bedFloor = () => (floors < 3 ? 1 : 2 + (nextBedFloor++ % (floors - 2)));
+  rooms = rooms.map((r) => ({ ...r, floor: ground.has(r.type) ? 0 : BED.has(r.type) ? bedFloor() : 1, ...(r.type === 'living' && big ? { size: 'large' as const } : {}) }));
+  return { ...out, rooms };
+}
+
 export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' | 'vastu'>): Requirements {
   const text = digits(prompt);
   const plot = { ...base.plot, ...explicitPlot(prompt) };
   const rooms: RoomRequest[] = [];
   const nBed = explicitBedrooms(prompt) ?? 2;
-  rooms.push({ type: 'living', size: /(big|large|spacious)[^.]*living|living[^.]*(big|large|spacious)/i.test(text) ? 'large' : 'medium' });
+  rooms.push({ type: 'living', size: /(big|large|spacious)[^.]*(living|hall)|living[^.]*(big|large|spacious)/i.test(text) ? 'large' : 'medium' });
   rooms.push({ type: 'kitchen', size: 'medium' });
   rooms.push({ type: 'dining', size: 'medium' });
   for (let i = 0; i < nBed; i++) {
@@ -142,7 +195,7 @@ export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' |
 
   const vastu = base.vastu ?? 'off';
 
-  return {
+  return applyHouseWishes(prompt, {
     plot,
     rooms,
     lawn,
@@ -150,7 +203,7 @@ export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' |
     parkingSeparateFromLawn: /separate/i.test(text) && /parking|car/i.test(text),
     vastu,
     wishes: [prompt.trim()].filter(Boolean),
-  };
+  });
 }
 
 /** Every room type a piece of text mentions ("master bedroom" counts as both master_bedroom and bedroom). */

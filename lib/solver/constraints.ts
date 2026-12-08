@@ -26,12 +26,14 @@ const GROUND_ONLY: RoomType[] = ['living', 'dining', 'kitchen', 'pooja', 'store'
 /** Decide which floor each requested room goes on. */
 function assignFloors(rooms: RoomRequest[], floors: number): number[] {
   if (floors <= 1) return rooms.map(() => 0);
-  const result: number[] = rooms.map((r) => (GROUND_ONLY.includes(r.type) ? 0 : -1));
+  // A floor the user chose wins; when they placed every room, nothing else is decided here.
+  if (rooms.every((r) => r.floor !== undefined)) return rooms.map((r) => Math.min(r.floor!, floors - 1));
+  const result: number[] = rooms.map((r) => (r.floor !== undefined ? Math.min(r.floor, floors - 1) : GROUND_ONLY.includes(r.type) ? 0 : -1));
   // Keep one bedroom (elders / guests) on the ground floor, move the rest up.
   let groundBedroomKept = false;
   const bedroomIdx = rooms
     .map((r, i) => ({ r, i }))
-    .filter(({ r }) => r.type === 'bedroom' || r.type === 'master_bedroom')
+    .filter(({ r }) => (r.type === 'bedroom' || r.type === 'master_bedroom') && r.floor === undefined)
     .sort((a, b) => (a.r.type === 'bedroom' ? -1 : 1) - (b.r.type === 'bedroom' ? -1 : 1));
   let upper = 1;
   for (const { i } of bedroomIdx) {
@@ -183,7 +185,7 @@ function expandRooms(
 }
 
 /** Add circulation rooms (passage, staircase, upper-floor lounge) that make the plan usable. */
-function addCirculation(rooms: RoomSpec[], floors: number, existing: Set<string>): RoomSpec[] {
+function addCirculation(rooms: RoomSpec[], floors: number, existing: Set<string>, footprint = Infinity): RoomSpec[] {
   const out = [...rooms];
   if (floors > 1 && !out.some((r) => r.type === 'staircase')) {
     const d = ROOM_DEFAULTS.staircase;
@@ -191,14 +193,18 @@ function addCirculation(rooms: RoomSpec[], floors: number, existing: Set<string>
   }
   for (let f = 1; f < floors; f++) {
     const onFloor = out.filter((r) => r.floor === f);
-    if (onFloor.length > 0 && !onFloor.some((r) => r.type === 'living')) {
+    // An upstairs lounge only where the floor's rooms leave space for one (the staircase is added to every floor later).
+    const need = onFloor.reduce((s, r) => s + r.minArea, 0) + ROOM_DEFAULTS.staircase.minArea + 70;
+    if (onFloor.length > 0 && !onFloor.some((r) => r.type === 'living') && need <= footprint * 0.85) {
       const d = ROOM_DEFAULTS.living;
       out.push({ id: makeId('living', existing), type: 'living', label: 'Family Lounge', weight: d.weight * 0.6, minArea: 70, minSide: 7, direction: 'N', floor: f });
     }
   }
   for (let f = 0; f < floors; f++) {
     const onFloor = out.filter((r) => r.floor === f);
-    if (onFloor.length >= 4 && !onFloor.some((r) => r.type === 'hallway')) {
+    // Upstairs, two bedrooms need a landing between them, so nobody walks through one to reach the other.
+    const beds = onFloor.filter((r) => r.type === 'bedroom' || r.type === 'master_bedroom').length;
+    if ((onFloor.length >= 4 || (f > 0 && beds >= 2 && !onFloor.some((r) => r.type === 'living'))) && !onFloor.some((r) => r.type === 'hallway')) {
       const total = onFloor.reduce((s, r) => s + r.weight, 0);
       const d = ROOM_DEFAULTS.hallway;
       out.push({ id: makeId('hallway', existing), type: 'hallway', label: d.label, weight: Math.max(35, total * 0.08), minArea: d.minArea, minSide: d.minSide, direction: 'C', floor: f });
@@ -239,14 +245,17 @@ export function requirementsToConstraints(req: Requirements): Constraints {
   const labelCounts = new Map<string, number>();
   const floorsFor = assignFloors(req.rooms, floors);
   let rooms = expandRooms(req.rooms, floorsFor, req, existing, used, labelCounts);
-  rooms = addCirculation(rooms, floors, existing);
+  const setbacks = req.setbacks ?? defaultSetbacks(req.plot.width, req.plot.depth);
+  const across = req.plot.roadSide === 'N' || req.plot.roadSide === 'S';
+  const footprint = Math.max(0, (across ? req.plot.width : req.plot.depth) - setbacks.left - setbacks.right) * Math.max(0, (across ? req.plot.depth : req.plot.width) - setbacks.front - setbacks.rear);
+  rooms = addCirculation(rooms, floors, existing, footprint);
   const { required, forbidden } = defaultPairs(rooms);
   const notes: string[] = [];
   if (!req.setbacks) notes.push('Setbacks use typical small-plot values; confirm with your local development authority.');
   if (floors > 1) notes.push(`Rooms split across ${floors} floors; staircase position is shared by all floors.`);
   return {
     plot: req.plot,
-    setbacks: req.setbacks ?? defaultSetbacks(req.plot.width, req.plot.depth),
+    setbacks,
     rooms,
     required,
     forbidden,
@@ -255,6 +264,7 @@ export function requirementsToConstraints(req: Requirements): Constraints {
     parkingSeparateFromLawn: req.parkingSeparateFromLawn,
     vastu: req.vastu,
     notes,
+    ...(req.entrances?.length ? { entrances: req.entrances } : {}),
   };
 }
 

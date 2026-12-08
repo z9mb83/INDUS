@@ -110,14 +110,36 @@ export function slice(r: Rect, items: SliceItem[], strategy: Strategy, depth = 0
  * staircase). Items go to the rect closest to their desired position while
  * keeping each rect's share of area roughly proportional to its size.
  */
+/**
+ * Cut a rect into one strip per room, side by side along `axis` (x: west to east, y: north to south),
+ * in order of the rooms' desired positions, each strip's size in proportion to its room's area. Every
+ * strip spans the rect's full depth, so each room touches both long edges (e.g. a passage along one).
+ */
+export function strips(r: Rect, items: SliceItem[], axis: 'x' | 'y'): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  const sorted = [...items].sort((a, b) => (axis === 'x' ? a.px - b.px : a.py - b.py));
+  const total = sorted.reduce((s, i) => s + i.area, 0) || 1;
+  const len = axis === 'x' ? r.w : r.h;
+  let at = 0;
+  sorted.forEach((it, i) => {
+    const size = i === sorted.length - 1 ? len - at : (it.area / total) * len;
+    out.set(it.id, axis === 'x' ? { x: r.x + at, y: r.y, w: size, h: r.h } : { x: r.x, y: r.y + at, w: r.w, h: size });
+    at += size;
+  });
+  return out;
+}
+
 export function sliceMulti(
   rects: Rect[],
   items: SliceItem[],
   frame: Rect,
   strategy: Strategy,
+  /** A rect that must be cut its own way (e.g. into strips along a passage). */
+  custom?: (i: number) => ((r: Rect, items: SliceItem[]) => Map<string, Rect>) | undefined,
 ): { placed: Map<string, Rect>; empty: Rect[] } {
   const placed = new Map<string, Rect>();
-  if (rects.length === 1) return { placed: slice(rects[0], items, strategy), empty: [] };
+  const cut = (i: number, r: Rect, its: SliceItem[]) => (custom?.(i) ?? ((rr: Rect, ii: SliceItem[]) => slice(rr, ii, strategy)))(r, its);
+  if (rects.length === 1) return { placed: cut(0, rects[0], items), empty: [] };
   const totalItem = items.reduce((s, i) => s + i.area, 0);
   const totalRect = rects.reduce((s, r) => s + area(r), 0);
   const cap = rects.map((r) => (area(r) / totalRect) * totalItem);
@@ -147,7 +169,7 @@ export function sliceMulti(
   const empty: Rect[] = [];
   rects.forEach((r, i) => {
     if (groups[i].length === 0) empty.push(r);
-    else for (const [k, v] of slice(r, groups[i], strategy)) placed.set(k, v);
+    else for (const [k, v] of cut(i, r, groups[i])) placed.set(k, v);
   });
   return { placed, empty };
 }

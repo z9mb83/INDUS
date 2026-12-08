@@ -3,7 +3,7 @@ import type { Constraints, FloorPlan, Furniture, Issue, Layout, PlacedRoom, Rect
 import { computeWindows, furnishFloor, furnishSite } from './furniture';
 import { ROOM_DEFAULTS, dirVector } from './rules';
 import { area, center, directionOf, mulberry32, plotSize, round, subtract } from './geometry';
-import { slice, sliceMulti, type SliceItem, type Strategy } from './slicing';
+import { slice, sliceMulti, strips, type SliceItem, type Strategy } from './slicing';
 import { computeSite } from './site';
 import { computeDoors, evaluate } from './score';
 
@@ -62,6 +62,58 @@ function toItems(
     const d = ROOM_DEFAULTS[r.type];
     return { id: r.id, area: r.weight, px, py, minSide: r.minSide, maxAspect: d.maxAspect };
   });
+}
+
+/**
+ * Upper floor: put the circulation room (lounge or passage) where the stair opens. The region on the
+ * stair's open side is split into the circulation rect and the rest; `axis` is how the rest is cut into
+ * strips so every room in it touches the circulation. Null when no region suits.
+ */
+function arrangeAroundStair(
+  regions: Rect[],
+  S: Rect,
+  circ: RoomSpec,
+  shape: 'band' | 'spine',
+  specs: RoomSpec[],
+): { circ: Rect; regions: Rect[]; restIndex: number; axis: 'x' | 'y' } | null {
+  const e = 0.05;
+  const span = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+  // Which side of the stair each region lies on, if it shares at least 3 ft of the stair's edge.
+  const sideOf = (r: Rect): 'N' | 'S' | 'W' | 'E' | null => {
+    if (Math.abs(r.y + r.h - S.y) < e && span(r.x, r.x + r.w, S.x, S.x + S.w) >= 3) return 'N';
+    if (Math.abs(S.y + S.h - r.y) < e && span(r.x, r.x + r.w, S.x, S.x + S.w) >= 3) return 'S';
+    if (Math.abs(r.x + r.w - S.x) < e && span(r.y, r.y + r.h, S.y, S.y + S.h) >= 3) return 'W';
+    if (Math.abs(S.x + S.w - r.x) < e && span(r.y, r.y + r.h, S.y, S.y + S.h) >= 3) return 'E';
+    return null;
+  };
+  const pick = regions.map((r, k) => ({ r, k, side: sideOf(r) })).filter((x) => x.side).sort((a, b) => area(b.r) - area(a.r))[0];
+  if (!pick) return null;
+  const { r, k } = pick;
+  const side = pick.side!;
+  const horizontal = side === 'N' || side === 'S'; // the stair edge runs east-west
+  const depth = horizontal ? r.h : r.w; // away from the stair
+  const width = horizontal ? r.w : r.h;
+  const free = regions.reduce((s, x) => s + area(x), 0);
+  const total = specs.reduce((s, x) => s + x.weight, 0) || 1;
+  const minD = Math.max(circ.type === 'hallway' ? 3.5 : 7, circ.minSide);
+  const others = regions.filter((_, i) => i !== k);
+  if (shape === 'band') {
+    // The circulation across the region, next to the stair; the rest beyond it, cut side by side.
+    const d = circ.type === 'hallway' ? minD : Math.max(minD, ((circ.weight / total) * free) / width);
+    if (depth - d < 6) return null;
+    const near = side === 'N' || side === 'W'; // the stair is at the region's far (south/east) edge
+    const band: Rect = horizontal ? { x: r.x, y: near ? r.y + r.h - d : r.y, w: r.w, h: d } : { x: near ? r.x + r.w - d : r.x, y: r.y, w: d, h: r.h };
+    const rest: Rect = horizontal ? { x: r.x, y: near ? r.y : r.y + d, w: r.w, h: r.h - d } : { x: near ? r.x : r.x + d, y: r.y, w: r.w - d, h: r.h };
+    return { circ: band, regions: [rest, ...others], restIndex: 0, axis: horizontal ? 'x' : 'y' };
+  }
+  // Spine: a passage from the stair to the far wall, along the region's edge that lines up with the stair.
+  if (width - minD < 7) return null;
+  const lo = horizontal ? Math.abs(S.x - r.x) < e : Math.abs(S.y - r.y) < e; // stair flush with the west/north end
+  const hi = horizontal ? Math.abs(S.x + S.w - (r.x + r.w)) < e : Math.abs(S.y + S.h - (r.y + r.h)) < e;
+  if (!lo && !hi) return null;
+  const spine: Rect = horizontal ? { x: lo ? r.x : r.x + r.w - minD, y: r.y, w: minD, h: r.h } : { x: r.x, y: lo ? r.y : r.y + r.h - minD, w: r.w, h: minD };
+  const rest: Rect = horizontal ? { x: lo ? r.x + minD : r.x, y: r.y, w: r.w - minD, h: r.h } : { x: r.x, y: lo ? r.y + minD : r.y, w: r.w, h: r.h - minD };
+  return { circ: spine, regions: [rest, ...others], restIndex: 0, axis: horizontal ? 'y' : 'x' };
 }
 
 function place(spec: RoomSpec, r: Rect, building: Rect, idSuffix = ''): PlacedRoom {
@@ -147,8 +199,20 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
         floors.push(floor);
         continue;
       }
-      const { placed, empty } = sliceMulti(regions, toItems(specs, c.required, rng, jitter), building, strategy);
-      for (const s of specs) {
+      // The stair has to open into the floor's circulation (lounge or passage). Two candidates in three
+      // arrange that on purpose: the circulation as a band along the stair's open side, or (a passage)
+      // as a spine from the stair to the far wall, with the rooms beyond cut into strips that each touch
+      // it. The rest are sliced freely; the score, which counts rooms reached through a bedroom, decides.
+      const circ = specs.find((s) => s.type === 'living') ?? specs.find((s) => s.type === 'hallway');
+      const mode = circ ? seed % 3 : 0;
+      const arranged = circ && mode ? arrangeAroundStair(regions, stairRect, circ, mode === 2 && circ.type === 'hallway' ? 'spine' : 'band', specs) : null;
+      if (arranged) {
+        regions.splice(0, regions.length, ...arranged.regions);
+        rooms.push(place(circ!, arranged.circ, building));
+      }
+      const rest = arranged ? specs.filter((s) => s !== circ) : specs;
+      const { placed, empty } = sliceMulti(regions, toItems(rest, c.required, rng, jitter), building, strategy, (i) => (arranged && i === arranged.restIndex ? (r, its) => strips(r, its, arranged.axis) : undefined));
+      for (const s of rest) {
         const r = placed.get(s.id);
         if (r) rooms.push(place(s, r, building));
       }
@@ -159,7 +223,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       });
     }
     const floor: FloorPlan = { level, rooms, doors: [], windows: [], furniture: [] };
-    const { doors, issues, unreachable } = computeDoors(floor, building, c.plot.roadSide, parents);
+    const { doors, issues, unreachable, through } = computeDoors(floor, building, c.plot.roadSide, parents, c.entrances ?? []);
     floor.doors = doors;
     floor.windows = computeWindows(floor, building);
     floor.furniture = furnishFloor(floor, building);
@@ -182,7 +246,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       }
     }
     extraIssues.push(...issues.map((i) => (floorsCount > 1 ? { ...i, message: `${level === 0 ? 'Ground' : `Floor ${level}`}: ${i.message}` } : i)));
-    unreachableCount += unreachable.length;
+    unreachableCount += unreachable.length + through.length;
     floors.push(floor);
   }
 
@@ -230,6 +294,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
 const ISSUE_WORDS: Record<string, string> = {
   'over-capacity': 'rooms too big for the plot',
   unreachable: 'a room has no door',
+  'walk-through': 'a room is reached through a bedroom',
   'no-entry': 'no main entrance',
   'adjacency-missing': 'rooms that should touch do not',
   'min-area': 'a room is too small',

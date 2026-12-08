@@ -65,7 +65,8 @@ export function computeDoors(
   building: Rect,
   roadSide: Side,
   parents: Map<string, string | undefined>,
-): { doors: Door[]; issues: Issue[]; unreachable: string[] } {
+  extra: Side[] = [],
+): { doors: Door[]; issues: Issue[]; unreachable: string[]; through: string[] } {
   // Service ducts are closed shafts: no doors, not part of circulation.
   const rooms = floor.rooms.filter((r) => !r.id.startsWith('duct-'));
   const doors: Door[] = [];
@@ -114,8 +115,8 @@ export function computeDoors(
   let entry: string | undefined;
   if (floor.level === 0) {
     const e = 0.05;
-    const frontWall = (r: PlacedRoom): Wall | null => {
-      switch (roadSide) {
+    const outerWall = (r: PlacedRoom, side: Side): Wall | null => {
+      switch (side) {
         case 'N':
           return Math.abs(r.y - building.y) < e ? { orientation: 'h', x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y, length: r.w } : null;
         case 'S':
@@ -126,6 +127,7 @@ export function computeDoors(
           return Math.abs(r.x + r.w - (building.x + building.w)) < e ? { orientation: 'v', x0: r.x + r.w, x1: r.x + r.w, y0: r.y, y1: r.y + r.h, length: r.h } : null;
       }
     };
+    const frontWall = (r: PlacedRoom) => outerWall(r, roadSide);
     for (const t of ['living', 'hallway', 'dining']) {
       const r = rooms.find((x) => x.type === t && frontWall(x) && frontWall(x)!.length >= 4);
       if (!r) continue;
@@ -148,6 +150,20 @@ export function computeDoors(
         entry = r.id;
         issues.push({ severity: 'warning', code: 'entry-not-living', message: `Main door opens into the ${r.label}; no living room or passage reaches the road side.` });
       } else issues.push({ severity: 'warning', code: 'no-entry', message: 'No living room, passage or dining touches the road-side wall for a main door.' });
+    }
+    // Second entrances the user asked for: a single door on that side, into the most public room there.
+    const SIDE_NAME = { N: 'north', E: 'east', S: 'south', W: 'west' } as const;
+    const ORDER = ['living', 'hallway', 'dining', 'staircase', 'kitchen', 'utility', 'study', 'store'];
+    for (const side of extra) {
+      if (side === roadSide) continue;
+      const r = rooms
+        .filter((x) => ORDER.includes(x.type) && (outerWall(x, side)?.length ?? 0) >= 3.5)
+        .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || outerWall(b, side)!.length - outerWall(a, side)!.length)[0];
+      if (!r) {
+        issues.push({ severity: 'warning', code: 'no-entry', message: `No hall, passage or kitchen reaches the ${SIDE_NAME[side]} wall for the ${SIDE_NAME[side]} entrance.` });
+        continue;
+      }
+      doors.push({ ...makeDoor(outerWall(r, side)!, r, null, 'single', 3.5), external: true });
     }
   } else {
     entry = rooms.find((r) => r.type === 'staircase')?.id;
@@ -198,5 +214,27 @@ export function computeDoors(
         rooms: unreachable,
       });
   }
-  return { doors, issues, unreachable };
+  // Every bedroom should be reached from the door (or stair) without walking through another bedroom.
+  const BED = new Set(['bedroom', 'master_bedroom']);
+  const open = new Set<string>();
+  if (entry) {
+    const queue = [entry];
+    open.add(entry);
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (const n of edges.get(cur) ?? []) if (!open.has(n) && !BED.has(byId.get(n)?.type ?? '')) (open.add(n), queue.push(n));
+    }
+  }
+  // The same for the kitchen, a passage or a pooja: none should be reached only by crossing a bedroom.
+  // (Baths are left out: an attached bath is meant to be entered from its bedroom.)
+  const crossesBedroom = (r: PlacedRoom) => (BED.has(r.type) ? ![...(edges.get(r.id) ?? [])].some((n) => open.has(n)) : !['bathroom', 'toilet'].includes(r.type) && !open.has(r.id));
+  const through = entry ? rooms.filter((r) => !unreachable.includes(r.id) && crossesBedroom(r)) : [];
+  if (through.length)
+    issues.push({
+      severity: 'warning',
+      code: 'walk-through',
+      message: `Reached only through a bedroom: ${through.map((r) => r.label).join(', ')}.`,
+      rooms: through.map((r) => r.id),
+    });
+  return { doors, issues, unreachable, through: through.map((r) => r.id) };
 }

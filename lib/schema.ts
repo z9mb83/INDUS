@@ -61,6 +61,7 @@ export const RoomRequest = z.object({
   size: SizePref.default('medium'),
   attachedBath: z.boolean().optional(),
   direction: Direction.optional(),
+  floor: z.number().int().min(0).max(3).optional(), // the user put this room on a floor (0 = ground)
 });
 export type RoomRequest = z.infer<typeof RoomRequest>;
 
@@ -73,6 +74,7 @@ export const Requirements = z.object({
   parkingSeparateFromLawn: z.boolean().default(false),
   vastu: VastuLevel.default('off'), // Phase 1 plans without Vastu; kept for Phase 2
   wishes: z.array(z.string()).default([]),
+  entrances: z.array(Side).optional(), // extra entrance sides asked for, besides the main door on the road side
 });
 export type Requirements = z.infer<typeof Requirements>;
 
@@ -102,6 +104,7 @@ export const Constraints = z.object({
   parkingSeparateFromLawn: z.boolean(),
   vastu: VastuLevel,
   notes: z.array(z.string()),
+  entrances: z.array(Side).optional(),
 });
 export type Constraints = z.infer<typeof Constraints>;
 
