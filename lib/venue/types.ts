@@ -65,6 +65,7 @@ export const ZONE_TYPES = [
   'washroom_women',
   'washroom_accessible',
   'outdoor_seating',
+  'stair',
   // Kitchen
   'hot_line',
   'tandoor',
@@ -107,6 +108,7 @@ export const ZONES: Record<ZoneType, { label: string; group: ZoneGroup }> = {
   washroom_women: { label: "Women's washroom", group: 'front' },
   washroom_accessible: { label: 'Accessible toilet', group: 'front' },
   outdoor_seating: { label: 'Outdoor seating', group: 'site' },
+  stair: { label: 'Stair', group: 'front' },
   hot_line: { label: 'Hot line', group: 'kitchen' },
   tandoor: { label: 'Tandoor', group: 'kitchen' },
   bakery: { label: 'Bakery', group: 'kitchen' },

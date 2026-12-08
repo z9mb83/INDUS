@@ -12,6 +12,8 @@ import { CUISINE_LABEL, VENUES, ZONES, type VenueBrief, type ZoneType } from './
 export interface ZoneArea {
   zone: ZoneType;
   sqft: number;
+  /** 1: on the upper floor (a mezzanine or the first floor). Left out on the ground floor. */
+  floor?: 1;
 }
 
 export interface Program {
@@ -19,6 +21,8 @@ export interface Program {
   footprint: number;
   /** Floor area the venue can use, after floors, stairs and surface parking, sq ft. */
   usable: number;
+  /** The upper floor, if the brief has one that works: a mezzanine or a full first floor. */
+  upper: { kind: 'mezzanine' | 'first'; sqft: number } | null;
   /** Seats the plan aims for: what was asked, or as many as fit. */
   seats: number;
   /** Most seats the space can take with this concept. */
@@ -70,7 +74,8 @@ export const RATES = {
 } as const;
 
 const MEALS = { breakfast: 1, lunch: 1, dinner: 1, all_day: 3 } as const;
-const FLOORS = { G: 1, 'G+M': 1.4, 'G+1': 1.85 } as const;
+/** The upper floor as a share of the ground floor's building: a mezzanine covers part of it. */
+const UPPER = { G: 0, 'G+M': 0.4, 'G+1': 1 } as const;
 
 /** Washroom counts from seats (starting values, close to the NBC tables for eating places). */
 export function washroomsFor(seats: number, staff: number) {
@@ -262,12 +267,19 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
   const footprint = b.site.width * b.site.depth;
 
   // Floors: a mezzanine needs a tall shop.
-  let floors = FLOORS[b.site.floors];
+  let upperShare: number = dines ? UPPER[b.site.floors] : 0;
   if (b.site.floors === 'G+M' && b.site.ceilingFt < 14) {
     warnings.push(`A mezzanine needs about 14 ft of ceiling height, and this one has ${b.site.ceilingFt} ft. Planning the ground floor only.`);
-    floors = 1;
+    upperShare = 0;
   }
-  if (b.site.floors !== 'G' && !b.site.lift) warnings.push('Upper-floor seats without a lift: the ground floor must have the accessible seats and toilet.');
+  if (upperShare > 0 && !b.site.lift) warnings.push('Upper-floor seats without a lift: the accessible table and toilet stay on the ground floor.');
+  const upperKind = b.site.floors === 'G+M' ? ('mezzanine' as const) : ('first' as const);
+  // The stair (with a lift beside it if asked) on both floors; a first floor gets its own washrooms, stacked over the ones below.
+  const stairSqft = upperShare ? 100 + (b.site.lift ? 40 : 0) : 0;
+  const upperRooms = (): ZoneArea[] =>
+    upperShare
+      ? [{ zone: 'stair', sqft: stairSqft, floor: 1 }, ...(upperKind === 'first' ? ([{ zone: 'washroom_men', sqft: 45, floor: 1 }, { zone: 'washroom_women', sqft: 45, floor: 1 }] as ZoneArea[]) : [])]
+      : [];
 
   const inBuilding = b.site.kind !== 'plot';
   const p = b.guests.parking;
@@ -294,9 +306,10 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
     return { cars, two, sqft: Math.round(Math.min(depth, cap) * len), capped: depth > cap };
   };
 
-  // Usable area: the ground loses the parking and the outdoor seating, upper floors lose a stair.
-  const upper = Math.max(0, (floors - 1) * footprint - (floors > 1 ? 120 : 0));
-  const usableFor = (seatsN: number) => Math.round(Math.max(0, footprint - (inBuilding ? 0 : parkingFor(seatsN).sqft + outdoorSqft)) + upper);
+  // Usable area: the ground loses the parking and the outdoor seating; the upper floor sits over the building.
+  const groundFor = (seatsN: number) => Math.max(0, footprint - (inBuilding ? 0 : parkingFor(seatsN).sqft + outdoorSqft));
+  const upperFor = (seatsN: number) => groundFor(seatsN) * upperShare;
+  const usableFor = (seatsN: number) => Math.round(groundFor(seatsN) + upperFor(seatsN));
 
   const staff = b.kitchen.staffPerShift;
   // The floor the equipment needs, by zone (filled in below, once the zones are known).
@@ -331,6 +344,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
     if (b.seating.waiting) z.push({ zone: 'waiting', sqft: Math.max(60, Math.round(seatsN * 0.8)) });
     if (b.concept.alcohol) z.push({ zone: 'bar', sqft: 200 });
     if (b.seating.privateDining.on) z.push({ zone: 'private_dining', sqft: b.seating.privateDining.seats * 20 });
+    if (stairSqft) z.push({ zone: 'stair', sqft: stairSqft });
     return z.map((x) => ({ ...x, sqft: atLeast(x.zone, x.sqft) }));
   };
   const sum = (z: ZoneArea[]) => z.reduce((t, x) => t + x.sqft, 0);
@@ -365,13 +379,16 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
   // A kitchen has a working minimum whatever the seats (a hot line, a wash-up and a store), and never less than its equipment needs.
   const kitchenMin = { small: 150, medium: 250, large: 400 }[b.kitchen.menu];
   const kitchenFor = (seatsN: number) => Math.max(kitchenMin, kitchenNeed, Math.round(seatsN * spp * ks));
-  const need = (seatsN: number) => seatsN * spp + kitchenFor(seatsN) + sum(front(seatsN)) + sum(back(seatsN));
+  const need = (seatsN: number) => seatsN * spp + kitchenFor(seatsN) + sum(front(seatsN)) + sum(back(seatsN)) + sum(upperRooms());
+  // The kitchen and the rooms stay on the ground floor (with some dining); only dining goes upstairs.
+  const groundNeed = (seatsN: number) => kitchenFor(seatsN) + sum(front(seatsN)) + sum(back(seatsN)) + 4 * spp;
+  const tooBig = (seatsN: number) => need(seatsN) > netFor(seatsN) || (upperShare > 0 && groundNeed(seatsN) > groundFor(seatsN) * 0.9);
 
   // Seats that fit: the most seats whose dining, kitchen, rooms (and their parking) fit.
   let seatsFit = 0;
   if (dines) {
     seatsFit = Math.max(0, Math.floor(netFor(0) / (spp * (1 + ks))));
-    while (seatsFit > 0 && need(seatsFit) > netFor(seatsFit)) seatsFit--;
+    while (seatsFit > 0 && tooBig(seatsFit)) seatsFit--;
   }
   const capped = opts.seatsCap !== undefined && opts.seatsCap < seatsFit;
   if (capped) seatsFit = Math.max(0, opts.seatsCap!);
@@ -401,6 +418,11 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
   const frontZ = front(seatsPlanned);
   const backZ = back(seatsPlanned);
   const dining = Math.round(seatsPlanned * spp);
+  // Dining fills what the ground floor leaves; the rest goes upstairs.
+  const upZ = upperRooms();
+  const upperSqft = Math.round(upperFor(seatsPlanned));
+  const groundDiningRoom = Math.max(0, groundFor(seatsPlanned) * 0.9 - (dines ? kitchenFor(seatsPlanned) : 0) - sum(frontZ) - sum(backZ));
+  const upDining = upperShare ? Math.round(Math.max(0, Math.min(Math.max(dining - groundDiningRoom, dining * (upperKind === 'first' ? 0.45 : 0.25)), upperSqft * 0.9 - sum(upZ)))) : 0;
   const kitchenTotal = dines ? kitchenFor(seatsPlanned) : Math.max(kitchenNeed, Math.round(Math.max(0, net - sum(backZ)) * 0.9));
   // Rooms take their shares of the kitchen; a room whose equipment needs more takes it from the rooms with room to spare.
   const shareSum = kShares.reduce((t, [, f]) => t + f, 0);
@@ -413,7 +435,8 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
     areas = areas.map((a, i) => (a < needs[i] ? needs[i] : a - (short * (a - needs[i])) / spare));
   }
   const kz: ZoneArea[] = kShares.map(([zone], i) => ({ zone, sqft: Math.max(1, Math.round(areas[i])) }));
-  const zones: ZoneArea[] = [...(dining ? [{ zone: 'dining' as const, sqft: dining }] : []), ...frontZ, ...kz, ...backZ];
+  const zones: ZoneArea[] = [...(dining - upDining > 0 ? [{ zone: 'dining' as const, sqft: dining - upDining }] : []), ...frontZ, ...kz, ...backZ];
+  if (upperShare) zones.push(...(upDining > 0 ? [{ zone: 'dining' as const, sqft: upDining, floor: 1 as const }] : []), ...upZ);
   if (outdoorSeats) zones.push({ zone: 'outdoor_seating', sqft: outdoorSqft });
   if (parkSqft) zones.push({ zone: 'parking', sqft: parkSqft });
   if (p.on && p.valet && !inBuilding) zones.push({ zone: 'drop_off', sqft: 200 });
@@ -456,6 +479,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
   return {
     footprint,
     usable,
+    upper: upperShare ? { kind: upperKind, sqft: upperSqft } : null,
     seats: seatsPlanned,
     seatsFit,
     outdoorSeats,
@@ -463,7 +487,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
     front: group('front'),
     kitchen: group('kitchen'),
     back: group('back'),
-    washrooms: washroomsFor(seatsPlanned, staff),
+    washrooms: ((w) => (upperShare && upperKind === 'first' ? { ...w, men: w.men + 1, women: w.women + 1 } : w))(washroomsFor(seatsPlanned, staff)),
     parking: { cars: park.cars, twoWheelers: park.two, carsMin: min.cars, twoWheelersMin: min.two, sqft: parkSqft, note },
     fit,
     coversPerDay,

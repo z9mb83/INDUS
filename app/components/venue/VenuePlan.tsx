@@ -72,10 +72,10 @@ function Chairs({ it }: { it: PlacedItem }) {
 }
 
 /** Equipment, hoods, tables, stools and parking bays. */
-function Furniture({ f, fontScale }: { f: Furnished; fontScale: number }) {
+function Furniture({ f, fontScale, floor }: { f: Furnished; fontScale: number; floor: 0 | 1 }) {
   return (
     <g pointerEvents="visiblePainted">
-      {f.items.map((it) => {
+      {f.items.filter((it) => (it.floor ?? 0) === floor).map((it) => {
         const tip = <title>{`${it.name}${it.seats ? ` · ${it.seats} seat${it.seats > 1 ? 's' : ''}` : ''} (${it.w} × ${it.h} ft)`}</title>;
         if (it.kind === 'car')
           return (
@@ -130,7 +130,7 @@ function Furniture({ f, fontScale }: { f: Furnished; fontScale: number }) {
         );
       })}
       {/* Hoods hang overhead: dashed. */}
-      {f.hoods.map((h, i) => (
+      {floor === 0 && f.hoods.map((h, i) => (
         <rect key={`hood-${i}`} x={h.x * S} y={h.y * S} width={h.w * S} height={h.h * S} fill="none" stroke="#a4621c" strokeWidth={1.4} strokeDasharray="5 3" pointerEvents="none" />
       ))}
     </g>
@@ -154,8 +154,24 @@ function Arrowed({ pts, color, dash, id }: { pts: [number, number][]; color: str
   );
 }
 
-/** The 2D plan of a venue: site, zones by group, doors, and the food and dish routes. */
-export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabel, furnished, showItems = true }: { layout: VenueLayout; guestSide: 'N' | 'E' | 'S' | 'W'; showFlow?: boolean; roadLabel?: string; furnished?: Furnished | null; showItems?: boolean }) {
+/** Stair treads, so the stair reads as a stair on both floors. */
+function Treads({ z }: { z: VenueZone }) {
+  const alongX = z.w >= z.h;
+  const n = Math.max(3, Math.floor((alongX ? z.w : z.h) / 1));
+  const lines: React.ReactElement[] = [];
+  for (let i = 1; i < n; i++) {
+    const t = ((alongX ? z.w : z.h) * i) / n;
+    lines.push(alongX ? <line key={i} x1={(z.x + t) * S} y1={z.y * S} x2={(z.x + t) * S} y2={(z.y + z.h) * S} /> : <line key={i} x1={z.x * S} y1={(z.y + t) * S} x2={(z.x + z.w) * S} y2={(z.y + t) * S} />);
+  }
+  return (
+    <g stroke="#9aa39d" strokeWidth={0.8} pointerEvents="none">
+      {lines}
+    </g>
+  );
+}
+
+/** The 2D plan of a venue: site, zones by group, doors, and the food and dish routes. `floor` 1 shows the upper floor over a faint ground floor. */
+export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabel, furnished, showItems = true, floor = 0 }: { layout: VenueLayout; guestSide: 'N' | 'E' | 'S' | 'W'; showFlow?: boolean; roadLabel?: string; furnished?: Furnished | null; showItems?: boolean; floor?: 0 | 1 }) {
   const accent = useAccent();
   const { W, D } = layout.plot;
   const B = layout.building;
@@ -163,7 +179,12 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
   const vh = D * S + PAD * 2 + 22;
   const fontScale = Math.max(0.85, Math.min(1.4, Math.max(W, D) / 60));
   // The dining room may be several pieces of floor around the entrance and the kitchen: draw and label it as one room.
-  const diningTotal = layout.zones.filter((z) => z.zone === 'dining').reduce((s, z) => s + z.w * z.h, 0);
+  const up = floor === 1 && !!layout.upper;
+  const here = layout.zones.filter((z) => (z.floor ?? 0) === (up ? 1 : 0));
+  const below = up ? layout.zones.filter((z) => !z.floor) : [];
+  const diningTotal = here.filter((z) => z.zone === 'dining').reduce((s, z) => s + z.w * z.h, 0);
+  const mainDining = here.find((z) => z.zone === 'dining')?.id;
+  const U = up ? layout.upper!.rect : null;
   const side = { N: 'north', E: 'east', S: 'south', W: 'west' }[guestSide];
 
   return (
@@ -184,16 +205,24 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
       <g transform={`translate(${PAD} ${PAD + 22})`}>
         {/* Plot */}
         <rect x={0} y={0} width={W * S} height={D * S} fill="#fbfbf8" stroke="#9aa39d" strokeWidth={1.2} strokeDasharray="6 4" />
+        {/* The ground floor, faint, under the upper floor */}
+        {below.map((z) => (
+          <rect key={`below-${z.id}`} x={z.x * S} y={z.y * S} width={z.w * S} height={z.h * S} fill={z.outside ? '#f4f5f2' : '#eef0ec'} stroke="#d5dad5" strokeWidth={0.8} />
+        ))}
         {/* Zones */}
-        {[...layout.zones].sort((a, b) => Number(b.zone === 'dining') - Number(a.zone === 'dining')).map((z) => (
+        {[...here].sort((a, b) => Number(b.zone === 'dining') - Number(a.zone === 'dining')).map((z) => (
           <rect key={z.id} x={z.x * S} y={z.y * S} width={z.w * S} height={z.h * S} fill={z.outside ? (SITE_FILL[z.zone] ?? FILL.site) : FILL[z.group]} stroke={z.outside ? '#c6ccc6' : z.zone === 'dining' ? FILL.front : '#7d8a82'} strokeWidth={z.outside ? 1 : 1.2}>
             <title>{`${z.label}: ${Math.round(z.w * z.h)} sq ft (${z.w} × ${z.h} ft)`}</title>
           </rect>
         ))}
-        {/* Building outline */}
-        <rect x={B.x * S} y={B.y * S} width={B.w * S} height={B.h * S} fill="none" stroke="#1d2a24" strokeWidth={4} />
+        {here.filter((z) => z.zone === 'stair').map((z) => (
+          <Treads key={`treads-${z.id}`} z={z} />
+        ))}
+        {/* Building outline; on the upper floor, a mezzanine's open edges have a railing (dashed). */}
+        <rect x={B.x * S} y={B.y * S} width={B.w * S} height={B.h * S} fill="none" stroke={up ? '#9aa39d' : '#1d2a24'} strokeWidth={up ? 1.5 : 4} />
+        {U && <rect x={U.x * S} y={U.y * S} width={U.w * S} height={U.h * S} fill="none" stroke="#1d2a24" strokeWidth={layout.upper!.kind === 'mezzanine' ? 2 : 4} strokeDasharray={layout.upper!.kind === 'mezzanine' ? '7 4' : undefined} />}
         {/* Doors: gaps in the outline */}
-        {layout.doors.map((d) => {
+        {!up && layout.doors.map((d) => {
           const along = d.edge === 'top' || d.edge === 'bottom';
           const len = d.width * S;
           const x = along ? d.x * S - len / 2 : d.x * S - 4;
@@ -211,14 +240,14 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
             </g>
           );
         })}
-        {furnished && showItems && <Furniture f={furnished} fontScale={fontScale} />}
+        {furnished && showItems && <Furniture f={furnished} fontScale={fontScale} floor={up ? 1 : 0} />}
         {/* Labels on top */}
-        {layout.zones.filter((z) => z.zone !== 'dining' || z.id === 'dining').map((z) => (
-          <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === 'dining' ? diningTotal : undefined} />
+        {here.filter((z) => z.zone !== 'dining' || z.id === mainDining).map((z) => (
+          <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === mainDining ? diningTotal : undefined} />
         ))}
         {/* Routes */}
-        {showFlow && <Arrowed id="food-route" pts={layout.foodRoute} color={accent} dash="0" />}
-        {showFlow && <Arrowed id="dish-route" pts={layout.dishRoute} color="#8a6d3b" dash="5 5" />}
+        {showFlow && !up && <Arrowed id="food-route" pts={layout.foodRoute} color={accent} dash="0" />}
+        {showFlow && !up && <Arrowed id="dish-route" pts={layout.dishRoute} color="#8a6d3b" dash="5 5" />}
         {/* North arrow */}
         <g transform={`translate(${W * S - 14} ${D * S - 18}) rotate(${NORTH_ANGLE[guestSide]})`}>
           <circle r={11} fill="#fff" stroke="#9aa39d" />

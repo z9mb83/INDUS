@@ -28,6 +28,8 @@ export interface VenueZone extends Rect {
   group: ZoneGroup;
   /** Outside the building (site). */
   outside: boolean;
+  /** 1: on the upper floor. Left out on the ground floor. */
+  floor?: 1;
 }
 
 export interface VenueDoor {
@@ -60,6 +62,8 @@ export interface VenueLayout {
   service: 'back' | 'left' | 'right' | null;
   variant: string;
   score: number;
+  /** The upper floor: a mezzanine over part of the front of house, or a full first floor. Its zones are in `zones` with floor 1. */
+  upper: { kind: 'mezzanine' | 'first'; rect: Rect } | null;
 }
 
 type Rel = 'back' | 'left' | 'right';
@@ -139,7 +143,8 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const D = b.site.depth;
   const onPlot = b.site.kind === 'plot';
   const svc: Rel | null = b.site.serviceSide ? (relSide(b.site.serviceSide, b.site.guestSide) as Rel) : null;
-  const sqft = (z: ZoneType) => pr.zones.filter((x) => x.zone === z).reduce((s, x) => s + x.sqft, 0);
+  const ground = pr.zones.filter((x) => !x.floor);
+  const sqft = (z: ZoneType) => ground.filter((x) => x.zone === z).reduce((s, x) => s + x.sqft, 0);
   const has = (z: ZoneType) => sqft(z) > 0;
   const zones: VenueZone[] = [];
   const dines = pr.seats > 0;
@@ -210,7 +215,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   // ── The kitchen and back-of-house block, against the service wall.
   const orient: Rel = svc ?? 'back';
   const frontOnly = new Set<ZoneType>(dines ? [] : ['rider_waiting']);
-  const backZones = pr.zones.filter((z) => (ZONES[z.zone].group === 'kitchen' || ZONES[z.zone].group === 'back') && !(z.zone === 'gas_bank' && gasOutside) && !frontOnly.has(z.zone));
+  const backZones = ground.filter((z) => (ZONES[z.zone].group === 'kitchen' || ZONES[z.zone].group === 'back') && !(z.zone === 'gas_bank' && gasOutside) && !frontOnly.has(z.zone));
   // The block's rows give the service route directly (door → receiving → stores), so no separate corridor is drawn.
   const backItems = backZones.filter((z) => z.zone !== 'service_corridor').map((z) => ({ zone: z.zone, sqft: z.sqft }));
   const backArea = backItems.reduce((s, z) => s + z.sqft, 0);
@@ -243,7 +248,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   let cw: number;
   if (!dines) {
     // A delivery kitchen: the front is just the pickup counter and rider waiting; the kitchen gets the rest.
-    const pickup = pr.zones.filter((z) => frontOnly.has(z.zone)).reduce((t, z) => t + z.sqft, 0);
+    const pickup = ground.filter((z) => frontOnly.has(z.zone)).reduce((t, z) => t + z.sqft, 0);
     ch = Math.max(12, across - Math.max(6, pickup / spanMax));
     cw = spanMax;
   } else {
@@ -357,8 +362,9 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const frontRects = subtract(B, R, 2).sort((p, q) => area(q) - area(p));
   const T = frontRects.find((r) => Math.abs(r.y - B.y) < 0.2) ?? frontRects[0];
   const Sd = frontRects.find((r) => r !== T);
-  const fz = (z: ZoneType) => pr.zones.filter((x) => x.zone === z).reduce((t, x) => t + x.sqft, 0);
-  const ENTRY: ZoneType[] = dines ? ['entrance', 'billing', 'waiting', 'bar'] : ['entrance', 'rider_waiting', 'billing'];
+  const fz = (z: ZoneType) => ground.filter((x) => x.zone === z).reduce((t, x) => t + x.sqft, 0);
+  // The stair rises by the entrance, so guests going up never cross the dining room.
+  const ENTRY: ZoneType[] = dines ? ['entrance', 'stair', 'billing', 'waiting', 'bar'] : ['entrance', 'rider_waiting', 'billing'];
   const REAR: ZoneType[] = ['washroom_men', 'washroom_accessible', 'washroom_women', 'private_dining'];
   const entry = ENTRY.filter((z) => fz(z) > 0 || (z === 'rider_waiting' && frontOnly.has(z) && has(z)));
   const rear = REAR.filter((z) => fz(z) > 0);
@@ -427,7 +433,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const routeZones = [find('receiving'), find('cold_store') ?? find('dry_store'), find('prep') ?? find('prep_veg'), find('hot_line'), find('pass') ?? find('packing'), find('dining') ?? find('entrance')];
   const foodRoute = routeZones.map(c).filter(Boolean) as [number, number][];
   const dishRoute = dines ? ([c(find('dining')), c(find('dishwash'))].filter(Boolean) as [number, number][]) : [];
-  const layout: VenueLayout = { plot: { W, D }, building: { x: round1(B.x), y: round1(B.y), w: round1(B.w), h: round1(B.h) }, zones, doors, checks: [], foodRoute, dishRoute, service: svc, variant: `${v.frontStrategy}-${v.blockAt}${v.receivingAt}${v.entranceAway ? 'a' : 'c'}`, score: 0 };
+  const layout: VenueLayout = { plot: { W, D }, building: { x: round1(B.x), y: round1(B.y), w: round1(B.w), h: round1(B.h) }, zones, doors, checks: [], foodRoute, dishRoute, service: svc, variant: `${v.frontStrategy}-${v.blockAt}${v.receivingAt}${v.entranceAway ? 'a' : 'c'}`, score: 0, upper: null };
   layout.checks = flowChecks(b, layout, canon);
   layout.score = scoreOf(layout);
   return { layout, canon };
@@ -565,5 +571,67 @@ export function layoutVenue(b: VenueBrief, pr: Program = planProgram(b)): VenueL
           const { layout } = build(b, pr, { frontStrategy, blockAt, receivingAt, entranceAway });
           if (!best || layout.score < best.score) best = layout;
         }
-  return best!;
+  return upperFloor(pr, best!);
+}
+
+/** Clip `h` to `r`; null if they do not overlap. */
+function clip(h: Rect, r: Rect): Rect | null {
+  const x0 = Math.max(h.x, r.x);
+  const y0 = Math.max(h.y, r.y);
+  const x1 = Math.min(h.x + h.w, r.x + r.w);
+  const y1 = Math.min(h.y + h.h, r.y + r.h);
+  return x1 - x0 > EPS && y1 - y0 > EPS ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** What is left of `r` once the holes are cut out, as non-overlapping rectangles. */
+function cutOut(r: Rect, holes: Rect[], min = 3): Rect[] {
+  let pieces = [r];
+  for (const h of holes)
+    pieces = pieces.flatMap((p) => {
+      const c = clip(h, p);
+      return c ? subtract(p, c, min) : [p];
+    });
+  return pieces;
+}
+
+/**
+ * The upper floor (3a-5). The stair comes up where it starts, by the entrance; the first floor's
+ * washrooms stack over the ones below (one drain stack); the dining room takes the rest. A mezzanine
+ * is a deck over the front of house along the stair's side wall, clear of the kitchen and its hood.
+ */
+function upperFloor(pr: Program, L: VenueLayout): VenueLayout {
+  const up = pr.zones.filter((z) => z.floor === 1);
+  const stair = L.zones.find((z) => z.zone === 'stair');
+  if (!pr.upper || !up.length || !stair) return L;
+  const B = L.building;
+  let U: Rect = B;
+  if (pr.upper.kind === 'mezzanine') {
+    const block = L.zones.filter((z) => !z.outside && !z.floor && (z.group === 'kitchen' || z.group === 'back'));
+    const R = block.length ? { x: Math.min(...block.map((z) => z.x)), y: Math.min(...block.map((z) => z.y)), w: 0, h: 0 } : null;
+    if (R) {
+      R.w = Math.max(...block.map((z) => z.x + z.w)) - R.x;
+      R.h = Math.max(...block.map((z) => z.y + z.h)) - R.y;
+    }
+    const fronts = (R ? subtract(B, R, 2) : [B]).sort((p, q) => area(q) - area(p));
+    const T = fronts.find((r) => Math.abs(r.y - B.y) < 0.2) ?? fronts[0];
+    const left = stair.x + stair.w / 2 < T.x + T.w / 2;
+    const reach = left ? stair.x + stair.w - T.x : T.x + T.w - stair.x; // the deck must take in the stair
+    const w = Math.min(T.w, Math.max(reach, Math.min(T.w * 0.6, pr.upper.sqft / T.h)));
+    U = { x: left ? T.x : T.x + T.w - w, y: T.y, w, h: T.h };
+  }
+  const zones: VenueZone[] = [];
+  const add = (id: string, z: ZoneType, r: Rect) => zones.push({ ...zone(id, z, r), floor: 1 });
+  const holes: Rect[] = [];
+  const st = clip(stair, U);
+  if (st) (add('up-stair', 'stair', st), holes.push(st));
+  for (const w of up.filter((z) => z.zone === 'washroom_men' || z.zone === 'washroom_women')) {
+    const below = L.zones.find((z) => z.zone === w.zone && !z.floor);
+    const r = below && clip(below, U);
+    if (r) (add(`up-${w.zone}`, w.zone, r), holes.push(r));
+  }
+  cutOut(U, holes)
+    .sort((p, q) => area(q) - area(p))
+    .forEach((r, i) => add(i === 0 ? 'up-dining' : `up-dining-${i + 1}`, 'dining', r));
+  const r1 = (r: Rect): Rect => ({ x: round1(r.x), y: round1(r.y), w: round1(r.w), h: round1(r.h) });
+  return { ...L, zones: [...L.zones, ...zones], upper: { kind: pr.upper.kind, rect: r1(U) } };
 }

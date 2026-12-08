@@ -122,6 +122,51 @@ describe('equipment, seating and parking agents', () => {
     expect(starterKit(brief('cloud_kitchen', (x) => (x.concept.alcohol = true))).some((id) => id.startsWith('bar-counter'))).toBe(false);
   });
 
+  it('keeps the most seats that fit when too many are asked, instead of collapsing', () => {
+    const { program, furnished } = planVenue(brief('casual_dining', (b) => (b.seating.seats = 140)));
+    expect(program.seats).toBeGreaterThanOrEqual(75);
+    expect(furnished.seats.placed).toBeGreaterThanOrEqual(program.seats);
+  });
+
+  it('seats guests upstairs on a first floor, up a stair by the entrance', () => {
+    for (const v of ['cafe', 'qsr', 'casual_dining'] as const) {
+      const b = brief(v, (x) => ((x.site.floors = 'G+1'), (x.site.lift = true)));
+      const { layout, furnished, program } = planVenue(b);
+      expect(layout.upper?.kind, v).toBe('first');
+      expect(furnished.seats.upstairs, v).toBeGreaterThan(0);
+      expect(furnished.seats.placed, v).toBeGreaterThanOrEqual(program.seats);
+      const stairs = layout.zones.filter((z) => z.zone === 'stair');
+      expect(stairs.length, v).toBe(2);
+      expect({ ...stairs[1], id: '', floor: undefined }).toEqual({ ...stairs[0], id: '', floor: undefined });
+      // Washrooms upstairs stack over the ones below.
+      const up = layout.zones.find((z) => z.floor && z.zone === 'washroom_men')!;
+      const down = layout.zones.find((z) => !z.floor && z.zone === 'washroom_men')!;
+      expect([up.x, up.y], v).toEqual([down.x, down.y]);
+      // No equipment upstairs; the accessible table stays on the ground floor.
+      expect(furnished.items.some((i) => i.floor && i.kind === 'equipment'), v).toBe(false);
+      expect(furnished.items.find((i) => i.accessible)?.floor, v).toBeUndefined();
+      const failed = [...layout.checks, ...furnished.checks].filter((c) => !c.ok).map((c) => c.id);
+      expect(failed, v).toEqual([]);
+      // Tables upstairs sit on the upper floor's dining room.
+      for (const t of furnished.items.filter((i) => i.floor)) expect(layout.zones.some((z) => z.floor && z.zone === 'dining' && inside(t, z)), v).toBe(true);
+    }
+  });
+
+  it('puts a mezzanine over the front of house, clear of the kitchen', () => {
+    const b = brief('qsr', (x) => ((x.site.floors = 'G+M'), (x.site.ceilingFt = 16)));
+    const { layout, furnished } = planVenue(b);
+    const U = layout.upper!;
+    expect(U.kind).toBe('mezzanine');
+    expect(U.rect.w * U.rect.h).toBeLessThan(layout.building.w * layout.building.h * 0.7);
+    for (const k of layout.zones.filter((z) => !z.floor && (z.zone === 'hot_line' || z.zone === 'tandoor'))) expect(Math.min(k.x + k.w, U.rect.x + U.rect.w) - Math.max(k.x, U.rect.x) > 0.5 && Math.min(k.y + k.h, U.rect.y + U.rect.h) - Math.max(k.y, U.rect.y) > 0.5).toBe(false);
+    expect(furnished.seats.upstairs).toBeGreaterThan(0);
+    expect(furnished.checks.find((c) => c.id === 'upper_floor')?.ok).toBe(true);
+    // A low ceiling: no mezzanine, and the warning says why.
+    const low = planVenue(brief('qsr', (x) => ((x.site.floors = 'G+M'), (x.site.ceilingFt = 12))));
+    expect(low.layout.upper).toBeNull();
+    expect(low.program.warnings.join(' ')).toContain('14 ft');
+  });
+
   it('furnishes in a few milliseconds', () => {
     const t = Date.now();
     for (const v of FIRST) planVenue(brief(v));

@@ -33,6 +33,8 @@ export interface PlacedItem extends Rect {
   top?: Rect;
   hood?: boolean;
   accessible?: boolean;
+  /** 1: on the upper floor. */
+  floor?: 1;
 }
 
 export interface Furnished {
@@ -43,7 +45,7 @@ export interface Furnished {
   fitted: string[];
   /** Kit items that found no room, with the reason. */
   unplaced: { ref: string; name: string; reason: string }[];
-  seats: { target: number; placed: number; byType: Record<string, number>; privateDining: number; outdoor: number; reason: string | null };
+  seats: { target: number; placed: number; byType: Record<string, number>; privateDining: number; outdoor: number; upstairs: number; reason: string | null };
   parking: { cars: number; twoWheelers: number; carsWanted: number; twoWheelersWanted: number; reason: string | null };
   checks: FlowCheck[];
 }
@@ -143,6 +145,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
   const unplaced: Furnished['unplaced'] = [];
   const B = L.building;
   const zonesOf = (z: ZoneType) => L.zones.filter((x) => x.zone === z);
+  const sameFloor = (p: VenueZone, q: VenueZone) => (p.floor ?? 0) === (q.floor ?? 0);
   const first = (z: ZoneType) => zonesOf(z)[0];
   const n = new Map<string, number>();
   const uid = (ref: string) => {
@@ -175,12 +178,13 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     return w;
   };
   // Where the guests are: the middle of the dining room (or the front door for a delivery kitchen).
-  const guestZones = zonesOf('dining').length ? zonesOf('dining') : L.zones.filter((z) => z.group === 'front' && !z.outside);
+  const groundDining = zonesOf('dining').filter((z) => !z.floor);
+  const guestZones = groundDining.length ? groundDining : L.zones.filter((z) => z.group === 'front' && !z.outside && !z.floor);
   const ga = guestZones.reduce((s, z) => s + z.w * z.h, 0) || 1;
   const guests: [number, number] = guestZones.length ? [guestZones.reduce((s, z) => s + (z.x + z.w / 2) * z.w * z.h, 0) / ga, guestZones.reduce((s, z) => s + (z.y + z.h / 2) * z.w * z.h, 0) / ga] : [B.x + B.w / 2, B.y];
   const touchesGuests = (z: VenueZone, e: Edge) =>
     L.zones.some((o) => {
-      if (o === z || o.group !== 'front') return false;
+      if (o === z || o.group !== 'front' || !sameFloor(o, z)) return false;
       if (e === 'top') return Math.abs(o.y + o.h - z.y) < T && o.x < z.x + z.w && o.x + o.w > z.x;
       if (e === 'bottom') return Math.abs(o.y - (z.y + z.h)) < T && o.x < z.x + z.w && o.x + o.w > z.x;
       if (e === 'left') return Math.abs(o.x + o.w - z.x) < T && o.y < z.y + z.h && o.y + o.h > z.y;
@@ -211,7 +215,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     const clear = x.spot === 'room' ? 0 : x.clear;
     const tryIn = (q: VenueZone) => wallsFor(q).place(x.w, x.d, clear) ?? (x.d !== x.w ? wallsFor(q).place(x.d, x.w, clear) : null);
     // Its own room first; if that is full, a neighbouring room of the same kind (a cooking item only along the cooking line).
-    const spill = L.zones.filter((q) => q !== z && !q.outside === !z.outside && q.group === z.group && q.zone !== 'dining' && (x.spot === 'hood_line' ? LINE_ZONES.has(q.zone) : true) && sharesWall(q, z));
+    const spill = L.zones.filter((q) => q !== z && !q.outside === !z.outside && q.group === z.group && q.zone !== 'dining' && sameFloor(q, z) && (x.spot === 'hood_line' ? LINE_ZONES.has(q.zone) : true) && sharesWall(q, z));
     let home = z;
     let r = tryIn(z);
     for (const q of spill) {
@@ -277,9 +281,10 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
   let accessibleOk = false;
   // The main room carries the aisle and the accessible table: the biggest piece deep enough for an aisle.
   const dining = zonesOf('dining').sort((p, q) => q.w * q.h - p.w * p.h);
-  const main = dining.find((z) => Math.min(z.w, z.h) >= 4 + 4.5) ?? dining[0];
+  // On the ground floor: the accessible table must be reachable without the stair.
+  const main = dining.find((z) => !z.floor && Math.min(z.w, z.h) >= 4 + 4.5) ?? dining.find((z) => !z.floor) ?? dining[0];
   if (main) dining.splice(dining.indexOf(main), 1), dining.unshift(main);
-  const fills: { rect: Rect; wallEdge: Edge | null }[] = [];
+  const fills: { rect: Rect; wallEdge: Edge | null; floor?: 1 }[] = [];
   for (const z of dining) {
     const longX = z.w >= z.h;
     const deep = across(z, longX ? 'top' : 'left');
@@ -288,11 +293,11 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
       aisleOk = true;
       const half = (deep - 4) / 2;
       if (longX) {
-        fills.push({ rect: { x: z.x, y: z.y, w: z.w, h: half }, wallEdge: 'top' });
-        fills.push({ rect: { x: z.x, y: z.y + half + 4, w: z.w, h: half }, wallEdge: 'bottom' });
+        fills.push({ rect: { x: z.x, y: z.y, w: z.w, h: half }, wallEdge: 'top', floor: z.floor });
+        fills.push({ rect: { x: z.x, y: z.y + half + 4, w: z.w, h: half }, wallEdge: 'bottom', floor: z.floor });
       } else {
-        fills.push({ rect: { x: z.x, y: z.y, w: half, h: z.h }, wallEdge: 'left' });
-        fills.push({ rect: { x: z.x + half + 4, y: z.y, w: half, h: z.h }, wallEdge: 'right' });
+        fills.push({ rect: { x: z.x, y: z.y, w: half, h: z.h }, wallEdge: 'left', floor: z.floor });
+        fills.push({ rect: { x: z.x + half + 4, y: z.y, w: half, h: z.h }, wallEdge: 'right', floor: z.floor });
       }
     } else if (z === main && deep >= 4 + 4.5) {
       // Too narrow for two sides: tables along the outside wall, the aisle along the other.
@@ -301,13 +306,28 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
       const wallEdge: Edge = longX ? (out.includes('bottom') && !out.includes('top') ? 'bottom' : 'top') : out.includes('right') && !out.includes('left') ? 'right' : 'left';
       const t = deep - 4;
       const rect: Rect = wallEdge === 'top' ? { x: z.x, y: z.y, w: z.w, h: t } : wallEdge === 'bottom' ? { x: z.x, y: z.y + 4, w: z.w, h: t } : wallEdge === 'left' ? { x: z.x, y: z.y, w: t, h: z.h } : { x: z.x + 4, y: z.y, w: t, h: z.h };
-      fills.push({ rect, wallEdge });
-    } else fills.push({ rect: z, wallEdge: longX ? 'top' : 'left' });
+      fills.push({ rect, wallEdge, floor: z.floor });
+    } else if (z.floor && deep >= 4 + 2 * 5) {
+      // Upstairs: its own aisle from the stair, tables on both sides.
+      const half = (deep - 4) / 2;
+      if (longX) fills.push({ rect: { x: z.x, y: z.y, w: z.w, h: half }, wallEdge: 'top', floor: 1 }, { rect: { x: z.x, y: z.y + half + 4, w: z.w, h: half }, wallEdge: 'bottom', floor: 1 });
+      else fills.push({ rect: { x: z.x, y: z.y, w: half, h: z.h }, wallEdge: 'left', floor: 1 }, { rect: { x: z.x + half + 4, y: z.y, w: half, h: z.h }, wallEdge: 'right', floor: 1 });
+    } else fills.push({ rect: z, wallEdge: longX ? 'top' : 'left', floor: z.floor });
   }
   // Shelf packing: rows parallel to the wall edge; wall modules (booths, ledges) only in the row on the wall.
   const shelves = fills.map((f) => ({ ...f, rows: [] as { at: number; depth: number; used: number }[] }));
+  // The space program put a share of the dining upstairs: once the ground floor has its share of the
+  // seats, the rest go up (the ground floor still takes any that do not fit there).
+  const dineSq = pr.zones.filter((z) => z.zone === 'dining');
+  const upShare = dineSq.reduce((t, z) => t + (z.floor ? z.sqft : 0), 0) / (dineSq.reduce((t, z) => t + z.sqft, 0) || 1);
+  const groundGoal = asked - Math.round(asked * upShare);
+  let groundSeats = 0;
   const placeModule = (m: Module): boolean => {
-    for (const s of shelves) {
+    const upFirst = upShare > 0 && groundSeats >= groundGoal && !m.accessible;
+    // Upstairs, the emptiest shelf first, so tables spread along both walls rather than filling one row.
+    const upShelves = shelves.filter((x) => x.floor).sort((p, q) => p.rows.reduce((t, r) => t + r.used * r.depth, 0) / (p.rect.w * p.rect.h) - q.rows.reduce((t, r) => t + r.used * r.depth, 0) / (q.rect.w * q.rect.h));
+    const order = upFirst ? [...upShelves, ...shelves.filter((x) => !x.floor)] : m.accessible ? shelves.filter((x) => !x.floor) : shelves;
+    for (const s of order) {
       const e = s.wallEdge ?? 'top';
       const len = edgeLen(s.rect, e);
       const deep = across(s.rect, e);
@@ -332,8 +352,9 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
         const tw = vertical ? x.d : x.w;
         const th = vertical ? x.w : x.d;
         const top: Rect = { x: mod.x + (mod.w - tw) / 2, y: mod.y + (mod.h - th) / 2, w: tw, h: th };
-        items.push({ id: uid(m.ref), ref: m.ref, name: m.accessible ? 'Accessible table (wheelchair place)' : x.name, kind: 'table', zone: 'dining', ...r1(mod), seats: m.seats, top: r1(top), accessible: m.accessible });
+        items.push({ id: uid(m.ref), ref: m.ref, name: m.accessible ? 'Accessible table (wheelchair place)' : x.name, kind: 'table', zone: 'dining', ...r1(mod), seats: m.seats, top: r1(top), accessible: m.accessible, ...(s.floor ? { floor: 1 as const } : {}) });
         placedSeats += m.seats;
+        if (!s.floor) groundSeats += m.seats;
         const label = m.accessible ? 'Accessible' : x.name;
         byType[label] = (byType[label] ?? 0) + m.seats;
         if (m.accessible) accessibleOk = true;
@@ -436,6 +457,8 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     if (cars < carsWanted || bikes < bikesWanted) parkReason = `Room for ${cars} of ${carsWanted} cars and ${bikes} of ${bikesWanted} two-wheelers in this ${Math.round(lot.w)} × ${Math.round(lot.h)} ft lot: the bays and drive aisle need ${Math.round(plan.depth)} ft of depth.`;
   }
 
+  const upstairs = items.filter((i) => i.floor && i.kind === 'table').reduce((t, i) => t + (i.seats ?? 0), 0);
+
   // ── Checks.
   const checks: FlowCheck[] = [];
   const add = (id: string, label: string, ok: boolean, yes: string, no: string) => checks.push({ id, label, ok, detail: ok ? yes : no });
@@ -449,6 +472,10 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     add('seat_target', 'Seat target met', placedSeats >= asked, `${placedSeats} seats placed${pd ? `, plus ${pd} in private dining` : ''}${od ? ` and ${od} outside` : ''}.`, seatReason ?? `${placedSeats} of ${asked} seats placed.`);
     add('accessible_route', 'Wheelchair route to a table and the toilet', accessibleOk && aisleOk && zonesOf('washroom_accessible').length > 0, 'A 4 ft aisle runs through the dining room to the accessible table and the accessible toilet.', !aisleOk ? 'The dining room is too narrow for a 4 ft aisle with tables on both sides.' : !accessibleOk ? 'There was no room for the accessible table.' : 'There is no accessible toilet.');
   }
+  if (L.upper) {
+    const what = L.upper.kind === 'mezzanine' ? 'mezzanine' : 'first floor';
+    add('upper_floor', `Seats on the ${what}`, upstairs > 0 && zonesOf('stair').length > 1, `${upstairs} seats on the ${what}, up the stair by the entrance${b.site.lift ? ', with a lift beside it' : ''}.`, zonesOf('stair').length > 1 ? `No tables fit on the ${what}.` : `The ${what} has no stair.`);
+  }
   if (b.site.kind === 'plot') {
     const min = pr.parking.carsMin;
     if (b.guests.parking.on) add('parking', 'Parking as asked', !parkReason, `${cars} car and ${bikes} two-wheeler bays.`, parkReason ?? '');
@@ -459,7 +486,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     hoods,
     fitted,
     unplaced,
-    seats: { target: asked, placed: placedSeats, byType, privateDining: pd, outdoor: od, reason: seatReason },
+    seats: { target: asked, placed: placedSeats, byType, privateDining: pd, outdoor: od, upstairs, reason: seatReason },
     parking: { cars, twoWheelers: bikes, carsWanted, twoWheelersWanted: bikesWanted, reason: parkReason },
     checks,
   };
@@ -477,18 +504,46 @@ export interface VenuePlan {
  * money, the washrooms and the drawing all agree (the warnings say how many were asked).
  */
 export function planVenue(b: VenueBrief): VenuePlan {
-  let program = planProgram(b);
-  let layout = layoutVenue(b, program);
-  let furnished = furnishVenue(b, layout, program);
-  // Each pass asks for fewer seats than the last, so it settles (at worst on no seats).
-  let cap = Infinity;
-  for (let k = 0; k < 8 && furnished.seats.placed < furnished.seats.target; k++) {
-    cap = Math.min(furnished.seats.placed, cap - 1);
-    const p2 = planProgram(b, { seatsCap: Math.max(0, cap) });
-    const l2 = layoutVenue(b, p2);
-    const f2 = furnishVenue(b, l2, p2);
-    ((program = p2), (layout = l2), (furnished = f2));
-    if (cap <= 0) break;
-  }
-  return { program, layout, furnished };
+  const cache = new Map<number, VenuePlan>();
+  const run = (cap?: number): VenuePlan => {
+    const key = cap ?? -1;
+    if (!cache.has(key)) {
+      const program = planProgram(b, cap === undefined ? {} : { seatsCap: cap });
+      const layout = layoutVenue(b, program);
+      cache.set(key, { program, layout, furnished: furnishVenue(b, layout, program) });
+    }
+    return cache.get(key)!;
+  };
+  const seated = (p: VenuePlan) => p.furnished.seats.placed >= p.furnished.seats.target;
+  const fits = (p: VenuePlan) => p.furnished.unplaced.length === 0 && p.layout.checks.every((c) => c.ok);
+  // Too many seats for the room at real table sizes (or so many that the kitchen is squeezed). Fewer
+  // seats also mean a smaller kitchen and less parking, which frees floor, so search for the most seats
+  // that really fit: step down until a plan works, then bisect between that and the last that did not.
+  const search = (ok: (p: VenuePlan) => boolean): VenuePlan | null => {
+    const first = run();
+    if (ok(first)) return first;
+    let hi = first.furnished.seats.target;
+    let best: VenuePlan | null = null;
+    let cap = Math.min(hi - 1, first.furnished.seats.placed);
+    for (let k = 0; k < 8 && cap > 0; k++) {
+      const p = run(cap);
+      if (ok(p)) {
+        best = p;
+        break;
+      }
+      hi = cap;
+      cap = Math.min(cap - 1, p.furnished.seats.placed, Math.floor(cap * 0.85));
+    }
+    if (!best) return null;
+    let lo = best.program.seats;
+    for (let k = 0; k < 10 && hi - lo > 1; k++) {
+      const mid = Math.floor((lo + hi) / 2);
+      const p = run(mid);
+      if (ok(p)) ((best = p), (lo = mid));
+      else hi = mid;
+    }
+    return best;
+  };
+  // Prefer a plan where all the equipment fits and the flow rules hold too; if none does (a kitchen too big for the space), seats alone.
+  return search((p) => seated(p) && fits(p)) ?? search(seated) ?? run(0);
 }
