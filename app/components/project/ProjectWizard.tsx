@@ -58,7 +58,7 @@ export function setupSummary(s: ProjectSetup): string {
   return `${acres.toFixed(2)} acres (${dims}), ${roads}. ${mix}.${suites}${shops}${i.floors ? ` ${i.floors} floors.` : ''}${i.towers ? ` ${i.towers} towers.` : ''} ${PARKING.find((p) => p[0] === i.parking)?.[1]} parking${am ? `; ${am}` : ''}. Sale rate ₹${i.money.saleRate.toLocaleString('en-IN')}/sq ft.${s.notes.trim() ? ` ${s.notes.trim()}` : ''}`;
 }
 
-function Choice({ on, onClick, children, wide = false }: { on: boolean; onClick: () => void; children: ReactNode; wide?: boolean }) {
+export function Choice({ on, onClick, children, wide = false }: { on: boolean; onClick: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <button
       type="button"
@@ -71,7 +71,7 @@ function Choice({ on, onClick, children, wide = false }: { on: boolean; onClick:
   );
 }
 
-function Field({ label, suffix, value, onChange, step = 1, min = 0, max, wide }: { label: string; suffix?: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; wide?: boolean }) {
+export function Field({ label, suffix, value, onChange, step = 1, min = 0, max, wide }: { label: string; suffix?: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; wide?: boolean }) {
   return (
     <label className={`flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1.5 ${wide ? 'col-span-2' : ''}`}>
       <span className="shrink-0 text-xs text-ink-3">{label}</span>

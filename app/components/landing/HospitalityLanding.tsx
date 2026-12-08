@@ -72,12 +72,12 @@ export default function HospitalityLanding() {
           </Reveal>
           <Reveal delay={360}>
             <div className="mt-10 flex flex-wrap justify-center gap-4">
-              <a href="#inventory" className="btn-lux group inline-flex items-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-semibold">
-                <Flame className="h-4 w-4" /> Browse the equipment
+              <Link href="/venue" className="btn-lux group inline-flex items-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-semibold">
+                <Flame className="h-4 w-4" /> Plan a venue
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </a>
-              <a href="#roadmap" className="inline-flex items-center gap-2.5 rounded-full border border-[#f0b44c]/40 px-7 py-3.5 text-sm font-medium text-[#f6dfae] transition-colors hover:border-[#f0b44c] hover:bg-[#f0b44c]/10">
-                What is coming
+              </Link>
+              <a href="#inventory" className="inline-flex items-center gap-2.5 rounded-full border border-[#f0b44c]/40 px-7 py-3.5 text-sm font-medium text-[#f6dfae] transition-colors hover:border-[#f0b44c] hover:bg-[#f0b44c]/10">
+                Browse the equipment
               </a>
             </div>
           </Reveal>
@@ -190,6 +190,9 @@ export default function HospitalityLanding() {
                 <div>
                   <h3 className="mt-6 font-display text-xl">What comes out</h3>
                   <p className="mt-2 text-sm text-[#b8c4bb]">The plan and 3D view, seats by type, the equipment schedule, gas, water, drain and power points, parking against the rules, cited checks, and the setup cost with break-even.</p>
+                  <Link href="/venue" className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#f0b44c] hover:text-[#f6c565]">
+                    Start the setup <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
               </li>
             </Reveal>

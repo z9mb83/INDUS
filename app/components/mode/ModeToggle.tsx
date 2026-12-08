@@ -85,10 +85,10 @@ export default function ModeToggle({ className = '' }: { className?: string }) {
     if (m === mode) return;
     applyMode(m);
     setMode(m);
-    // Hospitality has no studio yet: its landing page is the place to go.
-    if (m === 'hospitality' && path !== '/') router.push('/');
-    else if (path.startsWith('/studio') && m === 'commercial') router.push('/projects');
-    else if (path.startsWith('/projects') && m === 'residential') router.push('/studio');
+    // In a studio, move to the matching studio; the landing page just changes theme.
+    if (path === '/') return;
+    const to = { residential: '/studio', commercial: '/projects', hospitality: '/venue' }[m];
+    if (!path.startsWith(to)) router.push(to);
   };
 
   const opts: [Mode, string, typeof Home][] = [

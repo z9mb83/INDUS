@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  * the studios fix it (family studio residential, builder studio commercial); elsewhere
  * it is the visitor's last choice.
  */
-const MODE_SCRIPT = `(function(){try{var p=location.pathname,m=p.indexOf('/projects')===0?'commercial':p.indexOf('/studio')===0?'residential':localStorage.getItem('indus-mode');document.documentElement.dataset.mode=m==='commercial'||m==='hospitality'?m:'residential';}catch(e){}})();`;
+const MODE_SCRIPT = `(function(){try{var p=location.pathname,m=p.indexOf('/projects')===0?'commercial':p.indexOf('/studio')===0?'residential':p.indexOf('/venue')===0?'hospitality':localStorage.getItem('indus-mode');document.documentElement.dataset.mode=m==='commercial'||m==='hospitality'?m:'residential';}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

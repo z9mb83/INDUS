@@ -1,0 +1,255 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, Car, Pencil, Plus, Users, UtensilsCrossed } from 'lucide-react';
+import ModeToggle, { useMode } from '../components/mode/ModeToggle';
+import VenueWizard from '../components/venue/VenueWizard';
+import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
+import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
+import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
+
+const KEY = 'indus-venue';
+interface Saved {
+  brief: VenueBrief;
+  planned: boolean;
+}
+
+function load(): Saved | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
+    if (!s) return null;
+    const brief = VenueBrief.safeParse(s.brief);
+    return brief.success ? { brief: brief.data, planned: !!s.planned } : null;
+  } catch {
+    return null;
+  }
+}
+
+const GROUP_LABEL: Record<ZoneGroup, string> = { front: 'Front of house', kitchen: 'Kitchen', back: 'Back of house', site: 'Outside' };
+const GROUP_TONE: Record<ZoneGroup, string> = { front: 'bg-accent', kitchen: 'bg-[#e0962a]', back: 'bg-[#7c8a83]', site: 'bg-[#b9c4bd]' };
+
+export default function VenueStudio() {
+  useMode('hospitality');
+  const [brief, setBrief] = useState<VenueBrief>(() => defaultBrief('casual_dining'));
+  const [planned, setPlanned] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [ready, setReady] = useState(false);
+  const pr = useMemo(() => planProgram(brief), [brief]);
+
+  useEffect(() => {
+    const s = load();
+    if (s) {
+      setBrief(s.brief);
+      setPlanned(s.planned);
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ brief, planned } satisfies Saved));
+    } catch {
+      /* private mode */
+    }
+  }, [brief, planned, ready]);
+
+  const plan = () => {
+    setPlanned(true);
+    setEditing(false);
+    window.scrollTo({ top: 0 });
+  };
+  const fresh = () => {
+    setBrief(defaultBrief('casual_dining'));
+    setPlanned(false);
+    setEditing(false);
+  };
+
+  const showWizard = !planned || editing;
+  const total = pr.zones.reduce((s, z) => s + z.sqft, 0) || 1;
+  const kitByGroup = EQUIP_GROUPS.map((g) => ({ g, items: pr.kit.map((id) => EQUIPMENT_BY_ID.get(id)!).filter((x) => x.group === g) })).filter((x) => x.items.length);
+  const tier = brief.money.fitout === 'economy' ? 0 : brief.money.fitout === 'standard' ? 1 : 2;
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-2">
+            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
+          </Link>
+          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">Venue studio</span>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <ModeToggle />
+          {planned && !editing && (
+            <button onClick={fresh} className="btn-lux inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
+              <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New venue</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {!ready ? (
+        <div className="flex-1" />
+      ) : showWizard ? (
+        <main className="flex flex-1 items-start justify-center bg-paper px-3 py-6 md:items-center">
+          <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
+        </main>
+      ) : (
+        <main className="min-w-0 flex-1 bg-paper px-4 py-6 md:px-8">
+          <div className="mx-auto max-w-5xl space-y-5">
+            <section className="rounded-xl border border-line bg-card p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="kicker">Your brief</p>
+                  <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{briefSummary(brief, pr)}</p>
+                </div>
+                <button onClick={() => setEditing(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-sm text-ink-2 hover:border-ink/30 hover:text-ink">
+                  <Pencil className="h-3.5 w-3.5" /> Edit the brief
+                </button>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  [pr.seats ? `${pr.seats}` : '—', pr.seats ? `seats${pr.outdoorSeats ? ` + ${pr.outdoorSeats} outside` : ''}` : 'no dining room'],
+                  [`${pr.coversPerDay}`, pr.seats ? 'guests a day' : 'orders a day'],
+                  [`₹${lakh(pr.money.setup)}`, 'setup cost'],
+                  [pr.money.paybackMonths ? `${pr.money.paybackMonths} mo` : '—', 'payback'],
+                ].map(([v, l]) => (
+                  <div key={l} className="rounded-lg bg-paper-2 px-3 py-2.5">
+                    <p className="font-display text-2xl text-ink">{v}</p>
+                    <p className="text-xs text-ink-3">{l}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 rounded-lg border border-dashed border-accent/40 bg-accent-soft px-3 py-2 text-xs text-ink-2">
+                <UtensilsCrossed className="mr-1 inline h-3.5 w-3.5 text-accent" /> This is the space program the layout agent works from. Drawing the floor plan (zones, flow, then equipment and tables) is the next build step, 3a-3.
+              </p>
+            </section>
+
+            {pr.warnings.length > 0 && (
+              <section className="rounded-xl border border-[#e8c58a] bg-[#fdf6e7] p-4">
+                <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#7a4a0c]">
+                  <AlertTriangle className="h-4 w-4" /> To look at
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-[#7a4a0c]">
+                  {pr.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <section className="rounded-xl border border-line bg-card p-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="font-display text-2xl">Space program</h2>
+                  <p className="font-mono text-xs text-ink-3">
+                    {pr.usable.toLocaleString('en-IN')} sq ft usable of {pr.footprint.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-paper-2">
+                  {(['front', 'kitchen', 'back', 'site'] as const).map((g) => {
+                    const a = pr.zones.filter((z) => ZONES[z.zone].group === g).reduce((s, z) => s + z.sqft, 0);
+                    return a ? <span key={g} className={GROUP_TONE[g]} style={{ width: `${(a / total) * 100}%` }} title={`${GROUP_LABEL[g]}: ${a} sq ft`} /> : null;
+                  })}
+                </div>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  {(['front', 'kitchen', 'back', 'site'] as const).map((g) => {
+                    const zs = pr.zones.filter((z) => ZONES[z.zone].group === g);
+                    if (!zs.length) return null;
+                    return (
+                      <div key={g}>
+                        <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-2">
+                          <span className={`h-2 w-2 rounded-full ${GROUP_TONE[g]}`} /> {GROUP_LABEL[g]}
+                          <span className="ml-auto font-mono text-ink-3">{zs.reduce((s, z) => s + z.sqft, 0).toLocaleString('en-IN')}</span>
+                        </p>
+                        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-xs">
+                          {zs.map((z) => (
+                            <div key={z.zone} className="contents">
+                              <dt className="truncate text-ink-2">{ZONES[z.zone].label}</dt>
+                              <dd className="text-right font-mono text-ink-3">{z.sqft.toLocaleString('en-IN')}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 grid gap-2 text-xs text-ink-2 sm:grid-cols-2">
+                  <p className="flex items-start gap-1.5 rounded-lg bg-paper-2 px-3 py-2">
+                    <Users className="mt-px h-3.5 w-3.5 shrink-0 text-accent" />
+                    Washrooms: men {pr.washrooms.men}, women {pr.washrooms.women}, accessible {pr.washrooms.accessible}, staff {pr.washrooms.staff}
+                  </p>
+                  <p className="flex items-start gap-1.5 rounded-lg bg-paper-2 px-3 py-2">
+                    <Car className="mt-px h-3.5 w-3.5 shrink-0 text-accent" />
+                    {pr.parking.cars || pr.parking.twoWheelers ? `${pr.parking.cars} cars, ${pr.parking.twoWheelers} two-wheelers. ` : ''}
+                    {pr.parking.note}
+                  </p>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-line bg-card p-5">
+                <h2 className="font-display text-2xl">Money</h2>
+                <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+                  {(
+                    [
+                      ['Kitchen and bar equipment', pr.money.equipment],
+                      ['Interiors and services', pr.money.fitout],
+                      ['Furniture', pr.money.furniture],
+                      ['Licences', pr.money.licences],
+                      ['Contingency (10%)', pr.money.contingency],
+                    ] as const
+                  ).map(([l, n]) => (
+                    <div key={l} className="contents">
+                      <dt className="text-ink-2">{l}</dt>
+                      <dd className="text-right font-mono text-ink-2">₹{lakh(n)}</dd>
+                    </div>
+                  ))}
+                  <dt className="border-t border-line pt-1 font-medium text-ink">Setup cost</dt>
+                  <dd className="border-t border-line pt-1 text-right font-mono font-medium text-ink">₹{lakh(pr.money.setup)}</dd>
+                  <dt className="mt-2 text-ink-2">Revenue a month</dt>
+                  <dd className="mt-2 text-right font-mono text-ink-2">₹{lakh(pr.money.revenue)}</dd>
+                  <dt className="text-ink-2">Running cost a month</dt>
+                  <dd className="text-right font-mono text-ink-2">₹{lakh(pr.money.running)}</dd>
+                  <dt className="font-medium text-ink">Profit a month</dt>
+                  <dd className={`text-right font-mono font-medium ${pr.money.profit >= 0 ? 'text-ink' : 'text-err'}`}>
+                    {pr.money.profit < 0 ? '−' : ''}₹{lakh(Math.abs(pr.money.profit))}
+                  </dd>
+                  <dt className="text-ink-2">Break-even</dt>
+                  <dd className="text-right font-mono text-ink-2">{pr.money.breakEvenPerDay ?? '—'} a day</dd>
+                </dl>
+                <p className="mt-3 text-[11px] text-ink-3">Indicative, from typical Indian rates for a {brief.money.fitout} fit-out. Edit the brief to use your own numbers.</p>
+              </section>
+            </div>
+
+            <section className="rounded-xl border border-line bg-card p-5">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="font-display text-2xl">Starter equipment</h2>
+                <p className="font-mono text-xs text-ink-3">
+                  {pr.kit.length} items · ₹{lakh(pr.money.equipment)}
+                </p>
+              </div>
+              <p className="mt-1 text-xs text-ink-3">What the equipment agent starts from, picked from the cuisines, the menu size and your answers.</p>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {kitByGroup.map(({ g, items }) => (
+                  <div key={g}>
+                    <p className="mb-1 text-xs font-medium text-ink-2">{g}</p>
+                    <ul className="space-y-0.5 text-xs">
+                      {items.map((x) => (
+                        <li key={x.id} className="flex justify-between gap-2">
+                          <span className="truncate text-ink-2">{x.name}</span>
+                          <span className="shrink-0 font-mono text-ink-3">₹{lakh(x.cost[tier])}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </main>
+      )}
+    </div>
+  );
+}
