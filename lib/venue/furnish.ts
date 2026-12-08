@@ -138,6 +138,26 @@ const MODULE: Record<string, Module> = {
   ledge: { ref: 'counter-ledge', seats: 4, w: 6, d: 4.5, wall: true },
 };
 
+/** Chairs round a table top: along its two long sides, split as evenly as the seats allow (a wheelchair place leaves a gap). 1.3 ft chairs. */
+export function chairRects(it: PlacedItem): Rect[] {
+  const t = it.top;
+  if (!t) return [];
+  const n = it.seats ?? 0;
+  const alongX = t.w >= t.h;
+  const len = alongX ? t.w : t.h;
+  const c = 1.3;
+  const out: Rect[] = [];
+  [Math.ceil(n / 2), Math.floor(n / 2)].forEach((k, side) => {
+    for (let i = 0; i < k; i++) {
+      const at = (len * (i + 0.5)) / k - c / 2;
+      const x = alongX ? t.x + at : side === 0 ? t.x - c - 0.25 : t.x + t.w + 0.25;
+      const y = alongX ? (side === 0 ? t.y - c - 0.25 : t.y + t.h + 0.25) : t.y + at;
+      out.push({ x, y, w: c, h: c });
+    }
+  });
+  return out;
+}
+
 export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planProgram(b)): Furnished {
   const items: PlacedItem[] = [];
   const hoods: Rect[] = [];

@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Armchair, Car, Check, Layers, Loader2, MessageSquareText, Pencil, Plus, Route, Undo2, Users, X } from 'lucide-react';
+import { AlertTriangle, Armchair, Car, Check, Layers, Loader2, MessageSquareText, Pencil, Play, Plus, RotateCw, Route, Undo2, Users, X } from 'lucide-react';
 import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import VenueWizard from '../components/venue/VenueWizard';
 import VenuePlan from '../components/venue/VenuePlan';
+import Venue3D from '../components/venue/Venue3D';
 import { planVenue } from '@/lib/venue/furnish';
 import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjust, readBrief } from '@/lib/venue/adjust';
 import { explainVenue } from '@/lib/venue/explain';
@@ -32,8 +33,18 @@ function load(): Saved | null {
 
 const EXAMPLES = ['add 20 seats', 'add a bar', 'no parking', 'make it veg only', 'add a mezzanine', 'move the tandoor to the open kitchen'];
 
-const GROUP_LABEL: Record<ZoneGroup, string> = { front: 'Front of house', kitchen: 'Kitchen', back: 'Back of house', site: 'Outside' };
-const GROUP_TONE: Record<ZoneGroup, string> = { front: 'bg-accent', kitchen: 'bg-[#e0962a]', back: 'bg-[#7c8a83]', site: 'bg-[#b9c4bd]' };
+const GROUP_LABEL: Record<ZoneGroup, string> = {
+  front: 'Front of house',
+  kitchen: 'Kitchen',
+  back: 'Back of house',
+  site: 'Outside',
+};
+const GROUP_TONE: Record<ZoneGroup, string> = {
+  front: 'bg-accent',
+  kitchen: 'bg-[#e0962a]',
+  back: 'bg-[#7c8a83]',
+  site: 'bg-[#b9c4bd]',
+};
 
 export default function VenueStudio() {
   useMode('hospitality');
@@ -52,12 +63,20 @@ export default function VenueStudio() {
   const [showFlow, setShowFlow] = useState(true);
   const [showItems, setShowItems] = useState(true);
   const [floor, setFloor] = useState<0 | 1>(0);
+  // The 3D view, and the agents' build: it plays when a plan is made, and on Replay.
+  const [dim, setDim] = useState<'3d' | 'plan'>('3d');
+  const [turn, setTurn] = useState(0);
+  const [runKey, setRunKey] = useState(0);
   const upper = layout?.upper ?? null;
   const shownFloor: 0 | 1 = upper ? floor : 0;
   // Plain-language edits, with undo.
   const [ask, setAsk] = useState('');
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ text: string; changes: string[]; source: string } | null>(null);
+  const [said, setSaid] = useState<{
+    text: string;
+    changes: string[];
+    source: string;
+  } | null>(null);
   const [history, setHistory] = useState<VenueBrief[]>([]);
   const askRef = useRef<HTMLInputElement>(null);
 
@@ -81,6 +100,9 @@ export default function VenueStudio() {
 
   const plan = () => {
     setPlanned(true);
+    setDim('3d');
+    setFloor(0);
+    setRunKey((k) => k + 1);
     setEditing(false);
     window.scrollTo({ top: 0 });
   };
@@ -100,19 +122,25 @@ export default function VenueStudio() {
     let adj: VenueAdjust = heuristicVenueAdjust(t);
     let source = 'rules';
     // The rules read the common requests instantly; the model is asked only when they find nothing.
-    if (describeVenueAdjust(adj).length === 0) try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 15000);
-      const res = await fetch('/api/venue/adjust', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }), signal: ctl.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const j = await res.json();
-        const parsed = VenueAdjust.safeParse(j.adjust);
-        if (parsed.success) ((adj = parsed.data), (source = j.source ?? 'rules'));
+    if (describeVenueAdjust(adj).length === 0)
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 15000);
+        const res = await fetch('/api/venue/adjust', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: t }),
+          signal: ctl.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const j = await res.json();
+          const parsed = VenueAdjust.safeParse(j.adjust);
+          if (parsed.success) ((adj = parsed.data), (source = j.source ?? 'rules'));
+        }
+      } catch {
+        /* offline or slow: the rules' reading stands */
       }
-    } catch {
-      /* offline or slow: the rules' reading stands */
-    }
     const changes = describeVenueAdjust(adj);
     if (changes.length) {
       setHistory((h) => [...h.slice(-19), brief]);
@@ -136,13 +164,19 @@ export default function VenueStudio() {
 
   const showWizard = !planned || editing;
   const total = pr.zones.reduce((s, z) => s + z.sqft, 0) || 1;
-  const kitByGroup = EQUIP_GROUPS.map((g) => ({ g, items: pr.kit.map((id) => EQUIPMENT_BY_ID.get(id)!).filter((x) => x.group === g) })).filter((x) => x.items.length);
+  const kitByGroup = EQUIP_GROUPS.map((g) => ({
+    g,
+    items: pr.kit.map((id) => EQUIPMENT_BY_ID.get(id)!).filter((x) => x.group === g),
+  })).filter((x) => x.items.length);
   const tier = brief.money.fitout === 'economy' ? 0 : brief.money.fitout === 'standard' ? 1 : 2;
   // Where each kit item ended up on the plan.
   const whereIs = (id: string): { text: string; lost?: boolean } | null => {
     if (!furnished) return null;
     const placed = furnished.items.find((i) => i.ref === id);
-    if (placed) return { text: `${ZONES[placed.zone].label}, ${placed.w} × ${placed.h} ft` };
+    if (placed)
+      return {
+        text: `${ZONES[placed.zone].label}, ${placed.w} × ${placed.h} ft`,
+      };
     const lost = furnished.unplaced.find((u) => u.ref === id);
     if (lost) return { text: `Did not fit: ${lost.reason}`, lost: true };
     if (furnished.fitted.includes(id)) return { text: 'On a counter, wall or overhead' };
@@ -296,58 +330,104 @@ export default function VenueStudio() {
                         ))}
                       </span>
                     )}
-                    <button onClick={() => setShowItems((f) => !f)} aria-pressed={showItems} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showItems ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
-                      <Armchair className="h-3.5 w-3.5" /> Furniture
-                    </button>
-                    <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
-                      <Route className="h-3.5 w-3.5" /> Flow
-                    </button>
+                    <span className="inline-flex overflow-hidden rounded-md border border-line" role="group" aria-label="Drawing or 3D model">
+                      {(
+                        [
+                          ['3d', '3D'],
+                          ['plan', 'Plan'],
+                        ] as const
+                      ).map(([k, l]) => (
+                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`px-2 py-1 ${dim === k ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                          {l}
+                        </button>
+                      ))}
+                    </span>
+                    {dim === '3d' && (
+                      <>
+                        <button onClick={() => setTurn((x) => (x + 1) % 4)} title="Walk round to the next side" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
+                          <RotateCw className="h-3.5 w-3.5" /> Turn
+                        </button>
+                        <button onClick={() => setRunKey((k) => k + 1)} title="Watch the agents build it again" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
+                          <Play className="h-3.5 w-3.5" /> Replay
+                        </button>
+                      </>
+                    )}
+                    {dim === 'plan' && (
+                      <>
+                        <button
+                          onClick={() => setShowItems((f) => !f)}
+                          aria-pressed={showItems}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showItems ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}
+                        >
+                          <Armchair className="h-3.5 w-3.5" /> Furniture
+                        </button>
+                        <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
+                          <Route className="h-3.5 w-3.5" /> Flow
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                   <div className="min-w-0">
-                    <div className="overflow-hidden rounded-lg border border-line bg-paper">
-                      <VenuePlan layout={layout} floor={shownFloor} furnished={furnished} showItems={showItems} guestSide={brief.site.guestSide} showFlow={showFlow} roadLabel={`Road · ${{ N: 'north', E: 'east', S: 'south', W: 'west' }[brief.site.guestSide]} · ${brief.site.roads[0].width} m`} />
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-3">
-                      {(
-                        [
-                          ['#e6efe9', 'Front of house'],
-                          ['#fbe9c8', 'Kitchen'],
-                          ['#e3e6e3', 'Back of house'],
-                          ['#f1f2ee', 'Outside'],
-                        ] as const
-                      ).map(([c, l]) => (
-                        <span key={l} className="inline-flex items-center gap-1.5">
-                          <span className="h-2.5 w-2.5 rounded-sm border border-ink/20" style={{ background: c }} /> {l}
-                        </span>
-                      ))}
-                      {showItems && furnished && (
-                        <>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 rounded-sm border border-[#a4621c] bg-[#f4c98f]" /> Cooking line
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-2.5 w-4 rounded-sm border border-dashed border-[#a4621c]" /> Hood overhead
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 rounded-sm border border-[#5f8798] bg-[#d8e7ee]" /> Cold
-                          </span>
-                        </>
-                      )}
-                      {showFlow && (
-                        <>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-0.5 w-4 bg-accent" /> Food: receiving → {pr.seats ? 'dining' : 'pickup'}
-                          </span>
-                          {layout.dishRoute.length > 0 && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="h-0 w-4 border-t-2 border-dashed border-[#8a6d3b]" /> Dirty dishes
+                    {dim === '3d' ? (
+                      <div className="rounded-lg border border-line bg-paper p-2">
+                        <Venue3D layout={layout} furnished={furnished} floor={shownFloor} turn={turn} runKey={runKey} roadLabel={`ROAD · ${{ N: 'NORTH', E: 'EAST', S: 'SOUTH', W: 'WEST' }[brief.site.guestSide]}`} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="overflow-hidden rounded-lg border border-line bg-paper">
+                          <VenuePlan
+                            layout={layout}
+                            floor={shownFloor}
+                            furnished={furnished}
+                            showItems={showItems}
+                            guestSide={brief.site.guestSide}
+                            showFlow={showFlow}
+                            roadLabel={`Road · ${{ N: 'north', E: 'east', S: 'south', W: 'west' }[brief.site.guestSide]} · ${brief.site.roads[0].width} m`}
+                          />
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-3">
+                          {(
+                            [
+                              ['#e6efe9', 'Front of house'],
+                              ['#fbe9c8', 'Kitchen'],
+                              ['#e3e6e3', 'Back of house'],
+                              ['#f1f2ee', 'Outside'],
+                            ] as const
+                          ).map(([c, l]) => (
+                            <span key={l} className="inline-flex items-center gap-1.5">
+                              <span className="h-2.5 w-2.5 rounded-sm border border-ink/20" style={{ background: c }} /> {l}
                             </span>
+                          ))}
+                          {showItems && furnished && (
+                            <>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="h-2.5 w-2.5 rounded-sm border border-[#a4621c] bg-[#f4c98f]" /> Cooking line
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="h-2.5 w-4 rounded-sm border border-dashed border-[#a4621c]" /> Hood overhead
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="h-2.5 w-2.5 rounded-sm border border-[#5f8798] bg-[#d8e7ee]" /> Cold
+                              </span>
+                            </>
                           )}
-                        </>
-                      )}
-                    </div>
+                          {showFlow && (
+                            <>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="h-0.5 w-4 bg-accent" /> Food: receiving → {pr.seats ? 'dining' : 'pickup'}
+                              </span>
+                              {layout.dishRoute.length > 0 && (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="h-0 w-4 border-t-2 border-dashed border-[#8a6d3b]" /> Dirty dishes
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                   <div>
                     {furnished && (
@@ -419,12 +499,14 @@ export default function VenueStudio() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-4 text-[11px] text-ink-3">{shownFloor === 1 && upper ? `The ${upper.kind === 'mezzanine' ? 'mezzanine (dashed edge: railing)' : 'first floor'}, over a faint ground floor; the stair comes up by the entrance.` : 'The ground floor.'} Kitchen rooms are sized from their equipment; the hood (dashed) hangs over the cooking line. Hover an item for its name and size.</p>
+                    <p className="mt-4 text-[11px] text-ink-3">
+                      {shownFloor === 1 && upper ? `The ${upper.kind === 'mezzanine' ? 'mezzanine (dashed edge: railing)' : 'first floor'}, over a faint ground floor; the stair comes up by the entrance.` : 'The ground floor.'} Kitchen rooms are sized
+                      from their equipment; the hood (dashed) hangs over the cooking line. Hover an item for its name and size.
+                    </p>
                   </div>
                 </div>
               </section>
             )}
-
 
             <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <section className="rounded-xl border border-line bg-card p-5">
@@ -519,7 +601,10 @@ export default function VenueStudio() {
                   {pr.kit.length} items · ₹{lakh(pr.money.equipment)}
                 </p>
               </div>
-              <p className="mt-1 text-xs text-ink-3">Picked from the cuisines, the menu size and your answers{furnished ? ', with where each piece went' : ''}.</p>
+              <p className="mt-1 text-xs text-ink-3">
+                Picked from the cuisines, the menu size and your answers
+                {furnished ? ', with where each piece went' : ''}.
+              </p>
               <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {kitByGroup.map(({ g, items }) => (
                   <div key={g}>

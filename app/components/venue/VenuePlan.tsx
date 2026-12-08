@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useAccent } from '../mode/ModeToggle';
 import type { VenueLayout, VenueZone } from '@/lib/venue/layout';
-import type { Furnished, PlacedItem } from '@/lib/venue/furnish';
+import { chairRects, type Furnished, type PlacedItem } from '@/lib/venue/furnish';
 
 const S = 10; // px per ft
 const PAD = 26; // px around the plot
@@ -51,24 +51,15 @@ function Label({ z, fontScale, sqft }: { z: VenueZone; fontScale: number; sqft?:
   );
 }
 
-/** Chairs around a table top: along its two long sides, split as evenly as the seats allow (a wheelchair place leaves a gap). */
+/** Chairs around a table top (the same chairs the 3D view draws). */
 function Chairs({ it }: { it: PlacedItem }) {
-  const t = it.top!;
-  const n = it.seats ?? 0;
-  const alongX = t.w >= t.h;
-  const len = alongX ? t.w : t.h;
-  const c = 1.3; // chair, ft
-  const sides = [Math.ceil(n / 2), Math.floor(n / 2)];
-  const out: React.ReactElement[] = [];
-  sides.forEach((k, side) => {
-    for (let i = 0; i < k; i++) {
-      const at = (len * (i + 0.5)) / k - c / 2;
-      const x = alongX ? t.x + at : side === 0 ? t.x - c - 0.25 : t.x + t.w + 0.25;
-      const y = alongX ? (side === 0 ? t.y - c - 0.25 : t.y + t.h + 0.25) : t.y + at;
-      out.push(<rect key={`${side}-${i}`} x={x * S} y={y * S} width={c * S} height={c * S} rx={2.5} fill="#fff" stroke="#9c8a69" strokeWidth={0.9} />);
-    }
-  });
-  return <>{out}</>;
+  return (
+    <>
+      {chairRects(it).map((c, i) => (
+        <rect key={i} x={c.x * S} y={c.y * S} width={c.w * S} height={c.h * S} rx={2.5} fill="#fff" stroke="#9c8a69" strokeWidth={0.9} />
+      ))}
+    </>
+  );
 }
 
 /** Equipment, hoods, tables, stools and parking bays. */
