@@ -2,22 +2,25 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, Home } from 'lucide-react';
+import { Building2, Home, UtensilsCrossed } from 'lucide-react';
 
 /**
- * INDUS has two sides: Residential (homes for families) and Commercial (developments).
+ * INDUS has three sides: Residential (homes for families), Commercial (developments) and
+ * Hospitality (restaurants, cafés and hotels).
  * The mode lives on <html data-mode> and in localStorage; the theme follows it through CSS.
  */
-export type Mode = 'residential' | 'commercial';
+export type Mode = 'residential' | 'commercial' | 'hospitality';
+const MODES: Mode[] = ['residential', 'commercial', 'hospitality'];
 const KEY = 'indus-mode';
 
 export function readMode(): Mode {
-  return typeof document !== 'undefined' && document.documentElement.dataset.mode === 'commercial' ? 'commercial' : 'residential';
+  const m = typeof document !== 'undefined' ? document.documentElement.dataset.mode : undefined;
+  return MODES.includes(m as Mode) ? (m as Mode) : 'residential';
 }
 
 /** The mode's accent as a plain colour, for SVG drawings (they are also exported as files, where CSS variables would not resolve). */
 export function accentHex(): string {
-  return readMode() === 'commercial' ? '#8c6a2e' : '#b04a26';
+  return { residential: '#b04a26', commercial: '#8c6a2e', hospitality: '#2f6b4f' }[readMode()];
 }
 
 /**
@@ -65,7 +68,7 @@ export function useMode(m: Mode) {
   }, [m]);
 }
 
-/** Residential | Commercial switch for the top-right corner. In a studio it also moves to the other studio. */
+/** Residential | Commercial | Hospitality switch for the top-right corner. In a studio it also moves to the matching page. */
 export default function ModeToggle({ className = '' }: { className?: string }) {
   const router = useRouter();
   const path = usePathname();
@@ -82,21 +85,24 @@ export default function ModeToggle({ className = '' }: { className?: string }) {
     if (m === mode) return;
     applyMode(m);
     setMode(m);
-    if (path.startsWith('/studio') && m === 'commercial') router.push('/projects');
+    // Hospitality has no studio yet: its landing page is the place to go.
+    if (m === 'hospitality' && path !== '/') router.push('/');
+    else if (path.startsWith('/studio') && m === 'commercial') router.push('/projects');
     else if (path.startsWith('/projects') && m === 'residential') router.push('/studio');
   };
 
   const opts: [Mode, string, typeof Home][] = [
     ['residential', 'Residential', Home],
     ['commercial', 'Commercial', Building2],
+    ['hospitality', 'Hospitality', UtensilsCrossed],
   ];
   return (
-    <div role="radiogroup" aria-label="Residential or commercial" className={`relative inline-grid grid-cols-2 rounded-full border border-chrome-line bg-on-chrome/5 p-1 text-xs ${className}`}>
+    <div role="radiogroup" aria-label="Residential, commercial or hospitality" className={`relative inline-grid grid-cols-3 rounded-full border border-chrome-line bg-on-chrome/5 p-1 text-xs ${className}`}>
       {/* Sliding thumb */}
       <span
         aria-hidden
-        className="btn-lux absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full transition-transform duration-300 ease-out"
-        style={{ transform: mode === 'commercial' ? 'translateX(100%)' : 'none' }}
+        className="btn-lux absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full transition-transform duration-300 ease-out"
+        style={{ transform: `translateX(${MODES.indexOf(mode) * 100}%)` }}
       />
       {opts.map(([m, label, Icon]) => (
         <button

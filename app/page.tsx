@@ -5,6 +5,7 @@ import { solveProject } from '@/lib/project/massing';
 import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, GENERIC_INDIA } from '@/lib/project/regs';
 import ResidentialLanding from './components/landing/ResidentialLanding';
 import CommercialLanding from './components/landing/CommercialLanding';
+import HospitalityLanding from './components/landing/HospitalityLanding';
 
 const HERO_PROMPT = '40x60 north-facing 3BHK with pooja room and study, 1 car parking';
 const DEMO_PROMPT = '30x50 east-facing 2BHK, small lawn, 1 car parking';
@@ -30,7 +31,7 @@ function demo() {
 }
 
 /**
- * Both landing pages are rendered; the Residential / Commercial toggle shows one of them
+ * All three landing pages are rendered; the Residential / Commercial / Hospitality toggle shows one of them
  * (through <html data-mode>), so switching is instant and the page stays static.
  */
 export default function Page() {
@@ -39,6 +40,7 @@ export default function Page() {
     <>
       <ResidentialLanding home={home} before={before} after={after} prompt={HERO_PROMPT} change={DEMO_CHANGE} />
       <CommercialLanding project={project} />
+      <HospitalityLanding />
     </>
   );
 }

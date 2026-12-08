@@ -8,7 +8,7 @@ const fraunces = Fraunces({ subsets: ['latin'], style: ['normal', 'italic'], var
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jbmono' });
 
 export const metadata: Metadata = {
-  title: 'INDUS · Homes and developments, designed by description',
+  title: 'INDUS · Homes, developments and restaurants, designed by description',
   description:
     'INDUS designs family homes and residential-commercial developments from a plain-English brief: rule-checked floor plans, site plans and feasibility.',
 };
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  * the studios fix it (family studio residential, builder studio commercial); elsewhere
  * it is the visitor's last choice.
  */
-const MODE_SCRIPT = `(function(){try{var p=location.pathname,m=p.indexOf('/projects')===0?'commercial':p.indexOf('/studio')===0?'residential':localStorage.getItem('indus-mode');document.documentElement.dataset.mode=m==='commercial'?'commercial':'residential';}catch(e){}})();`;
+const MODE_SCRIPT = `(function(){try{var p=location.pathname,m=p.indexOf('/projects')===0?'commercial':p.indexOf('/studio')===0?'residential':localStorage.getItem('indus-mode');document.documentElement.dataset.mode=m==='commercial'||m==='hospitality'?m:'residential';}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

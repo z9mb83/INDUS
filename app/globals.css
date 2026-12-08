@@ -1,9 +1,10 @@
 @import 'tailwindcss';
 
 /*
- * Two themes, switched by <html data-mode>:
+ * Three themes, switched by <html data-mode>:
  *   residential  homes for families: warm ivory, terracotta and a soft serif (the default)
  *   commercial   developments: noir, bronze gold and a high-contrast serif
+ *   hospitality  restaurants, cafés and hotels: deep green, saffron and the soft serif
  * The shadcn/ui variable names are kept so 21st.dev components drop in unchanged; the
  * INDUS tokens map onto them, so every screen re-skins when the mode changes.
  */
@@ -103,6 +104,54 @@
   --display-tracking: -0.01em;
 }
 
+[data-mode='hospitality'] {
+  --background: #f7f5ee;
+  --foreground: #16201b;
+  --card: #fffefa;
+  --card-foreground: #16201b;
+  --popover: #fffefa;
+  --popover-foreground: #16201b;
+  --primary: #2f6b4f;
+  --primary-foreground: #ffffff;
+  --secondary: #ecebe0;
+  --secondary-foreground: #16201b;
+  --muted: #ecebe0;
+  --muted-foreground: #6b7069;
+  --accent: #e3efe7;
+  --accent-foreground: #16201b;
+  --destructive: #b42318;
+  --border: #e2e2d6;
+  --input: #e2e2d6;
+  --ring: #2f6b4f;
+  --radius: 0.6rem;
+
+  --c-paper-2: #ecebe0;
+  --c-ink-2: #3f4a44;
+  --c-line: #e2e2d6;
+  /* deep green; white text on it passes 4.5:1 contrast */
+  --c-accent: #2f6b4f;
+  --c-accent-2: #235440;
+  --c-accent-soft: #e3efe7;
+  --c-sage: #5f7f63;
+  --c-ok: #3f7a4a;
+  --c-warn: #b0661a;
+  --c-chrome: #10201a;
+  --c-on-chrome: #f3f1e8;
+  --c-on-chrome-2: #9fb0a5;
+  --c-chrome-accent: #f0b44c;
+  --c-chrome-line: rgb(240 180 76 / 0.2);
+  /* saffron */
+  --lux-from: #f6c565;
+  --lux-to: #e0962a;
+  --lux-text: #10201a;
+  --lux-glow: rgba(240, 180, 76, 0.55);
+  --shimmer: linear-gradient(100deg, #e0962a 0%, #f8d58c 25%, #f0b44c 50%, #f8d58c 75%, #e0962a 100%);
+  --grid-tint: rgb(47 107 79 / 0.07);
+  --display-font: var(--font-fraunces);
+  --display-weight: 560;
+  --display-tracking: -0.025em;
+}
+
 @theme inline {
   /* shadcn/ui names, for 21st.dev components */
   --color-background: var(--background);
@@ -158,9 +207,11 @@
   --font-mono: var(--font-jbmono), ui-monospace, monospace;
 }
 
-/* Only one landing page shows: residential unless the mode is commercial. */
+/* Only one landing page shows: residential unless the mode is commercial or hospitality. */
 html:not([data-mode='commercial']) .only-commercial,
-html[data-mode='commercial'] .only-residential {
+html:not([data-mode='hospitality']) .only-hospitality,
+html[data-mode='commercial'] .only-residential,
+html[data-mode='hospitality'] .only-residential {
   display: none !important;
 }
 
