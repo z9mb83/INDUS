@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Car, Check, Pencil, Plus, Route, Users, X } from 'lucide-react';
+import { AlertTriangle, Armchair, Car, Check, Pencil, Plus, Route, Users, X } from 'lucide-react';
 import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import VenueWizard from '../components/venue/VenueWizard';
 import VenuePlan from '../components/venue/VenuePlan';
-import { layoutVenue } from '@/lib/venue/layout';
+import { planVenue } from '@/lib/venue/furnish';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
 import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
@@ -37,9 +37,14 @@ export default function VenueStudio() {
   const [planned, setPlanned] = useState(false);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
-  const pr = useMemo(() => planProgram(brief), [brief]);
-  const layout = useMemo(() => (planned ? layoutVenue(brief, pr) : null), [brief, pr, planned]);
+  // Once planned, the whole pipeline runs: program → layout → equipment, seats and parking (the seats are the ones that really fit).
+  const venue = useMemo(() => (planned ? planVenue(brief) : null), [brief, planned]);
+  const pr = useMemo(() => venue?.program ?? planProgram(brief), [venue, brief]);
+  const layout = venue?.layout ?? null;
+  const furnished = venue?.furnished ?? null;
+  const checks = layout ? [...layout.checks, ...(furnished?.checks ?? [])] : [];
   const [showFlow, setShowFlow] = useState(true);
+  const [showItems, setShowItems] = useState(true);
 
   useEffect(() => {
     const s = load();
@@ -74,6 +79,16 @@ export default function VenueStudio() {
   const total = pr.zones.reduce((s, z) => s + z.sqft, 0) || 1;
   const kitByGroup = EQUIP_GROUPS.map((g) => ({ g, items: pr.kit.map((id) => EQUIPMENT_BY_ID.get(id)!).filter((x) => x.group === g) })).filter((x) => x.items.length);
   const tier = brief.money.fitout === 'economy' ? 0 : brief.money.fitout === 'standard' ? 1 : 2;
+  // Where each kit item ended up on the plan.
+  const whereIs = (id: string): { text: string; lost?: boolean } | null => {
+    if (!furnished) return null;
+    const placed = furnished.items.find((i) => i.ref === id);
+    if (placed) return { text: `${ZONES[placed.zone].label}, ${placed.w} × ${placed.h} ft` };
+    const lost = furnished.unplaced.find((u) => u.ref === id);
+    if (lost) return { text: `Did not fit: ${lost.reason}`, lost: true };
+    if (furnished.fitted.includes(id)) return { text: 'On a counter, wall or overhead' };
+    return null;
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -136,6 +151,9 @@ export default function VenueStudio() {
                     <span className="font-mono">
                       {layout.plot.W} × {layout.plot.D} ft · building {layout.building.w} × {layout.building.h} ft
                     </span>
+                    <button onClick={() => setShowItems((f) => !f)} aria-pressed={showItems} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showItems ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
+                      <Armchair className="h-3.5 w-3.5" /> Furniture
+                    </button>
                     <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
                       <Route className="h-3.5 w-3.5" /> Flow
                     </button>
@@ -144,7 +162,7 @@ export default function VenueStudio() {
                 <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                   <div className="min-w-0">
                     <div className="overflow-hidden rounded-lg border border-line bg-paper">
-                      <VenuePlan layout={layout} guestSide={brief.site.guestSide} showFlow={showFlow} roadLabel={`Road · ${{ N: 'north', E: 'east', S: 'south', W: 'west' }[brief.site.guestSide]} · ${brief.site.roads[0].width} m`} />
+                      <VenuePlan layout={layout} furnished={furnished} showItems={showItems} guestSide={brief.site.guestSide} showFlow={showFlow} roadLabel={`Road · ${{ N: 'north', E: 'east', S: 'south', W: 'west' }[brief.site.guestSide]} · ${brief.site.roads[0].width} m`} />
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-3">
                       {(
@@ -159,6 +177,19 @@ export default function VenueStudio() {
                           <span className="h-2.5 w-2.5 rounded-sm border border-ink/20" style={{ background: c }} /> {l}
                         </span>
                       ))}
+                      {showItems && furnished && (
+                        <>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-sm border border-[#a4621c] bg-[#f4c98f]" /> Cooking line
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-4 rounded-sm border border-dashed border-[#a4621c]" /> Hood overhead
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-sm border border-[#5f8798] bg-[#d8e7ee]" /> Cold
+                          </span>
+                        </>
+                      )}
                       {showFlow && (
                         <>
                           <span className="inline-flex items-center gap-1.5">
@@ -174,11 +205,60 @@ export default function VenueStudio() {
                     </div>
                   </div>
                   <div>
+                    {furnished && (
+                      <div className="mb-4 grid grid-cols-2 gap-2 text-xs">
+                        {pr.seats > 0 && (
+                          <div className="rounded-lg bg-paper-2 px-3 py-2">
+                            <p className="flex items-center gap-1.5 font-medium text-ink">
+                              <Armchair className="h-3.5 w-3.5 text-accent" /> {furnished.seats.placed} seats
+                            </p>
+                            <ul className="mt-1 space-y-0.5 text-ink-3">
+                              {Object.entries(furnished.seats.byType)
+                                .filter(([, n]) => n > 0)
+                                .map(([t, n]) => (
+                                  <li key={t} className="flex justify-between gap-2">
+                                    <span className="truncate">{t}</span>
+                                    <span className="font-mono">{n}</span>
+                                  </li>
+                                ))}
+                              {furnished.seats.privateDining > 0 && (
+                                <li className="flex justify-between gap-2">
+                                  <span>Private dining</span>
+                                  <span className="font-mono">{furnished.seats.privateDining}</span>
+                                </li>
+                              )}
+                              {furnished.seats.outdoor > 0 && (
+                                <li className="flex justify-between gap-2">
+                                  <span>Outside</span>
+                                  <span className="font-mono">{furnished.seats.outdoor}</span>
+                                </li>
+                              )}
+                            </ul>
+                          </div>
+                        )}
+                        <div className="rounded-lg bg-paper-2 px-3 py-2">
+                          <p className="flex items-center gap-1.5 font-medium text-ink">
+                            <Car className="h-3.5 w-3.5 text-accent" /> Parking
+                          </p>
+                          <p className="mt-1 text-ink-3">
+                            {furnished.parking.carsWanted || furnished.parking.twoWheelersWanted ? (
+                              <>
+                                {furnished.parking.cars} of {furnished.parking.carsWanted} cars
+                                <br />
+                                {furnished.parking.twoWheelers} of {furnished.parking.twoWheelersWanted} two-wheelers
+                              </>
+                            ) : (
+                              pr.parking.note
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     <p className="kicker mb-2">
-                      Flow rules · {layout.checks.filter((c) => c.ok).length} of {layout.checks.length} met
+                      Checks · {checks.filter((c) => c.ok).length} of {checks.length} met
                     </p>
                     <ul className="space-y-2">
-                      {layout.checks.map((c) => (
+                      {checks.map((c) => (
                         <li key={c.id} className="flex gap-2 text-sm">
                           <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full ${c.ok ? 'bg-accent text-white' : 'bg-[#f3d9b5] text-[#7a4a0c]'}`}>{c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}</span>
                           <span className="min-w-0">
@@ -188,7 +268,7 @@ export default function VenueStudio() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-4 text-[11px] text-ink-3">The ground floor, with zones sized from the space program. Equipment, tables and parking bays are placed in the next step (3a-4).</p>
+                    <p className="mt-4 text-[11px] text-ink-3">The ground floor. Kitchen rooms are sized from their equipment; the hood (dashed) hangs over the cooking line. Hover an item for its name and size.</p>
                   </div>
                 </div>
               </section>
@@ -292,23 +372,29 @@ export default function VenueStudio() {
 
             <section className="rounded-xl border border-line bg-card p-5">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 className="font-display text-2xl">Starter equipment</h2>
+                <h2 className="font-display text-2xl">Equipment schedule</h2>
                 <p className="font-mono text-xs text-ink-3">
                   {pr.kit.length} items · ₹{lakh(pr.money.equipment)}
                 </p>
               </div>
-              <p className="mt-1 text-xs text-ink-3">What the equipment agent starts from, picked from the cuisines, the menu size and your answers.</p>
+              <p className="mt-1 text-xs text-ink-3">Picked from the cuisines, the menu size and your answers{furnished ? ', with where each piece went' : ''}.</p>
               <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {kitByGroup.map(({ g, items }) => (
                   <div key={g}>
                     <p className="mb-1 text-xs font-medium text-ink-2">{g}</p>
                     <ul className="space-y-0.5 text-xs">
-                      {items.map((x) => (
-                        <li key={x.id} className="flex justify-between gap-2">
-                          <span className="truncate text-ink-2">{x.name}</span>
-                          <span className="shrink-0 font-mono text-ink-3">₹{lakh(x.cost[tier])}</span>
-                        </li>
-                      ))}
+                      {items.map((x) => {
+                        const where = whereIs(x.id);
+                        return (
+                          <li key={x.id} className="flex justify-between gap-2">
+                            <span className="min-w-0">
+                              <span className="block truncate text-ink-2">{x.name}</span>
+                              {where && <span className={`block truncate text-[11px] ${where.lost ? 'text-[#a4621c]' : 'text-ink-3'}`}>{where.text}</span>}
+                            </span>
+                            <span className="shrink-0 font-mono text-ink-3">₹{lakh(x.cost[tier])}</span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}

@@ -226,7 +226,7 @@ const MIX: Record<VenueType, VenueBrief['seating']['mix']> = {
 export function defaultBrief(venue: VenueType): VenueBrief {
   const noDining = venue === 'cloud_kitchen' || venue === 'food_court';
   const seats: Record<VenueType, number> = { cafe: 40, qsr: 50, casual_dining: 80, cloud_kitchen: 0, fine_dining: 60, bar: 70, food_court: 0, banquet: 200 };
-  const size: Record<VenueType, [number, number]> = { cafe: [30, 50], qsr: [35, 60], casual_dining: [65, 95], cloud_kitchen: [30, 45], fine_dining: [70, 100], bar: [60, 90], food_court: [12, 15], banquet: [100, 150] };
+  const size: Record<VenueType, [number, number]> = { cafe: [35, 55], qsr: [35, 65], casual_dining: [70, 100], cloud_kitchen: [30, 45], fine_dining: [70, 100], bar: [60, 90], food_court: [12, 15], banquet: [100, 150] };
   const cuisines: Record<VenueType, Cuisine[]> = { cafe: ['cafe', 'bakery'], qsr: ['north_indian', 'chinese'], casual_dining: ['north_indian', 'tandoor', 'chinese'], cloud_kitchen: ['biryani', 'north_indian'], fine_dining: ['north_indian', 'continental'], bar: ['continental', 'tandoor'], food_court: ['south_indian'], banquet: ['north_indian', 'sweets'] };
   const [width, depth] = size[venue];
   // Cafés, quick service and cloud kitchens usually rent a space in a building; restaurants and bars stand on a plot with parking.

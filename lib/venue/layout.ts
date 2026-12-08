@@ -1,7 +1,7 @@
 import type { Rect } from '../schema';
 import { area, center, subtract, EPS } from '../solver/geometry';
 import { slice, type SliceItem, type Strategy } from '../solver/slicing';
-import { planProgram, type Program } from './program';
+import { parkingPlan, parkingWhere, planProgram, type Program } from './program';
 import { ZONES, type VenueBrief, type ZoneGroup, type ZoneType } from './types';
 
 /**
@@ -104,23 +104,26 @@ function zone(id: string, z: ZoneType, r: Rect, outside = false): VenueZone {
 }
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Shares of a length in proportion to areas, each at least `min` where the length allows. */
-function shares(len: number, areas: number[], min: number): number[] {
+/** Shares of a length in proportion to areas, each at least its minimum where the length allows. */
+function shares(len: number, areas: number[], min: number | number[]): number[] {
+  const mins = Array.isArray(min) ? min : areas.map(() => min);
   const total = areas.reduce((s, a) => s + a, 0) || 1;
   let w = areas.map((a) => (len * a) / total);
-  if (min * areas.length > len) return w;
-  for (let pass = 0; pass < 3; pass++) {
-    const low = w.map((x) => x < min);
-    const need = w.reduce((s, x, i) => s + (low[i] ? min - x : 0), 0);
-    if (need <= 0) break;
-    const rest = w.reduce((s, x, i) => s + (low[i] ? 0 : x - min), 0) || 1;
-    w = w.map((x, i) => (low[i] ? min : x - (need * (x - min)) / rest));
+  const minSum = mins.reduce((s, m) => s + m, 0);
+  // Too short for every minimum: share the shortfall in proportion to the minimums.
+  if (minSum > len) return Array.isArray(min) ? mins.map((m) => (m * len) / minSum) : w;
+  for (let pass = 0; pass < 5; pass++) {
+    const low = w.map((x, i) => x < mins[i] - 1e-6);
+    const need = w.reduce((s, x, i) => s + (low[i] ? mins[i] - x : 0), 0);
+    if (need <= 1e-6) break;
+    const rest = w.reduce((s, x, i) => s + (low[i] ? 0 : x - mins[i]), 0) || 1;
+    w = w.map((x, i) => (low[i] ? mins[i] : x - (need * (x - mins[i])) / rest));
   }
   return w;
 }
 
 /** Cut a band into pieces along x (or along y for a column), in order, in proportion to their areas. */
-function strip(r: Rect, items: { id: string; area: number }[], min = 3, column = false): Map<string, Rect> {
+function strip(r: Rect, items: { id: string; area: number }[], min: number | number[] = 3, column = false): Map<string, Rect> {
   const out = new Map<string, Rect>();
   const w = shares(column ? r.h : r.w, items.map((i) => i.area), min);
   let at = column ? r.y : r.x;
@@ -149,7 +152,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
     const drop = sqft('drop_off');
     const out = sqft('outdoor_seating');
     const yard = has('service_yard') || gasOutside ? Math.max(sqft('service_yard'), 60) + (gasOutside ? sqft('gas_bank') : 0) : 0;
-    const where = b.guests.parking.where;
+    const where = parkingWhere(b);
     const cut = (edge: 'top' | 'bottom' | 'left' | 'right', depth: number): Rect => {
       const d = Math.min(depth, (edge === 'top' || edge === 'bottom' ? B.h : B.w) * 0.6);
       let r: Rect;
@@ -180,10 +183,13 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
       ];
       return svc === 'back' && v.receivingAt === 1 ? parts.reverse() : parts;
     };
-    // Front strip: drop-off, parking in front, outdoor seating.
+    // Parking rows need their real depth: bays plus a drive aisle (none beside the road, where cars nose in).
+    const cars = pr.parking.cars;
+    const bikes = pr.parking.twoWheelers;
+    if (park && where === 'front') fill(cut('top', parkingPlan(B.w, cars, bikes, true).depth), [['parking', 'parking', park]]);
+    // Then a strip in front of the building: outdoor seating and the drop-off.
     const frontParts: [string, ZoneType, number][] = [];
     if (out) frontParts.push(['outdoor_seating', 'outdoor_seating', out]);
-    if (park && where === 'front') frontParts.push(['parking', 'parking', park]);
     if (drop) frontParts.push(['drop_off', 'drop_off', drop]);
     if (frontParts.length) {
       const a = frontParts.reduce((s, p) => s + p[2], 0);
@@ -191,9 +197,9 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
     }
     // Side or back parking; the service yard on the service side.
     const parkSide: 'left' | 'right' = svc === 'right' ? 'left' : 'right';
-    if (park && where === 'side') fill(cut(parkSide, Math.max(9, park / B.h)), [['parking', 'parking', park]]);
+    if (park && where === 'side') fill(cut(parkSide, parkingPlan(B.h, cars, bikes, false).depth), [['parking', 'parking', park]]);
     // Back parking takes the plot's back edge; the service yard then sits between it and the building.
-    if (park && where === 'back') fill(cut('bottom', Math.max(9, park / B.w)), [['parking', 'parking', park]]);
+    if (park && where === 'back') fill(cut('bottom', parkingPlan(B.w, cars, bikes, false).depth), [['parking', 'parking', park]]);
     if (yard && svc) {
       const edge = svc === 'back' ? 'bottom' : svc;
       const len = edge === 'bottom' ? B.w : B.h;
@@ -210,18 +216,46 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const backArea = backItems.reduce((s, z) => s + z.sqft, 0);
   const spanMax = orient === 'back' ? B.w : B.h;
   const deepMax = (orient === 'back' ? B.h : B.w) * (dines ? 0.62 : 0.85);
+  // Each kitchen row is as deep as its deepest room's equipment needs, and as long as its rooms' wall runs.
+  const kitchenAll = backItems.filter((z) => ZONES[z.zone].group === 'kitchen');
+  const bohAll = backItems.filter((z) => ZONES[z.zone].group === 'back');
+  // A row keeps its rooms' equipment on one wall where the block is long enough; otherwise the rooms
+  // with the most to gain fold onto two facing walls (deeper, shorter).
+  const folded = new Set<ZoneType>();
+  const fitLen = (z: ZoneType) => (folded.has(z) ? (pr.fit[z]?.len2 ?? pr.fit[z]?.len) : pr.fit[z]?.len) ?? 3;
+  const fDepth = (z: ZoneType) => (folded.has(z) ? (pr.fit[z]?.depth2 ?? pr.fit[z]?.depth) : pr.fit[z]?.depth) ?? 0;
+  const gain = (z: ZoneType) => (pr.fit[z] ? pr.fit[z]!.len - (pr.fit[z]!.len2 ?? pr.fit[z]!.len) : 0);
+  const rowLen = (r: ZoneType[]) => r.reduce((s, z) => s + fitLen(z), 0);
+  let packed = KITCHEN_ROWS.map((row) => row.filter((z) => kitchenAll.some((x) => x.zone === z))).filter((r) => r.length);
+  for (const row of packed) for (const z of [...row].sort((p, q) => gain(q) - gain(p))) if (rowLen(row) > spanMax && pr.fit[z]?.len2) folded.add(z);
+  // Short rows share a band (stores beside prep, prep beside the line), but the pass row stays apart so dish returns never meet the hot line.
+  const passRow = (r: ZoneType[]) => r.some((z) => z === 'pass' || z === 'dishwash' || z === 'packing');
+  for (let i = packed.length - 1; i >= 1; i--) {
+    if (passRow(packed[i]) || passRow(packed[i - 1])) continue;
+    if (rowLen(packed[i - 1]) + rowLen(packed[i]) <= spanMax) packed = [...packed.slice(0, i - 1), [...packed[i - 1], ...packed[i]], ...packed.slice(i + 1)];
+  }
+  const rowDepth = (r: ZoneType[]) => Math.max(4.5, ...r.map(fDepth));
+  const rowsDeep = packed.reduce((s, r) => s + rowDepth(r), 0);
+  // The back-of-house band is as deep as its rooms' equipment needs (receiving at least 5 ft).
+  const hbNeed = bohAll.length ? Math.max(5.5, ...bohAll.map((z) => pr.fit[z.zone]?.depth ?? 0)) : 0;
+  const across = orient === 'back' ? B.h : B.w;
   let ch: number;
   let cw: number;
   if (!dines) {
     // A delivery kitchen: the front is just the pickup counter and rider waiting; the kitchen gets the rest.
     const pickup = pr.zones.filter((z) => frontOnly.has(z.zone)).reduce((t, z) => t + z.sqft, 0);
-    ch = Math.min(deepMax, Math.max(12, (orient === 'back' ? B.h : B.w) - Math.max(8, pickup / spanMax)));
+    ch = Math.max(12, across - Math.max(6, pickup / spanMax));
     cw = spanMax;
   } else {
-    // Deep enough for back of house plus a 5 ft band for each kitchen row.
-    const rowsNeeded = KITCHEN_ROWS.filter((row) => row.some((z) => backItems.some((x) => x.zone === z))).length;
-    ch = Math.min(deepMax, Math.max(6 + rowsNeeded * 5.5, backArea / spanMax));
-    cw = Math.min(spanMax, backArea / ch);
+    // Deep enough for back of house plus each kitchen row (deeper than usual if the equipment needs it,
+    // keeping 12 ft for the dining room); wide enough for the longest row's equipment.
+    const kArea = kitchenAll.reduce((s, z) => s + z.sqft, 0);
+    const bohA = backArea - kArea;
+    const cw0 = Math.max(...packed.map(rowLen), kArea / Math.max(rowsDeep, 1));
+    const hb0 = bohA > 0 ? Math.max(hbNeed, bohA / cw0) : 0;
+    const deepCap = Math.max(deepMax, Math.min(rowsDeep + hbNeed, across - 12));
+    ch = Math.min(deepCap, Math.max(hb0 + rowsDeep, backArea / spanMax));
+    cw = Math.min(spanMax, Math.max(cw0, backArea / ch));
     if (spanMax - cw < 8) cw = spanMax; // no sliver beside the kitchen
   }
   // R: the block in building coordinates.
@@ -246,24 +280,32 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const backRow = backItems.filter((z) => ZONES[z.zone].group === 'back');
   const kitchen = backItems.filter((z) => ZONES[z.zone].group === 'kitchen');
   const bohArea = backRow.reduce((s, z) => s + z.sqft, 0);
-  const hb = bohArea ? Math.min(ch * 0.4, Math.max(6, bohArea / cw)) : 0;
+  // The band takes its rooms' area where the rows leave depth for it, never less than its equipment needs.
+  const hb = bohArea ? Math.min(ch * 0.45, Math.max(hbNeed, Math.min(bohArea / cw, ch - rowsDeep))) : 0;
   const hk = ch - hb;
   if (bohArea) {
     const order = BACK_ORDER.filter((z) => backRow.some((x) => x.zone === z));
     const a = (z: ZoneType) => backRow.find((x) => x.zone === z)!.sqft;
-    // At the service door: receiving, garbage and an inside gas bank, each against the service wall.
-    const door: ZoneType[] = order.filter((z) => z === 'receiving' || z === 'garbage' || z === 'gas_bank');
+    // One band along the service wall: receiving, garbage and an inside gas bank at the door end, then the
+    // staff rooms. Each room is as long as its equipment needs (receiving at least 5 ft for a trolley).
+    const door: ZoneType[] = order.filter((z) => z === 'receiving' || z === 'garbage' || z === 'gas_bank' || z === 'electrical');
     const rest: ZoneType[] = order.filter((z) => !door.includes(z));
-    const doorW = Math.min(cw * (rest.length ? 0.6 : 1), door.reduce((t, z) => t + a(z), 0) / hb);
-    const doorRect: Rect = { x: v.receivingAt === 0 ? 0 : cw - doorW, y: hk, w: doorW, h: hb };
-    const restRect: Rect = { x: v.receivingAt === 0 ? doorW : 0, y: hk, w: cw - doorW, h: hb };
-    // Receiving takes the end of the wall; garbage and an inside gas bank stack beside it (the gas bank on the wall).
-    const end = v.receivingAt === 0 ? -1 : 1;
-    const di: SliceItem[] = door.map((z) => ({ id: z, area: a(z), px: z === 'receiving' ? end : -end, py: z === 'gas_bank' ? 1 : z === 'garbage' ? -1 : 0, minSide: z === 'receiving' ? 5 : 3.5, maxAspect: 3 }));
-    const placed = slice(doorRect, di, 'best');
-    if (rest.length) {
-      const ri: SliceItem[] = rest.map((z, k) => ({ id: z, area: a(z), px: (v.receivingAt === 0 ? -1 : 1) * (1 - (2 * k) / Math.max(1, rest.length - 1)), py: 0, minSide: 3.5, maxAspect: 2.5 }));
-      for (const [id, r] of slice(restRect, ri, 'best')) placed.set(id, r);
+    const minOf = (z: ZoneType) => Math.max(z === 'receiving' ? 5 : z === 'electrical' ? 3 : 3.5, (pr.fit[z]?.depth ?? 0) <= hb + 0.01 ? (pr.fit[z]?.len ?? 0) : (pr.fit[z]?.len2 ?? pr.fit[z]?.len ?? 0));
+    // One strip along the wall when every room gets its minimum length; otherwise the door end is a
+    // strip (receiving at the very end, the gas bank as long as its cylinders) and the staff rooms share the rest.
+    const all = v.receivingAt === 0 ? [...door, ...rest] : [...door, ...rest].reverse();
+    let placed: Map<string, Rect>;
+    if (all.reduce((t, z) => t + minOf(z), 0) <= cw) placed = strip({ x: 0, y: hk, w: cw, h: hb }, all.map((z) => ({ id: z as string, area: a(z) })), all.map(minOf));
+    else {
+      const doorSeq = v.receivingAt === 0 ? door : [...door].reverse();
+      const doorW = Math.min(cw * (rest.length ? 0.6 : 1), Math.max(door.reduce((t, z) => t + minOf(z), 0), door.reduce((t, z) => t + a(z), 0) / hb));
+      const doorRect: Rect = { x: v.receivingAt === 0 ? 0 : cw - doorW, y: hk, w: doorW, h: hb };
+      const restRect: Rect = { x: v.receivingAt === 0 ? doorW : 0, y: hk, w: cw - doorW, h: hb };
+      placed = strip(doorRect, doorSeq.map((z) => ({ id: z as string, area: a(z) })), doorSeq.map(minOf));
+      if (rest.length) {
+        const ri: SliceItem[] = rest.map((z, k) => ({ id: z, area: a(z), px: (v.receivingAt === 0 ? -1 : 1) * (1 - (2 * k) / Math.max(1, rest.length - 1)), py: 0, minSide: 3.5, maxAspect: 2.5 }));
+        for (const [id, r] of slice(restRect, ri, 'best')) placed.set(id, r);
+      }
     }
     for (const [id, r] of placed) {
       zones.push(zone(id, id as ZoneType, toB(r)));
@@ -271,20 +313,18 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
     }
   }
   // Kitchen rows, from the dining edge back. Rows thinner than 5 ft merge with their neighbour.
-  let rows = KITCHEN_ROWS.map((row) => row.filter((z) => kitchen.some((x) => x.zone === z))).filter((r) => r.length);
+  let rows = packed.map((r) => [...r]);
   const rowArea = (r: ZoneType[]) => r.reduce((s, z) => s + kitchen.find((x) => x.zone === z)!.sqft, 0);
   while (rows.length > 1 && rows.length * 4 > hk) {
     // Merge from the back first (stores into prep, then prep into cooking); the pass row merges last.
     const best = Math.max(0, rows.length - 2);
     rows = [...rows.slice(0, best), [...rows[best], ...rows[best + 1]], ...rows.slice(best + 2)];
   }
+  // Each row gets the depth its equipment needs; what is left goes to the rows by area.
   const totalK = rows.reduce((s, r) => s + rowArea(r), 0) || 1;
-  let heights = rows.map((r) => (hk * rowArea(r)) / totalK);
-  const floor = Math.min(4.5, hk / Math.max(1, rows.length));
-  const short = heights.map((h) => h < floor);
-  const extra = heights.reduce((s, h, i) => s + (short[i] ? floor - h : 0), 0);
-  const tall = heights.reduce((s, h, i) => s + (short[i] ? 0 : h), 0) || 1;
-  heights = heights.map((h, i) => (short[i] ? floor : h - (extra * h) / tall));
+  const needD = rows.map(rowDepth);
+  const needSum = needD.reduce((s, d) => s + d, 0);
+  const heights = needSum >= hk ? needD.map((d) => (d * hk) / needSum) : needD.map((d, i) => d + ((hk - needSum) * rowArea(rows[i])) / totalK);
   let y = 0;
   rows.forEach((row, ri) => {
     const h = heights[ri];
@@ -305,7 +345,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
       return { id: z as string, area: kitchen.find((x) => x.zone === z)!.sqft, p };
     });
     items.sort((a, c) => a.p - c.p);
-    for (const [id, r] of strip({ x: 0, y, w: cw, h }, items)) {
+    for (const [id, r] of strip({ x: 0, y, w: cw, h }, items, items.map((i) => fitLen(i.id as ZoneType)))) {
       zones.push(zone(id, id as ZoneType, toB(r)));
       canon.set(id, y + h / 2);
     }
@@ -356,7 +396,8 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
       } else if (dineRects.length) {
         if (Sd) dineRects.push(Sd);
         const main = dineRects.shift()!;
-        const h = Math.min(main.h * 0.4, Math.max(7, rearArea / (main.w * 0.6)));
+        // At least 5 ft deep (a WC and its door), even if that takes the whole depth of a shallow room.
+        const h = Math.min(main.h, Math.max(5, Math.min(main.h * 0.4, Math.max(7, rearArea / (main.w * 0.6)))));
         const w = Math.min(main.w * 0.7, rearArea / h);
         const rr: Rect = { x: entryRight ? main.x : main.x + main.w - w, y: main.y + main.h - h, w, h };
         run(rr, rear);
@@ -488,7 +529,8 @@ export function flowChecks(b: VenueBrief, L: VenueLayout, canon: Map<string, num
   }
 
   // Every room usable: at least 3 ft across (an electrical panel recess, 2.5 ft). The layout squeezes rooms when the space is tight.
-  const cramped = inside.filter((z) => Math.min(z.w, z.h) < (z.zone === 'electrical' ? 2.5 : 3));
+  // (The dining room is one open room drawn as several pieces: a thin piece is just its edge.)
+  const cramped = inside.filter((z) => z.zone !== 'dining' && Math.min(z.w, z.h) < (z.zone === 'electrical' ? 2.5 : 3));
   add('rooms_fit', 'Every room is usable', cramped.length === 0, 'Every room is at least 3 ft across.', `Too tight for ${cramped.map((z) => z.label.toLowerCase()).join(', ')}: fewer seats or a bigger space would free room.`);
 
   if (b.concept.food === 'both' && b.concept.separateVegNonveg) {

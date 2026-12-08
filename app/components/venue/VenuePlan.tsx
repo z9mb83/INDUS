@@ -1,7 +1,9 @@
 'use client';
 
+import type React from 'react';
 import { useAccent } from '../mode/ModeToggle';
 import type { VenueLayout, VenueZone } from '@/lib/venue/layout';
+import type { Furnished, PlacedItem } from '@/lib/venue/furnish';
 
 const S = 10; // px per ft
 const PAD = 26; // px around the plot
@@ -37,14 +39,100 @@ function Label({ z, fontScale, sqft }: { z: VenueZone; fontScale: number; sqft?:
   const showArea = (vertical ? w : h) > fs * 2.6 && sq >= 20;
   return (
     <g transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined} pointerEvents="none">
-      <text x={cx} y={showArea ? cy - fs * 0.15 : cy + fs * 0.35} textAnchor="middle" fontSize={fs} fill="#1d2a24" fontWeight={500}>
+      <text x={cx} y={showArea ? cy - fs * 0.15 : cy + fs * 0.35} textAnchor="middle" fontSize={fs} fill="#1d2a24" fontWeight={500} stroke="#fbfbf8" strokeWidth={3} strokeOpacity={0.85} paintOrder="stroke">
         {text}
       </text>
       {showArea && (
-        <text x={cx} y={cy + fs * 1.05} textAnchor="middle" fontSize={fs * 0.8} fill="#5b6a62" fontFamily="ui-monospace, monospace">
+        <text x={cx} y={cy + fs * 1.05} textAnchor="middle" fontSize={fs * 0.8} fill="#5b6a62" fontFamily="ui-monospace, monospace" stroke="#fbfbf8" strokeWidth={3} strokeOpacity={0.85} paintOrder="stroke">
           {sq} sq ft
         </text>
       )}
+    </g>
+  );
+}
+
+/** Chairs around a table top: along its two long sides, split as evenly as the seats allow (a wheelchair place leaves a gap). */
+function Chairs({ it }: { it: PlacedItem }) {
+  const t = it.top!;
+  const n = it.seats ?? 0;
+  const alongX = t.w >= t.h;
+  const len = alongX ? t.w : t.h;
+  const c = 1.3; // chair, ft
+  const sides = [Math.ceil(n / 2), Math.floor(n / 2)];
+  const out: React.ReactElement[] = [];
+  sides.forEach((k, side) => {
+    for (let i = 0; i < k; i++) {
+      const at = (len * (i + 0.5)) / k - c / 2;
+      const x = alongX ? t.x + at : side === 0 ? t.x - c - 0.25 : t.x + t.w + 0.25;
+      const y = alongX ? (side === 0 ? t.y - c - 0.25 : t.y + t.h + 0.25) : t.y + at;
+      out.push(<rect key={`${side}-${i}`} x={x * S} y={y * S} width={c * S} height={c * S} rx={2.5} fill="#fff" stroke="#9c8a69" strokeWidth={0.9} />);
+    }
+  });
+  return <>{out}</>;
+}
+
+/** Equipment, hoods, tables, stools and parking bays. */
+function Furniture({ f, fontScale }: { f: Furnished; fontScale: number }) {
+  return (
+    <g pointerEvents="visiblePainted">
+      {f.items.map((it) => {
+        const tip = <title>{`${it.name}${it.seats ? ` · ${it.seats} seat${it.seats > 1 ? 's' : ''}` : ''} (${it.w} × ${it.h} ft)`}</title>;
+        if (it.kind === 'car')
+          return (
+            <g key={it.id}>
+              <rect x={it.x * S} y={it.y * S} width={it.w * S} height={it.h * S} fill="none" stroke="#fff" strokeWidth={1.6} />
+              <rect x={(it.x + it.w * 0.18) * S} y={(it.y + it.h * 0.14) * S} width={it.w * 0.64 * S} height={it.h * 0.72 * S} rx={it.w * 0.18 * S} fill="#cdd5cf" stroke="#8d988f" strokeWidth={0.8}>
+                {tip}
+              </rect>
+            </g>
+          );
+        if (it.kind === 'bike')
+          return (
+            <rect key={it.id} x={(it.x + 0.15) * S} y={(it.y + 0.15) * S} width={(it.w - 0.3) * S} height={(it.h - 0.3) * S} rx={3} fill="#dfe5e0" stroke="#8d988f" strokeWidth={0.8}>
+              {tip}
+            </rect>
+          );
+        if (it.kind === 'stool')
+          return (
+            <circle key={it.id} cx={(it.x + it.w / 2) * S} cy={(it.y + it.h / 2) * S} r={(it.w / 2) * S} fill="#fff" stroke="#9c8a69" strokeWidth={0.9}>
+              {tip}
+            </circle>
+          );
+        if (it.kind === 'table' && it.top)
+          return (
+            <g key={it.id}>
+              <Chairs it={it} />
+              <rect x={it.top.x * S} y={it.top.y * S} width={it.top.w * S} height={it.top.h * S} rx={2} fill="#efe4cf" stroke={it.accessible ? '#2f6fb5' : '#9c8a69'} strokeWidth={it.accessible ? 1.6 : 1}>
+                {tip}
+              </rect>
+              {it.accessible && (
+                <text x={(it.top.x + it.top.w / 2) * S} y={(it.top.y + it.top.h / 2) * S + 4} textAnchor="middle" fontSize={11} fill="#2f6fb5" pointerEvents="none">
+                  ♿
+                </text>
+              )}
+            </g>
+          );
+        // Equipment: cooking items warm, refrigeration cool, the rest steel.
+        const cooking = it.hood;
+        const cold = /fridge|freezer|chiller|walk-in|cooler|ice/i.test(it.name);
+        const big = it.w * S > 34 && it.h * S > 16;
+        return (
+          <g key={it.id}>
+            <rect x={it.x * S} y={it.y * S} width={it.w * S} height={it.h * S} fill={cooking ? '#f4c98f' : cold ? '#d8e7ee' : '#f7f7f4'} stroke={cooking ? '#a4621c' : cold ? '#5f8798' : '#7d8a82'} strokeWidth={0.9}>
+              {tip}
+            </rect>
+            {big && (
+              <text x={(it.x + it.w / 2) * S} y={(it.y + it.h / 2) * S + 3} textAnchor="middle" fontSize={7.5 * fontScale} fill="#45524b" pointerEvents="none">
+                {it.name.split(/[,(]/)[0].slice(0, Math.floor((it.w * S) / (4.3 * fontScale)))}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {/* Hoods hang overhead: dashed. */}
+      {f.hoods.map((h, i) => (
+        <rect key={`hood-${i}`} x={h.x * S} y={h.y * S} width={h.w * S} height={h.h * S} fill="none" stroke="#a4621c" strokeWidth={1.4} strokeDasharray="5 3" pointerEvents="none" />
+      ))}
     </g>
   );
 }
@@ -67,7 +155,7 @@ function Arrowed({ pts, color, dash, id }: { pts: [number, number][]; color: str
 }
 
 /** The 2D plan of a venue: site, zones by group, doors, and the food and dish routes. */
-export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabel }: { layout: VenueLayout; guestSide: 'N' | 'E' | 'S' | 'W'; showFlow?: boolean; roadLabel?: string }) {
+export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabel, furnished, showItems = true }: { layout: VenueLayout; guestSide: 'N' | 'E' | 'S' | 'W'; showFlow?: boolean; roadLabel?: string; furnished?: Furnished | null; showItems?: boolean }) {
   const accent = useAccent();
   const { W, D } = layout.plot;
   const B = layout.building;
@@ -123,6 +211,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
             </g>
           );
         })}
+        {furnished && showItems && <Furniture f={furnished} fontScale={fontScale} />}
         {/* Labels on top */}
         {layout.zones.filter((z) => z.zone !== 'dining' || z.id === 'dining').map((z) => (
           <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === 'dining' ? diningTotal : undefined} />

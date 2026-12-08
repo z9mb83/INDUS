@@ -1,4 +1,4 @@
-import { CUISINE_STATIONS, EQUIPMENT_BY_ID } from './equipment';
+import { CUISINE_STATIONS, EQUIPMENT_BY_ID, type Equipment } from './equipment';
 import { CUISINE_LABEL, VENUES, ZONES, type VenueBrief, type ZoneType } from './types';
 
 /**
@@ -31,6 +31,8 @@ export interface Program {
   back: number;
   washrooms: { men: number; women: number; accessible: number; staff: number };
   parking: { cars: number; twoWheelers: number; carsMin: number; twoWheelersMin: number; sqft: number; note: string };
+  /** The floor each zone's equipment needs (wall run and depth from the wall), for the layout's rows. */
+  fit: Partial<Record<ZoneType, ZoneFit>>;
   /** Guests (or delivery orders) on a normal day. */
   coversPerDay: number;
   /** Equipment ids the equipment agent starts from. */
@@ -64,8 +66,6 @@ export const RATES = {
   deliveryShare: { cafe: 25, qsr: 40, casual_dining: 20, cloud_kitchen: 100, fine_dining: 0, bar: 5, food_court: 15, banquet: 0 },
   carPerSeats: 10,
   twoWheelerPerSeats: 5,
-  surfaceCarSqft: 270, // bay plus a share of the aisle
-  twoWheelerSqft: 22,
   ordersPerCookPerDay: 10, // cloud kitchen output
 } as const;
 
@@ -83,8 +83,9 @@ export function starterKit(b: VenueBrief): string[] {
   const c = b.concept;
   const k = b.kitchen;
   const ids: string[] = [];
-  for (const cu of c.cuisines) ids.push(...CUISINE_STATIONS[cu]);
-  if (k.tandoor) ids.push(...CUISINE_STATIONS.tandoor);
+  // One tandoor: the gas one (a clay tandoor needs a charcoal permit most cities no longer give).
+  for (const cu of c.cuisines) ids.push(...CUISINE_STATIONS[cu].filter((id) => id !== 'tandoor-clay'));
+  if (k.tandoor) ids.push('tandoor-gas');
   if (k.bakery) ids.push(...CUISINE_STATIONS.bakery);
   if (k.pizzaOven) ids.push(...CUISINE_STATIONS.pizza);
   const big = k.menu === 'large';
@@ -105,7 +106,7 @@ export function starterKit(b: VenueBrief): string[] {
   if (c.service === 'table') ids.push(small ? 'pass-4' : 'pass-6', 'side-station', 'kds');
   if (c.service === 'buffet') ids.push('buffet-hot-8', 'buffet-cold-6', 'sneeze-guard');
   if (c.service === 'counter' || c.service === 'self') ids.push('display-counter-4', 'pickup-shelf');
-  if (c.alcohol) ids.push('bar-counter-12', 'back-bar-8', 'ice-machine-50', 'bottle-cooler-2', 'glasswasher', 'beer-tap', 'keg-cooler');
+  if (c.alcohol && c.service !== 'delivery') ids.push('bar-counter-12', 'back-bar-8', 'ice-machine-50', 'bottle-cooler-2', 'glasswasher', 'beer-tap', 'keg-cooler');
   if (k.delivery) ids.push('packing-table', 'packaging-rack', 'heat-sealer', 'rider-bench');
   if (b.seating.waiting) ids.push('wait-bench');
   if (c.service === 'table' || b.seating.waiting) ids.push('host-stand');
@@ -117,8 +118,142 @@ export function starterKit(b: VenueBrief): string[] {
   return [...new Set(ids)].filter((id) => EQUIPMENT_BY_ID.has(id));
 }
 
-/** Work out the space program and the money for a brief. */
-export function planProgram(b: VenueBrief): Program {
+/** Where an item goes when its own zone is not in this plan. */
+export const STAND_IN: Partial<Record<ZoneType, ZoneType[]>> = {
+  tandoor: ['hot_line'],
+  bakery: ['prep', 'prep_veg', 'hot_line'],
+  prep: ['prep_veg', 'prep_nonveg', 'hot_line'],
+  prep_veg: ['prep'],
+  prep_nonveg: ['prep', 'prep_veg'],
+  pass: ['packing', 'hot_line'],
+  packing: ['pass', 'dry_store'],
+  cold_store: ['dry_store', 'prep'],
+  dry_store: ['cold_store', 'receiving'],
+  dishwash: ['prep', 'pass'],
+  billing: ['entrance', 'waiting'],
+  bar: ['dining'],
+  waiting: ['entrance', 'dining'],
+  rider_waiting: ['entrance', 'receiving', 'packing'],
+  receiving: ['dry_store'],
+  office: ['staff_room'],
+  staff_room: ['office', 'receiving'],
+  garbage: ['service_yard', 'receiving'],
+  gas_bank: ['service_yard', 'receiving'],
+  entrance: ['waiting', 'billing'],
+  service_corridor: ['dry_store', 'receiving', 'dishwash'],
+};
+
+/** Spots the plan draws; everything else sits on a counter, hangs overhead or is counted only. */
+const DRAWN_SPOTS = new Set(['hood_line', 'wall', 'island', 'under_counter', 'floor', 'room', 'outside']);
+const NOT_DRAWN = new Set(['exhaust-fan', 'fresh-air', 'suppression', 'ext-k', 'ext-abc', 'fire-blanket', 'gas-detector', 'insect-killer', 'air-curtain', 'heat-lamps', 'menu-board', 'gas-manifold', 'high-chair', 'rack-cold', 'spice-rack-steel', 'utensil-rack', 'kds', 'grease-trap']);
+/** Is a kit item drawn on the plan with its own footprint? (Tables and chairs are placed by the seating agent.) */
+export function isDrawn(x: Equipment): boolean {
+  if (NOT_DRAWN.has(x.id) || x.id.startsWith('hood-') || !DRAWN_SPOTS.has(x.spot)) return false;
+  return !(x.group === 'Seating' && (x.zone === 'dining' || x.zone === 'outdoor_seating' || x.zone === 'private_dining'));
+}
+
+/** The zone a kit item goes to among those present (the `k`-th prep item alternates between veg and non-veg prep). */
+export function zoneFor(x: Equipment, has: (z: ZoneType) => boolean, k = 0): ZoneType | null {
+  if (x.id === 'meat-table' && has('prep_nonveg')) return 'prep_nonveg';
+  if (x.zone === 'prep' && has('prep_veg') && has('prep_nonveg')) return k % 2 ? 'prep_nonveg' : 'prep_veg';
+  for (const z of [x.zone, ...(STAND_IN[x.zone] ?? [])]) if (has(z)) return z;
+  return null;
+}
+
+/** The order items are placed in: the cooking line first, then the biggest pieces. */
+export function inPlacementOrder(xs: Equipment[]): Equipment[] {
+  return [...xs.filter((x) => x.spot === 'hood_line'), ...xs.filter((x) => x.spot !== 'hood_line').sort((p, q) => q.w * q.d - p.w * p.d)];
+}
+
+/** Zones whose items stand in one line under the hood (never split across two walls). */
+export const LINE_ZONES = new Set<ZoneType>(['hot_line', 'tandoor', 'bakery']);
+
+export interface ZoneFit {
+  /** Wall run and depth from the wall (item plus working space), with everything along one wall. */
+  len: number;
+  depth: number;
+  /** The same folded onto two facing walls that share one working aisle (null where it does not pay). */
+  len2: number | null;
+  depth2: number | null;
+  /** Floor for the smaller of the two, sq ft. */
+  area: number;
+}
+
+/**
+ * The floor a zone's equipment needs. A cooking line keeps every hood item on one wall; anything
+ * else in it can face the line across the aisle. A walk-in cold room opens onto the next room, so it
+ * keeps no working space of its own.
+ */
+export function equipmentFit(items: Equipment[], zone: ZoneType): ZoneFit | null {
+  if (!items.length) return null;
+  const clearOf = (x: Equipment) => (x.spot === 'room' ? 0 : x.clear);
+  const run = (xs: Equipment[]) => xs.reduce((s, x) => s + x.w, 0);
+  const deep = (xs: Equipment[]) => (xs.length ? Math.max(...xs.map((x) => x.d)) : 0);
+  const len = run(items) + 0.5;
+  const clear = Math.max(...items.map(clearOf));
+  const depth = Math.max(...items.map((x) => x.d + clearOf(x)));
+  let len2: number | null = null;
+  let depth2: number | null = null;
+  if (LINE_ZONES.has(zone)) {
+    const hood = items.filter((x) => x.hood);
+    const rest = items.filter((x) => !x.hood);
+    if (hood.length && rest.length) ((len2 = Math.max(run(hood), run(rest)) + 0.5), (depth2 = deep(hood) + deep(rest) + clear));
+  } else if (items.length > 1 && len > 8) {
+    len2 = Math.max(Math.max(...items.map((x) => x.w)), run(items) / 2) * 1.15 + 1;
+    depth2 = 2 * deep(items) + clear;
+  }
+  if (depth2 !== null && depth2 > 12) len2 = depth2 = null;
+  const area = Math.round(Math.min(len * depth, len2 !== null && depth2 !== null ? len2 * depth2 : Infinity));
+  return { len, depth, len2, depth2, area };
+}
+
+/** Where the parking goes: as asked, except that a delivery kitchen's riders park by the road at the pickup. */
+export function parkingWhere(b: VenueBrief): VenueBrief['guests']['parking']['where'] {
+  const dines = VENUES[b.concept.venue].sqftPerSeat[0] > 0 && b.concept.service !== 'delivery';
+  return dines || b.guests.parking.where === 'basement' ? b.guests.parking.where : 'front';
+}
+
+/** Car and two-wheeler bays: 2.5 × 5 m bays, a 6 m drive aisle; two-wheeler bays 0.9 × 2 m. */
+export const BAY = { w: 8.2, d: 16.4, aisle: 20 } as const;
+export const BIKE = { w: 3, d: 6.5 } as const;
+
+export interface ParkingRow {
+  kind: 'car' | 'bike' | 'aisle';
+  /** Offset from the strip's road-side (or building-side) edge, ft. */
+  off: number;
+  depth: number;
+}
+
+/**
+ * Parking laid out in a strip `len` ft long. Beside the road, one row of cars noses straight in;
+ * anywhere else a drive aisle runs along the bays. Two-wheelers take leftover car bays (four to a
+ * bay), then a strip of their own. Returns the rows in order and the depth the strip needs.
+ */
+export function parkingPlan(len: number, cars: number, bikes: number, roadside: boolean): { rows: ParkingRow[]; depth: number; perRow: number; bikesPerRow: number } {
+  const perRow = Math.max(0, Math.floor(len / BAY.w));
+  const bikesPerRow = Math.max(0, Math.floor(len / BIKE.w));
+  const rows: ParkingRow[] = [];
+  let at = 0;
+  const push = (kind: ParkingRow['kind'], depth: number) => (rows.push({ kind, off: at, depth }), (at += depth));
+  const carRows = cars <= 0 || perRow === 0 ? 0 : cars <= perRow ? 1 : 2;
+  if (carRows === 1) {
+    if (roadside) push('car', BAY.d);
+    else (push('aisle', BAY.aisle), push('car', BAY.d));
+  } else if (carRows === 2) (push('car', BAY.d), push('aisle', BAY.aisle), push('car', BAY.d));
+  const spare = Math.max(0, carRows * perRow - cars);
+  const bikesLeft = Math.max(0, bikes - spare * 4);
+  if (bikesLeft > 0 && bikesPerRow > 0) {
+    const n = Math.min(2, Math.ceil(bikesLeft / bikesPerRow));
+    for (let i = 0; i < n; i++) push('bike', BIKE.d);
+  }
+  return { rows, depth: Math.round(at * 10) / 10, perRow, bikesPerRow };
+}
+
+/**
+ * Work out the space program and the money for a brief. `seatsCap` is what the seating agent found
+ * really fits at table sizes (see `planVenue`); the program then plans for that many.
+ */
+export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Program {
   const v = VENUES[b.concept.venue];
   const warnings: string[] = [];
   const dines = v.sqftPerSeat[0] > 0 && b.concept.service !== 'delivery';
@@ -144,14 +279,19 @@ export function planProgram(b: VenueBrief): Program {
     cars: dines && !inBuilding ? Math.ceil(seatsN / RATES.carPerSeats) : 0,
     two: inBuilding ? 0 : (dines ? Math.ceil(seatsN / RATES.twoWheelerPerSeats) : 0) + (b.kitchen.delivery ? 4 : 0), // + riders
   });
+  const where = parkingWhere(b);
   const parkingFor = (seatsN: number) => {
     if (inBuilding || !p.on) return { cars: 0, two: 0, sqft: 0, capped: false };
     const m = minimums(seatsN);
     const cars = Math.max(p.cars ?? m.cars, 0);
     const two = Math.max(p.twoWheelers ?? m.two, 0);
-    const raw = p.where === 'basement' ? 0 : cars * RATES.surfaceCarSqft + two * RATES.twoWheelerSqft;
-    const cap = Math.round(footprint * 0.6);
-    return { cars, two, sqft: Math.min(raw, cap), capped: raw > cap };
+    if (where === 'basement') return { cars, two, sqft: 0, capped: false };
+    // Real bay geometry along the strip the layout will give it: the frontage for front or back parking, the plot depth for side parking.
+    const len = where === 'side' ? b.site.depth : b.site.width;
+    const across = where === 'side' ? b.site.width : b.site.depth;
+    const depth = parkingPlan(len, cars, two, where === 'front').depth;
+    const cap = across * 0.6;
+    return { cars, two, sqft: Math.round(Math.min(depth, cap) * len), capped: depth > cap };
   };
 
   // Usable area: the ground loses the parking and the outdoor seating, upper floors lose a stair.
@@ -159,6 +299,9 @@ export function planProgram(b: VenueBrief): Program {
   const usableFor = (seatsN: number) => Math.round(Math.max(0, footprint - (inBuilding ? 0 : parkingFor(seatsN).sqft + outdoorSqft)) + upper);
 
   const staff = b.kitchen.staffPerShift;
+  // The floor the equipment needs, by zone (filled in below, once the zones are known).
+  const fit: Program['fit'] = {};
+  const atLeast = (z: ZoneType, sqft: number) => Math.max(sqft, fit[z]?.area ?? 0);
   const back = (seatsN: number): ZoneArea[] => {
     // A food-court stall shares the mall's back of house.
     if (b.concept.venue === 'food_court') return b.kitchen.gas === 'lpg' ? [{ zone: 'gas_bank', sqft: 15 }] : [];
@@ -173,8 +316,7 @@ export function planProgram(b: VenueBrief): Program {
     if (b.kitchen.garbageRoom) z.push({ zone: 'garbage', sqft: 40 });
     if (b.kitchen.gas === 'lpg') z.push({ zone: 'gas_bank', sqft: 30 });
     if (b.kitchen.delivery) z.push({ zone: 'rider_waiting', sqft: 40 });
-    if (b.site.serviceSide) z.push({ zone: 'service_corridor', sqft: Math.round(b.site.depth * 3.5) });
-    return z;
+    return z.map((x) => ({ ...x, sqft: atLeast(x.zone, x.sqft) }));
   };
   const front = (seatsN: number): ZoneArea[] => {
     if (!dines) return [];
@@ -189,14 +331,40 @@ export function planProgram(b: VenueBrief): Program {
     if (b.seating.waiting) z.push({ zone: 'waiting', sqft: Math.max(60, Math.round(seatsN * 0.8)) });
     if (b.concept.alcohol) z.push({ zone: 'bar', sqft: 200 });
     if (b.seating.privateDining.on) z.push({ zone: 'private_dining', sqft: b.seating.privateDining.seats * 20 });
-    return z;
+    return z.map((x) => ({ ...x, sqft: atLeast(x.zone, x.sqft) }));
   };
   const sum = (z: ZoneArea[]) => z.reduce((t, x) => t + x.sqft, 0);
   const netFor = (seatsN: number) => usableFor(seatsN) * 0.9; // walls and circulation
 
-  // A kitchen has a working minimum whatever the seats: a hot line, a wash-up and a store.
+  // The kitchen's rooms, with their usual shares of the kitchen.
+  const kShares: [ZoneType, number][] = [['hot_line', b.kitchen.tandoor ? 0.26 : 0.32]];
+  if (b.kitchen.tandoor) kShares.push(['tandoor', 0.08]);
+  if (b.kitchen.bakery) kShares.push(['bakery', 0.1]);
+  if (b.concept.food === 'both' && b.concept.separateVegNonveg) kShares.push(['prep_veg', 0.12], ['prep_nonveg', 0.1]);
+  else kShares.push(['prep', 0.18]);
+  kShares.push(['cold_store', b.kitchen.coldStore === 'walk_in' ? 0.12 : 0.07], ['dry_store', 0.08], ['dishwash', 0.1]);
+  if (b.concept.service === 'table') kShares.push(['pass', 0.05]);
+  if (b.kitchen.delivery) kShares.push(['packing', b.concept.service === 'delivery' ? 0.12 : 0.06]);
+
+  // The equipment sets each room's floor: every drawn kit item goes to its zone, with its working space.
+  const kit = starterKit(b);
+  const present = new Set<ZoneType>([...kShares.map(([z]) => z), ...front(0).map((z) => z.zone), ...back(0).map((z) => z.zone), ...(dines ? (['dining'] as ZoneType[]) : [])]);
+  if (!inBuilding) present.add('service_yard');
+  const byZone = new Map<ZoneType, Equipment[]>();
+  let prepK = 0;
+  for (const x of inPlacementOrder(kit.map((id) => EQUIPMENT_BY_ID.get(id)!).filter((x) => x && isDrawn(x)))) {
+    const z = zoneFor(x, (q) => present.has(q), x.zone === 'prep' ? prepK++ : 0);
+    if (z) byZone.set(z, [...(byZone.get(z) ?? []), x]);
+  }
+  for (const [z, xs] of byZone) {
+    const f = equipmentFit(xs, z);
+    if (f) fit[z] = f;
+  }
+  const kitchenNeed = Math.round(kShares.reduce((s, [z]) => s + (fit[z]?.area ?? 0), 0) * 1.1);
+
+  // A kitchen has a working minimum whatever the seats (a hot line, a wash-up and a store), and never less than its equipment needs.
   const kitchenMin = { small: 150, medium: 250, large: 400 }[b.kitchen.menu];
-  const kitchenFor = (seatsN: number) => Math.max(kitchenMin, Math.round(seatsN * spp * ks));
+  const kitchenFor = (seatsN: number) => Math.max(kitchenMin, kitchenNeed, Math.round(seatsN * spp * ks));
   const need = (seatsN: number) => seatsN * spp + kitchenFor(seatsN) + sum(front(seatsN)) + sum(back(seatsN));
 
   // Seats that fit: the most seats whose dining, kitchen, rooms (and their parking) fit.
@@ -205,8 +373,10 @@ export function planProgram(b: VenueBrief): Program {
     seatsFit = Math.max(0, Math.floor(netFor(0) / (spp * (1 + ks))));
     while (seatsFit > 0 && need(seatsFit) > netFor(seatsFit)) seatsFit--;
   }
+  const capped = opts.seatsCap !== undefined && opts.seatsCap < seatsFit;
+  if (capped) seatsFit = Math.max(0, opts.seatsCap!);
   const asked = b.seating.seats;
-  if (dines && asked !== null && asked > seatsFit) warnings.push(`${asked} seats asked, but about ${seatsFit} fit with this kitchen, these rooms and their parking. The plan will show ${seatsFit} unless the space grows.`);
+  if (dines && asked !== null && asked > seatsFit) warnings.push(`${asked} seats asked, but ${capped ? '' : 'about '}${seatsFit} fit ${capped ? 'at real table sizes in the dining room this kitchen and these rooms leave' : 'with this kitchen, these rooms and their parking'}. The plan shows ${seatsFit} unless the space grows.`);
   const seatsPlanned = dines ? Math.min(asked ?? seatsFit, seatsFit) : 0;
 
   // Parking for the seats planned.
@@ -221,9 +391,9 @@ export function planProgram(b: VenueBrief): Program {
     note = min.cars > 0 ? `No parking planned. Most cities ask for about ${min.cars} car spaces for this many seats: the checks will flag it.` : 'No parking planned.';
     if (min.cars > 0) warnings.push(note);
   } else {
-    note = p.where === 'basement' ? 'In a basement: no ground lost, but ramps and ventilation add cost.' : `${p.where[0].toUpperCase()}${p.where.slice(1)} of the plot${p.valet ? ', with a valet drop-off' : ''}.`;
+    note = where === 'basement' ? 'In a basement: no ground lost, but ramps and ventilation add cost.' : !dines ? 'Riders park by the road at the pickup counter.' : `${where[0].toUpperCase()}${where.slice(1)} of the plot${p.valet ? ', with a valet drop-off' : ''}.`;
     if (p.cars !== null && p.cars < min.cars) warnings.push(`${p.cars} car spaces is below the usual minimum of ${min.cars} for this many seats.`);
-    if (park.capped) warnings.push('Surface parking would take more than 60% of the plot. Showing it at that limit; consider a basement or fewer spaces.');
+    if (park.capped) warnings.push('The parking rows and their drive aisle would take more than 60% of the plot. Showing what fits; consider a basement or fewer spaces.');
   }
   if (!inBuilding && outdoorSqft + parkSqft > footprint * 0.7) warnings.push('Parking and outdoor seating leave little room for the building.');
 
@@ -231,24 +401,18 @@ export function planProgram(b: VenueBrief): Program {
   const frontZ = front(seatsPlanned);
   const backZ = back(seatsPlanned);
   const dining = Math.round(seatsPlanned * spp);
-  const kitchenTotal = dines ? kitchenFor(seatsPlanned) : Math.round(Math.max(0, net - sum(backZ)) * 0.9);
-  const kz: ZoneArea[] = [];
-  const share = (zone: ZoneType, f: number) => kz.push({ zone, sqft: Math.round(kitchenTotal * f) });
-  share('hot_line', b.kitchen.tandoor ? 0.26 : 0.32);
-  if (b.kitchen.tandoor) share('tandoor', 0.08);
-  if (b.kitchen.bakery) share('bakery', 0.1);
-  if (b.concept.food === 'both' && b.concept.separateVegNonveg) {
-    share('prep_veg', 0.12);
-    share('prep_nonveg', 0.1);
-  } else share('prep', 0.18);
-  share('cold_store', b.kitchen.coldStore === 'walk_in' ? 0.12 : 0.07);
-  share('dry_store', 0.08);
-  share('dishwash', 0.1);
-  if (b.concept.service === 'table') share('pass', 0.05);
-  if (b.kitchen.delivery) share('packing', b.concept.service === 'delivery' ? 0.12 : 0.06);
-  // The shares are proportions: scale them so the kitchen rooms add up to the kitchen.
-  const kzSum = kz.reduce((t, z) => t + z.sqft, 0) || 1;
-  for (const z of kz) z.sqft = Math.max(1, Math.round((z.sqft * kitchenTotal) / kzSum));
+  const kitchenTotal = dines ? kitchenFor(seatsPlanned) : Math.max(kitchenNeed, Math.round(Math.max(0, net - sum(backZ)) * 0.9));
+  // Rooms take their shares of the kitchen; a room whose equipment needs more takes it from the rooms with room to spare.
+  const shareSum = kShares.reduce((t, [, f]) => t + f, 0);
+  let areas = kShares.map(([, f]) => (kitchenTotal * f) / shareSum);
+  const needs = kShares.map(([z]) => fit[z]?.area ?? 0);
+  for (let pass = 0; pass < 4; pass++) {
+    const short = areas.reduce((t, a, i) => t + Math.max(0, needs[i] - a), 0);
+    if (short <= 0.5) break;
+    const spare = areas.reduce((t, a, i) => t + Math.max(0, a - needs[i]), 0) || 1;
+    areas = areas.map((a, i) => (a < needs[i] ? needs[i] : a - (short * (a - needs[i])) / spare));
+  }
+  const kz: ZoneArea[] = kShares.map(([zone], i) => ({ zone, sqft: Math.max(1, Math.round(areas[i])) }));
   const zones: ZoneArea[] = [...(dining ? [{ zone: 'dining' as const, sqft: dining }] : []), ...frontZ, ...kz, ...backZ];
   if (outdoorSeats) zones.push({ zone: 'outdoor_seating', sqft: outdoorSqft });
   if (parkSqft) zones.push({ zone: 'parking', sqft: parkSqft });
@@ -272,7 +436,6 @@ export function planProgram(b: VenueBrief): Program {
 
   // Money.
   const tier = b.money.fitout === 'economy' ? 0 : b.money.fitout === 'standard' ? 1 : 2;
-  const kit = starterKit(b);
   const equipment = kit.reduce((s, id) => s + (EQUIPMENT_BY_ID.get(id)?.cost[tier] ?? 0), 0);
   const indoor = zones.filter((z) => ZONES[z.zone].group !== 'site').reduce((s, z) => s + z.sqft, 0);
   const fitout = Math.round(indoor * RATES.fitoutPerSqft[b.money.fitout]);
@@ -302,6 +465,7 @@ export function planProgram(b: VenueBrief): Program {
     back: group('back'),
     washrooms: washroomsFor(seatsPlanned, staff),
     parking: { cars: park.cars, twoWheelers: park.two, carsMin: min.cars, twoWheelersMin: min.two, sqft: parkSqft, note },
+    fit,
     coversPerDay,
     kit,
     money: {
