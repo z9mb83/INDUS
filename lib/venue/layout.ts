@@ -1,0 +1,527 @@
+import type { Rect } from '../schema';
+import { area, center, subtract, EPS } from '../solver/geometry';
+import { slice, type SliceItem, type Strategy } from '../solver/slicing';
+import { planProgram, type Program } from './program';
+import { ZONES, type VenueBrief, type ZoneGroup, type ZoneType } from './types';
+
+/**
+ * The layout agent for food outlets (docs/phase-3-hospitality-plan.md, 3a.4): places the zones
+ * of the space program on the site with the flow rules.
+ *
+ * The plan is drawn in a local frame, in feet: the guest road runs along the top (y = 0), x runs
+ * across the frontage. `guestSide` says which compass side the top is.
+ *
+ * - On a plot, the outside comes first: parking, drop-off, outdoor seating and a service yard
+ *   (with the gas bank) take strips along the plot edges; the building is the rectangle left.
+ * - The kitchen and back of house form one block against the service entrance. Inside it, rows run
+ *   one way from the service wall to the dining room: back of house and receiving, stores, prep,
+ *   the hot line, then the pass and the dish return. The food flow is right by construction.
+ * - The front of house fills the rest, cut with the home solver's slicing so each zone lands near
+ *   where it belongs (entrance on the road, washrooms off the dining room).
+ * - Several variants are tried; the one that passes the most flow checks, with the best shapes, wins.
+ */
+
+export interface VenueZone extends Rect {
+  id: string;
+  zone: ZoneType;
+  label: string;
+  group: ZoneGroup;
+  /** Outside the building (site). */
+  outside: boolean;
+}
+
+export interface VenueDoor {
+  kind: 'guest' | 'service';
+  x: number;
+  y: number;
+  /** Which edge of the building it sits on, in the local frame. */
+  edge: 'top' | 'bottom' | 'left' | 'right';
+  width: number;
+}
+
+export interface FlowCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface VenueLayout {
+  plot: { W: number; D: number };
+  building: Rect;
+  zones: VenueZone[];
+  doors: VenueDoor[];
+  checks: FlowCheck[];
+  /** The food route, as zone centres in order: receiving → stores → prep → hot line → pass → dining. */
+  foodRoute: [number, number][];
+  /** The dirty-dish route: dining → dishwashing. */
+  dishRoute: [number, number][];
+  /** Where the service side is, relative to the road: behind, or to the left or right. */
+  service: 'back' | 'left' | 'right' | null;
+  variant: string;
+  score: number;
+}
+
+type Rel = 'back' | 'left' | 'right';
+const OPP = { N: 'S', S: 'N', E: 'W', W: 'E' } as const;
+const RIGHT_OF = { N: 'E', E: 'S', S: 'W', W: 'N' } as const;
+
+/** Where a compass side is, seen on a plan drawn with the guest road at the top. */
+export function relSide(side: 'N' | 'E' | 'S' | 'W', guest: 'N' | 'E' | 'S' | 'W'): Rel | 'front' {
+  if (side === guest) return 'front';
+  if (side === OPP[guest]) return 'back';
+  return side === RIGHT_OF[guest] ? 'right' : 'left';
+}
+
+/** Minimum short side of a zone, ft (a working minimum, not a rule). */
+const MIN_SIDE: Partial<Record<ZoneType, number>> = { dining: 10, hot_line: 6, pass: 4, dishwash: 5, washroom_men: 5, washroom_women: 5, washroom_accessible: 5, staff_room: 6, private_dining: 9, bar: 6, parking: 9 };
+const minSide = (z: ZoneType) => MIN_SIDE[z] ?? 4;
+
+const KITCHEN_ROWS: ZoneType[][] = [
+  ['pass', 'dishwash', 'packing'], // faces the dining room
+  ['hot_line', 'tandoor', 'bakery'],
+  ['prep', 'prep_veg', 'prep_nonveg'],
+  ['cold_store', 'dry_store'], // next to receiving
+];
+const BACK_ORDER: ZoneType[] = ['receiving', 'garbage', 'gas_bank', 'electrical', 'office', 'staff_toilet', 'staff_room', 'rider_waiting'];
+
+interface Variant {
+  frontStrategy: Strategy;
+  blockAt: 0 | 1; // which end of the service wall the kitchen block sits at, when it does not span it
+  receivingAt: 0 | 1; // which end of the service wall receiving sits at
+  entranceAway: boolean; // entrance away from the kitchen side, or centred
+}
+
+interface Build {
+  layout: VenueLayout;
+  canon: Map<string, number>; // zone id → distance from the dining-facing edge of the kitchen block (row order)
+}
+
+const label = (z: ZoneType) => ZONES[z].label;
+
+function zone(id: string, z: ZoneType, r: Rect, outside = false): VenueZone {
+  return { id, zone: z, label: label(z), group: ZONES[z].group, outside, x: round1(r.x), y: round1(r.y), w: round1(r.w), h: round1(r.h) };
+}
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Shares of a length in proportion to areas, each at least `min` where the length allows. */
+function shares(len: number, areas: number[], min: number): number[] {
+  const total = areas.reduce((s, a) => s + a, 0) || 1;
+  let w = areas.map((a) => (len * a) / total);
+  if (min * areas.length > len) return w;
+  for (let pass = 0; pass < 3; pass++) {
+    const low = w.map((x) => x < min);
+    const need = w.reduce((s, x, i) => s + (low[i] ? min - x : 0), 0);
+    if (need <= 0) break;
+    const rest = w.reduce((s, x, i) => s + (low[i] ? 0 : x - min), 0) || 1;
+    w = w.map((x, i) => (low[i] ? min : x - (need * (x - min)) / rest));
+  }
+  return w;
+}
+
+/** Cut a band into pieces along x (or along y for a column), in order, in proportion to their areas. */
+function strip(r: Rect, items: { id: string; area: number }[], min = 3, column = false): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  const w = shares(column ? r.h : r.w, items.map((i) => i.area), min);
+  let at = column ? r.y : r.x;
+  items.forEach((i, k) => {
+    out.set(i.id, column ? { x: r.x, y: at, w: r.w, h: w[k] } : { x: at, y: r.y, w: w[k], h: r.h });
+    at += w[k];
+  });
+  return out;
+}
+
+function build(b: VenueBrief, pr: Program, v: Variant): Build {
+  const W = b.site.width;
+  const D = b.site.depth;
+  const onPlot = b.site.kind === 'plot';
+  const svc: Rel | null = b.site.serviceSide ? (relSide(b.site.serviceSide, b.site.guestSide) as Rel) : null;
+  const sqft = (z: ZoneType) => pr.zones.filter((x) => x.zone === z).reduce((s, x) => s + x.sqft, 0);
+  const has = (z: ZoneType) => sqft(z) > 0;
+  const zones: VenueZone[] = [];
+  const dines = pr.seats > 0;
+
+  // ── The site: strips along the plot edges.
+  let B: Rect = { x: 0, y: 0, w: W, h: D };
+  const gasOutside = onPlot && has('gas_bank');
+  if (onPlot) {
+    const park = sqft('parking');
+    const drop = sqft('drop_off');
+    const out = sqft('outdoor_seating');
+    const yard = has('service_yard') || gasOutside ? Math.max(sqft('service_yard'), 60) + (gasOutside ? sqft('gas_bank') : 0) : 0;
+    const where = b.guests.parking.where;
+    const cut = (edge: 'top' | 'bottom' | 'left' | 'right', depth: number): Rect => {
+      const d = Math.min(depth, (edge === 'top' || edge === 'bottom' ? B.h : B.w) * 0.6);
+      let r: Rect;
+      if (edge === 'top') ((r = { x: B.x, y: B.y, w: B.w, h: d }), (B = { ...B, y: B.y + d, h: B.h - d }));
+      else if (edge === 'bottom') ((r = { x: B.x, y: B.y + B.h - d, w: B.w, h: d }), (B = { ...B, h: B.h - d }));
+      else if (edge === 'left') ((r = { x: B.x, y: B.y, w: d, h: B.h }), (B = { ...B, x: B.x + d, w: B.w - d }));
+      else ((r = { x: B.x + B.w - d, y: B.y, w: d, h: B.h }), (B = { ...B, w: B.w - d }));
+      return r;
+    };
+    // Split a strip along its length into named parts in proportion to their areas.
+    const fill = (r: Rect, parts: [string, ZoneType, number][]) => {
+      const live = parts.filter((p) => p[2] > 0);
+      const total = live.reduce((s, p) => s + p[2], 0) || 1;
+      let at = 0;
+      const along = r.w >= r.h;
+      for (const [id, z, a] of live) {
+        const f = a / total;
+        const piece = along ? { x: r.x + at * r.w, y: r.y, w: f * r.w, h: r.h } : { x: r.x, y: r.y + at * r.h, w: r.w, h: f * r.h };
+        at += f;
+        zones.push(zone(id, z, piece, true));
+      }
+    };
+    // The gas bank sits at the yard's end nearest the hot line (the end away from receiving).
+    const yardParts = (): [string, ZoneType, number][] => {
+      const parts: [string, ZoneType, number][] = [
+        ['service_yard', 'service_yard', Math.max(sqft('service_yard'), 60)],
+        ...(gasOutside ? ([['gas_bank', 'gas_bank', sqft('gas_bank')]] as [string, ZoneType, number][]) : []),
+      ];
+      return svc === 'back' && v.receivingAt === 1 ? parts.reverse() : parts;
+    };
+    // Front strip: drop-off, parking in front, outdoor seating.
+    const frontParts: [string, ZoneType, number][] = [];
+    if (out) frontParts.push(['outdoor_seating', 'outdoor_seating', out]);
+    if (park && where === 'front') frontParts.push(['parking', 'parking', park]);
+    if (drop) frontParts.push(['drop_off', 'drop_off', drop]);
+    if (frontParts.length) {
+      const a = frontParts.reduce((s, p) => s + p[2], 0);
+      fill(cut('top', Math.max(8, a / B.w)), v.entranceAway ? frontParts : [...frontParts].reverse());
+    }
+    // Side or back parking; the service yard on the service side.
+    const parkSide: 'left' | 'right' = svc === 'right' ? 'left' : 'right';
+    if (park && where === 'side') fill(cut(parkSide, Math.max(9, park / B.h)), [['parking', 'parking', park]]);
+    // Back parking takes the plot's back edge; the service yard then sits between it and the building.
+    if (park && where === 'back') fill(cut('bottom', Math.max(9, park / B.w)), [['parking', 'parking', park]]);
+    if (yard && svc) {
+      const edge = svc === 'back' ? 'bottom' : svc;
+      const len = edge === 'bottom' ? B.w : B.h;
+      fill(cut(edge, Math.max(6, yard / len)), yardParts());
+    }
+  }
+
+  // ── The kitchen and back-of-house block, against the service wall.
+  const orient: Rel = svc ?? 'back';
+  const frontOnly = new Set<ZoneType>(dines ? [] : ['rider_waiting']);
+  const backZones = pr.zones.filter((z) => (ZONES[z.zone].group === 'kitchen' || ZONES[z.zone].group === 'back') && !(z.zone === 'gas_bank' && gasOutside) && !frontOnly.has(z.zone));
+  // The block's rows give the service route directly (door → receiving → stores), so no separate corridor is drawn.
+  const backItems = backZones.filter((z) => z.zone !== 'service_corridor').map((z) => ({ zone: z.zone, sqft: z.sqft }));
+  const backArea = backItems.reduce((s, z) => s + z.sqft, 0);
+  const spanMax = orient === 'back' ? B.w : B.h;
+  const deepMax = (orient === 'back' ? B.h : B.w) * (dines ? 0.62 : 0.85);
+  let ch: number;
+  let cw: number;
+  if (!dines) {
+    // A delivery kitchen: the front is just the pickup counter and rider waiting; the kitchen gets the rest.
+    const pickup = pr.zones.filter((z) => frontOnly.has(z.zone)).reduce((t, z) => t + z.sqft, 0);
+    ch = Math.min(deepMax, Math.max(12, (orient === 'back' ? B.h : B.w) - Math.max(8, pickup / spanMax)));
+    cw = spanMax;
+  } else {
+    // Deep enough for back of house plus a 5 ft band for each kitchen row.
+    const rowsNeeded = KITCHEN_ROWS.filter((row) => row.some((z) => backItems.some((x) => x.zone === z))).length;
+    ch = Math.min(deepMax, Math.max(6 + rowsNeeded * 5.5, backArea / spanMax));
+    cw = Math.min(spanMax, backArea / ch);
+    if (spanMax - cw < 8) cw = spanMax; // no sliver beside the kitchen
+  }
+  // R: the block in building coordinates.
+  let R: Rect;
+  if (orient === 'back') R = { x: v.blockAt === 0 ? B.x : B.x + B.w - cw, y: B.y + B.h - ch, w: cw, h: ch };
+  else if (orient === 'right') R = { x: B.x + B.w - ch, y: B.y + B.h - cw, w: ch, h: cw };
+  else R = { x: B.x, y: B.y + B.h - cw, w: ch, h: cw };
+  // Canonical frame of the block: width cw along the service wall, depth ch from the dining edge (0) to the service wall (ch).
+  const toB = (r: Rect): Rect => {
+    if (orient === 'back') return { x: R.x + r.x, y: R.y + r.y, w: r.w, h: r.h };
+    if (orient === 'right') return { x: R.x + r.y, y: R.y + r.x, w: r.h, h: r.w };
+    return { x: R.x + R.w - r.y - r.h, y: R.y + r.x, w: r.h, h: r.w };
+  };
+  // Which canonical ends of the service wall lie on the building's outside walls.
+  const outsideEnds = (() => {
+    if (orient === 'back') return [R.x <= B.x + EPS ? 0 : -1, R.x + R.w >= B.x + B.w - EPS ? 1 : -1].filter((e) => e >= 0) as (0 | 1)[];
+    return [1 as const]; // canonical x = cw is the back wall
+  })();
+  const hotEnd: 0 | 1 = outsideEnds.includes(v.receivingAt === 0 ? 1 : 0) ? (v.receivingAt === 0 ? 1 : 0) : (outsideEnds[0] ?? 1);
+  const canon = new Map<string, number>();
+
+  const backRow = backItems.filter((z) => ZONES[z.zone].group === 'back');
+  const kitchen = backItems.filter((z) => ZONES[z.zone].group === 'kitchen');
+  const bohArea = backRow.reduce((s, z) => s + z.sqft, 0);
+  const hb = bohArea ? Math.min(ch * 0.4, Math.max(6, bohArea / cw)) : 0;
+  const hk = ch - hb;
+  if (bohArea) {
+    const order = BACK_ORDER.filter((z) => backRow.some((x) => x.zone === z));
+    const a = (z: ZoneType) => backRow.find((x) => x.zone === z)!.sqft;
+    // At the service door: receiving, garbage and an inside gas bank, each against the service wall.
+    const door: ZoneType[] = order.filter((z) => z === 'receiving' || z === 'garbage' || z === 'gas_bank');
+    const rest: ZoneType[] = order.filter((z) => !door.includes(z));
+    const doorW = Math.min(cw * (rest.length ? 0.6 : 1), door.reduce((t, z) => t + a(z), 0) / hb);
+    const doorRect: Rect = { x: v.receivingAt === 0 ? 0 : cw - doorW, y: hk, w: doorW, h: hb };
+    const restRect: Rect = { x: v.receivingAt === 0 ? doorW : 0, y: hk, w: cw - doorW, h: hb };
+    // Receiving takes the end of the wall; garbage and an inside gas bank stack beside it (the gas bank on the wall).
+    const end = v.receivingAt === 0 ? -1 : 1;
+    const di: SliceItem[] = door.map((z) => ({ id: z, area: a(z), px: z === 'receiving' ? end : -end, py: z === 'gas_bank' ? 1 : z === 'garbage' ? -1 : 0, minSide: z === 'receiving' ? 5 : 3.5, maxAspect: 3 }));
+    const placed = slice(doorRect, di, 'best');
+    if (rest.length) {
+      const ri: SliceItem[] = rest.map((z, k) => ({ id: z, area: a(z), px: (v.receivingAt === 0 ? -1 : 1) * (1 - (2 * k) / Math.max(1, rest.length - 1)), py: 0, minSide: 3.5, maxAspect: 2.5 }));
+      for (const [id, r] of slice(restRect, ri, 'best')) placed.set(id, r);
+    }
+    for (const [id, r] of placed) {
+      zones.push(zone(id, id as ZoneType, toB(r)));
+      canon.set(id, hk + hb / 2);
+    }
+  }
+  // Kitchen rows, from the dining edge back. Rows thinner than 5 ft merge with their neighbour.
+  let rows = KITCHEN_ROWS.map((row) => row.filter((z) => kitchen.some((x) => x.zone === z))).filter((r) => r.length);
+  const rowArea = (r: ZoneType[]) => r.reduce((s, z) => s + kitchen.find((x) => x.zone === z)!.sqft, 0);
+  while (rows.length > 1 && rows.length * 4 > hk) {
+    // Merge from the back first (stores into prep, then prep into cooking); the pass row merges last.
+    const best = Math.max(0, rows.length - 2);
+    rows = [...rows.slice(0, best), [...rows[best], ...rows[best + 1]], ...rows.slice(best + 2)];
+  }
+  const totalK = rows.reduce((s, r) => s + rowArea(r), 0) || 1;
+  let heights = rows.map((r) => (hk * rowArea(r)) / totalK);
+  const floor = Math.min(4.5, hk / Math.max(1, rows.length));
+  const short = heights.map((h) => h < floor);
+  const extra = heights.reduce((s, h, i) => s + (short[i] ? floor - h : 0), 0);
+  const tall = heights.reduce((s, h, i) => s + (short[i] ? 0 : h), 0) || 1;
+  heights = heights.map((h, i) => (short[i] ? floor : h - (extra * h) / tall));
+  let y = 0;
+  rows.forEach((row, ri) => {
+    const h = heights[ri];
+    const n = row.length;
+    const items = row.map((z, k) => {
+      // Along the row: the hot line at the outside wall; cold store over receiving; dishwash away from the pass.
+      let p = 0;
+      // The hot line wins the outside end even when rows merge.
+      if (z === 'hot_line') p = hotEnd === 0 ? -3 : 3;
+      else if (z === 'tandoor') p = hotEnd === 0 ? -2 : 2;
+      else if (z === 'bakery') p = hotEnd === 0 ? 1 : -1;
+      else if (z === 'cold_store') p = v.receivingAt === 0 ? -1 : 1;
+      else if (z === 'dry_store') p = v.receivingAt === 0 ? 1 : -1;
+      else if (z === 'pass') p = 0;
+      else if (z === 'dishwash') p = hotEnd === 0 ? 1 : -1;
+      else if (z === 'packing') p = hotEnd === 0 ? -1 : 1;
+      else p = -1 + (2 * k + 1) / n;
+      return { id: z as string, area: kitchen.find((x) => x.zone === z)!.sqft, p };
+    });
+    items.sort((a, c) => a.p - c.p);
+    for (const [id, r] of strip({ x: 0, y, w: cw, h }, items)) {
+      zones.push(zone(id, id as ZoneType, toB(r)));
+      canon.set(id, y + h / 2);
+    }
+    y += h;
+  });
+
+  // ── Front of house: the building outside the block.
+  // T touches the road; S (if any) sits beside the kitchen block, at the back of the building.
+  const frontRects = subtract(B, R, 2).sort((p, q) => area(q) - area(p));
+  const T = frontRects.find((r) => Math.abs(r.y - B.y) < 0.2) ?? frontRects[0];
+  const Sd = frontRects.find((r) => r !== T);
+  const fz = (z: ZoneType) => pr.zones.filter((x) => x.zone === z).reduce((t, x) => t + x.sqft, 0);
+  const ENTRY: ZoneType[] = dines ? ['entrance', 'billing', 'waiting', 'bar'] : ['entrance', 'rider_waiting', 'billing'];
+  const REAR: ZoneType[] = ['washroom_men', 'washroom_accessible', 'washroom_women', 'private_dining'];
+  const entry = ENTRY.filter((z) => fz(z) > 0 || (z === 'rider_waiting' && frontOnly.has(z) && has(z)));
+  const rear = REAR.filter((z) => fz(z) > 0);
+  const put = (id: string, z: ZoneType, r: Rect) => zones.push(zone(id, z, r));
+  const run = (r: Rect, ids: ZoneType[], min = 3.5) => {
+    // Along the longer side of the strip.
+    for (const [id, q] of strip(r, ids.map((z) => ({ id: z as string, area: fz(z) })), min, r.h > r.w * 1.2)) put(id, id as ZoneType, q);
+  };
+  if (T) {
+    // The kitchen block's side of the building; the entrance goes to the other side, or the same side in the other variant.
+    const kRight = R.x + R.w / 2 > B.x + B.w / 2;
+    const entryRight = v.entranceAway ? !kRight : kRight;
+    const entryArea = entry.reduce((t, z) => t + fz(z), 0);
+    let dineRects: Rect[] = [T];
+    if (!dines) {
+      // A delivery kitchen: the whole front is the pickup counter and rider waiting.
+      run(T, entryRight ? [...entry].reverse() : entry);
+      dineRects = [];
+    } else if (entry.length) {
+      const eb = Math.max(8, Math.min(14, T.h * 0.45, entryArea / Math.max(8, T.w * 0.5)));
+      const ew = Math.min(T.w * 0.6, Math.max(entry.length * 4, entryArea / eb));
+      const cluster: Rect = { x: entryRight ? T.x + T.w - ew : T.x, y: T.y, w: ew, h: eb };
+      // The entrance takes the outer corner, the billing counter next to it.
+      run(cluster, entryRight ? [...entry].reverse() : entry);
+      dineRects = subtract(T, cluster, 2).sort((p, q) => area(q) - area(p));
+    }
+    // Washrooms and private dining at the back, reached from the dining room.
+    const rearArea = rear.reduce((t, z) => t + fz(z), 0);
+    if (dines && rear.length) {
+      // Beside the kitchen if that strip is wide enough and roomy; otherwise at the back of the dining room.
+      if (Sd && Sd.w >= 8 && rearArea <= area(Sd) * 0.7) {
+        const h = Math.min(Sd.h * 0.75, Math.max(7, rearArea / Sd.w));
+        run({ x: Sd.x, y: Sd.y + Sd.h - h, w: Sd.w, h }, rear);
+        if (Sd.h - h > 2) dineRects.push({ x: Sd.x, y: Sd.y, w: Sd.w, h: Sd.h - h });
+      } else if (dineRects.length) {
+        if (Sd) dineRects.push(Sd);
+        const main = dineRects.shift()!;
+        const h = Math.min(main.h * 0.4, Math.max(7, rearArea / (main.w * 0.6)));
+        const w = Math.min(main.w * 0.7, rearArea / h);
+        const rr: Rect = { x: entryRight ? main.x : main.x + main.w - w, y: main.y + main.h - h, w, h };
+        run(rr, rear);
+        dineRects.unshift(...subtract(main, rr, 2).sort((p, q) => area(q) - area(p)));
+      }
+    } else if (Sd) dineRects.push(Sd);
+    // Dining takes the rest of the floor (the first piece is the main room).
+    dineRects.forEach((r, i) => put(i === 0 ? 'dining' : `dining-${i + 1}`, dines ? 'dining' : 'entrance', r));
+  }
+
+  // ── Doors.
+  const doors: VenueDoor[] = [];
+  const onTop = (z: VenueZone) => Math.abs(z.y - B.y) < 0.2;
+  const ent = zones.find((z) => z.zone === 'entrance' && onTop(z)) ?? zones.filter((z) => !z.outside && onTop(z) && z.group === 'front').sort((a, c) => c.w - a.w)[0] ?? zones.find((z) => !z.outside && onTop(z));
+  if (ent) doors.push({ kind: 'guest', x: round1(ent.x + ent.w / 2), y: B.y, edge: 'top', width: Math.min(5, ent.w * 0.6) });
+  const rec = zones.find((z) => z.zone === 'receiving');
+  if (svc && rec) {
+    const [cx, cy] = center(rec);
+    if (svc === 'back') doors.push({ kind: 'service', x: round1(cx), y: B.y + B.h, edge: 'bottom', width: Math.min(4, rec.w * 0.6) });
+    else if (svc === 'right') doors.push({ kind: 'service', x: B.x + B.w, y: round1(cy), edge: 'right', width: Math.min(4, rec.h * 0.6) });
+    else doors.push({ kind: 'service', x: B.x, y: round1(cy), edge: 'left', width: Math.min(4, rec.h * 0.6) });
+  }
+
+  // ── Routes and checks.
+  const find = (z: ZoneType) => zones.find((x) => x.zone === z);
+  const c = (z?: VenueZone): [number, number] | null => (z ? (center(z).map(round1) as [number, number]) : null);
+  const routeZones = [find('receiving'), find('cold_store') ?? find('dry_store'), find('prep') ?? find('prep_veg'), find('hot_line'), find('pass') ?? find('packing'), find('dining') ?? find('entrance')];
+  const foodRoute = routeZones.map(c).filter(Boolean) as [number, number][];
+  const dishRoute = dines ? ([c(find('dining')), c(find('dishwash'))].filter(Boolean) as [number, number][]) : [];
+  const layout: VenueLayout = { plot: { W, D }, building: { x: round1(B.x), y: round1(B.y), w: round1(B.w), h: round1(B.h) }, zones, doors, checks: [], foodRoute, dishRoute, service: svc, variant: `${v.frontStrategy}-${v.blockAt}${v.receivingAt}${v.entranceAway ? 'a' : 'c'}`, score: 0 };
+  layout.checks = flowChecks(b, layout, canon);
+  layout.score = scoreOf(layout);
+  return { layout, canon };
+}
+
+/** Do two zones share at least 2.5 ft of wall? (Tolerant of the 0.1 ft rounding of the plan.) */
+const touches = (a: Rect, b: Rect, min = 2.5) => {
+  const T = 0.25;
+  const ov = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+  const v = (Math.abs(a.x + a.w - b.x) < T || Math.abs(b.x + b.w - a.x) < T) && ov(a.y, a.y + a.h, b.y, b.y + b.h) >= min;
+  const h = (Math.abs(a.y + a.h - b.y) < T || Math.abs(b.y + b.h - a.y) < T) && ov(a.x, a.x + a.w, b.x, b.x + b.w) >= min;
+  return v || h;
+};
+const onEdge = (r: Rect, B: Rect) => Math.abs(r.x - B.x) < 0.2 || Math.abs(r.y - B.y) < 0.2 || Math.abs(r.x + r.w - (B.x + B.w)) < 0.2 || Math.abs(r.y + r.h - (B.y + B.h)) < 0.2;
+const dist = (a: Rect, b: Rect) => {
+  const [ax, ay] = center(a);
+  const [bx, by] = center(b);
+  return Math.hypot(ax - bx, ay - by);
+};
+
+/** The flow rules (3a.4), each a check with a plain reason. */
+export function flowChecks(b: VenueBrief, L: VenueLayout, canon: Map<string, number> = new Map()): FlowCheck[] {
+  const out: FlowCheck[] = [];
+  const all = (z: ZoneType) => L.zones.filter((x) => x.zone === z);
+  const one = (z: ZoneType) => all(z)[0];
+  const add = (id: string, label: string, ok: boolean, yes: string, no: string) => out.push({ id, label, ok, detail: ok ? yes : no });
+  const dines = L.zones.some((z) => z.zone === 'dining');
+  const inside = L.zones.filter((z) => !z.outside);
+
+  const guest = L.doors.find((d) => d.kind === 'guest');
+  const service = L.doors.find((d) => d.kind === 'service');
+  add('two_entrances', 'Separate guest and service entrances', !!guest && !!service && guest.edge !== service.edge, `Guests come in from the road; goods and staff use the ${service?.edge === 'bottom' ? 'back' : service?.edge} door.`, b.site.serviceSide ? 'The service door could not be placed away from the guest door.' : 'The site allows only one entrance, so goods and garbage share the guest door: deliveries need off-hours.');
+
+  // Food moves one way: each step no nearer the service wall than the last.
+  const steps: [string, VenueZone | undefined][] = [
+    ['receiving', one('receiving')],
+    ['stores', one('cold_store') ?? one('dry_store')],
+    ['prep', one('prep') ?? one('prep_veg')],
+    ['hot line', one('hot_line')],
+    [one('pass') ? 'pass' : 'packing', one('pass') ?? one('packing')],
+  ];
+  const present = steps.filter(([, z]) => z) as [string, VenueZone][];
+  const order = present.map(([, z]) => canon.get(z.id) ?? 0);
+  const oneWay = present.length >= 4 && order.every((d, i) => i === 0 || d <= order[i - 1] + 0.01);
+  add('food_flow', 'Food moves one way', oneWay, `${present.map(([n]) => n).join(' → ')} → ${dines ? 'dining' : 'pickup'}, without doubling back.`, 'Some kitchen zones are out of order, so food would double back.');
+
+  const dish = one('dishwash');
+  const pass = one('pass');
+  const hot = one('hot_line');
+  const diningZones = all('dining');
+  if (dines && dish) {
+    const front = (canon.get(dish.id) ?? 99) < (hot ? (canon.get(hot.id) ?? 0) : 99) - 0.01;
+    add('dish_return', 'Dirty dishes come back separately', front, 'Dishwashing sits on the dining side of the kitchen, apart from the pass, so returns never cross the hot line.', 'Dishwashing is behind the hot line, so returns would cross it.');
+  }
+
+  if (dines) {
+    const guestRooms = new Set<ZoneType>(['dining', 'waiting', 'entrance', 'bar', 'billing', 'private_dining']);
+    const fronts = inside.filter((z) => guestRooms.has(z.zone));
+    const wcs = [...all('washroom_men'), ...all('washroom_women'), ...all('washroom_accessible')];
+    // A washroom is reached from a guest room, or through other washrooms that are (a shared lobby).
+    const reached = new Set(wcs.filter((w) => fronts.some((f) => touches(f, w))));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const w of wcs) if (!reached.has(w) && [...reached].some((r) => touches(r, w))) (reached.add(w), (grew = true));
+    }
+    const ok = reached.size === wcs.length;
+    const ent = one('entrance');
+    const entOk = !ent || fronts.some((f) => f !== ent && touches(f, ent));
+    add('no_guest_in_kitchen', 'No guest route through the kitchen', ok && entOk, 'Washrooms open off the dining side; guests never pass the kitchen.', 'A washroom can only be reached through the kitchen or back of house.');
+  }
+
+  if (hot) {
+    const vents = onEdge(hot, L.building) || (b.site.kind === 'space' && b.site.existing.exhaust);
+    add('hood_vents', 'Hot line can vent', vents, onEdge(hot, L.building) ? 'The hot line is on an outside wall, so the hood ducts straight out.' : 'The hood connects to the existing exhaust shaft.', 'The hot line is on an inside wall with no exhaust shaft: the hood duct would run across the ceiling.');
+  }
+
+  const gas = one('gas_bank');
+  if (b.kitchen.gas === 'lpg' && gas && hot) {
+    const ok = (gas.outside || onEdge(gas, L.building)) && dist(gas, hot) <= Math.max(35, (L.building.w + L.building.h) / 2);
+    add('gas_bank', 'Gas bank outside and close', ok, gas.outside ? 'The LPG bank is outside in the service yard, near the hot line.' : 'The LPG bank is on an outside wall, near the hot line, and must vent outside.', 'The gas bank is far from the hot line or not on an outside wall.');
+  }
+
+  const cold = one('cold_store');
+  const rec = one('receiving');
+  if (cold && rec) {
+    const ok = !(hot && touches(cold, hot, 4)) && dist(cold, rec) <= Math.max(25, cold.w + cold.h + rec.w);
+    add('cold_store', 'Cold storage by receiving, away from heat', ok, 'Cold storage is next to receiving and away from the hot line.', 'Cold storage shares a wall with the hot line or is far from receiving.');
+  }
+
+  const ent = one('entrance');
+  if (dines && ent) {
+    const visible = (z: VenueZone) => touches(z, ent) || L.zones.some((m) => (m.zone === 'dining' || m.zone === 'waiting') && touches(m, ent) && touches(m, z));
+    const targets = [one('billing'), one('bar')].filter(Boolean) as VenueZone[];
+    add('counter_visible', 'Billing and bar seen from the entrance', targets.every(visible), 'The billing counter and bar open onto the entrance or the room just inside it.', 'The billing counter or bar is tucked away from the entrance.');
+  }
+
+  if (b.concept.openKitchen && dines && pass) {
+    add('open_kitchen', 'Open kitchen faces the guests', diningZones.some((d) => touches(d, pass)), 'The pass opens straight onto the dining room.', 'The pass does not face the dining room.');
+  }
+
+  // Every room usable: at least 3 ft across (an electrical panel recess, 2.5 ft). The layout squeezes rooms when the space is tight.
+  const cramped = inside.filter((z) => Math.min(z.w, z.h) < (z.zone === 'electrical' ? 2.5 : 3));
+  add('rooms_fit', 'Every room is usable', cramped.length === 0, 'Every room is at least 3 ft across.', `Too tight for ${cramped.map((z) => z.label.toLowerCase()).join(', ')}: fewer seats or a bigger space would free room.`);
+
+  if (b.concept.food === 'both' && b.concept.separateVegNonveg) {
+    const veg = one('prep_veg');
+    const non = one('prep_nonveg');
+    add('veg_split', 'Separate veg and non-veg prep', !!veg && !!non, 'Veg and non-veg have their own prep areas.', 'Veg and non-veg prep could not be separated.');
+  }
+  return out;
+}
+
+function scoreOf(L: VenueLayout): number {
+  let s = L.checks.filter((c) => !c.ok).length * 100;
+  for (const z of L.zones) {
+    if (z.outside) continue;
+    const short = Math.min(z.w, z.h);
+    const asp = Math.max(z.w, z.h) / Math.max(short, 0.1);
+    s += Math.max(0, minSide(z.zone) - short) * 3 + Math.max(0, asp - (z.zone === 'dining' ? 3 : 4)) * 2;
+  }
+  const hot = L.zones.find((z) => z.zone === 'hot_line');
+  const din = L.zones.find((z) => z.zone === 'dining');
+  if (hot && din) s += dist(hot, din) / 10;
+  return Math.round(s * 10) / 10;
+}
+
+/** Lay out a venue: try the variants, keep the best. */
+export function layoutVenue(b: VenueBrief, pr: Program = planProgram(b)): VenueLayout {
+  let best: VenueLayout | null = null;
+  for (const frontStrategy of ['best'] as Strategy[])
+    for (const blockAt of [1, 0] as const)
+      for (const receivingAt of [0, 1] as const)
+        for (const entranceAway of [true, false]) {
+          const { layout } = build(b, pr, { frontStrategy, blockAt, receivingAt, entranceAway });
+          if (!best || layout.score < best.score) best = layout;
+        }
+  return best!;
+}

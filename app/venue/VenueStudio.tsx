@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Car, Pencil, Plus, Users, UtensilsCrossed } from 'lucide-react';
+import { AlertTriangle, Car, Check, Pencil, Plus, Route, Users, X } from 'lucide-react';
 import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import VenueWizard from '../components/venue/VenueWizard';
+import VenuePlan from '../components/venue/VenuePlan';
+import { layoutVenue } from '@/lib/venue/layout';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
 import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
@@ -36,6 +38,8 @@ export default function VenueStudio() {
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
   const pr = useMemo(() => planProgram(brief), [brief]);
+  const layout = useMemo(() => (planned ? layoutVenue(brief, pr) : null), [brief, pr, planned]);
+  const [showFlow, setShowFlow] = useState(true);
 
   useEffect(() => {
     const s = load();
@@ -122,10 +126,73 @@ export default function VenueStudio() {
                   </div>
                 ))}
               </div>
-              <p className="mt-4 rounded-lg border border-dashed border-accent/40 bg-accent-soft px-3 py-2 text-xs text-ink-2">
-                <UtensilsCrossed className="mr-1 inline h-3.5 w-3.5 text-accent" /> This is the space program the layout agent works from. Drawing the floor plan (zones, flow, then equipment and tables) is the next build step, 3a-3.
-              </p>
             </section>
+
+            {layout && (
+              <section className="rounded-xl border border-line bg-card p-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 className="font-display text-2xl">Floor plan</h2>
+                  <div className="flex items-center gap-3 text-xs text-ink-3">
+                    <span className="font-mono">
+                      {layout.plot.W} × {layout.plot.D} ft · building {layout.building.w} × {layout.building.h} ft
+                    </span>
+                    <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
+                      <Route className="h-3.5 w-3.5" /> Flow
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                  <div className="min-w-0">
+                    <div className="overflow-hidden rounded-lg border border-line bg-paper">
+                      <VenuePlan layout={layout} guestSide={brief.site.guestSide} showFlow={showFlow} roadLabel={`Road · ${{ N: 'north', E: 'east', S: 'south', W: 'west' }[brief.site.guestSide]} · ${brief.site.roads[0].width} m`} />
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-3">
+                      {(
+                        [
+                          ['#e6efe9', 'Front of house'],
+                          ['#fbe9c8', 'Kitchen'],
+                          ['#e3e6e3', 'Back of house'],
+                          ['#f1f2ee', 'Outside'],
+                        ] as const
+                      ).map(([c, l]) => (
+                        <span key={l} className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 rounded-sm border border-ink/20" style={{ background: c }} /> {l}
+                        </span>
+                      ))}
+                      {showFlow && (
+                        <>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-0.5 w-4 bg-accent" /> Food: receiving → {pr.seats ? 'dining' : 'pickup'}
+                          </span>
+                          {layout.dishRoute.length > 0 && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-0 w-4 border-t-2 border-dashed border-[#8a6d3b]" /> Dirty dishes
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="kicker mb-2">
+                      Flow rules · {layout.checks.filter((c) => c.ok).length} of {layout.checks.length} met
+                    </p>
+                    <ul className="space-y-2">
+                      {layout.checks.map((c) => (
+                        <li key={c.id} className="flex gap-2 text-sm">
+                          <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full ${c.ok ? 'bg-accent text-white' : 'bg-[#f3d9b5] text-[#7a4a0c]'}`}>{c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}</span>
+                          <span className="min-w-0">
+                            <span className="font-medium text-ink">{c.label}</span>
+                            <span className="block text-xs text-ink-3">{c.detail}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-4 text-[11px] text-ink-3">The ground floor, with zones sized from the space program. Equipment, tables and parking bays are placed in the next step (3a-4).</p>
+                  </div>
+                </div>
+              </section>
+            )}
 
             {pr.warnings.length > 0 && (
               <section className="rounded-xl border border-[#e8c58a] bg-[#fdf6e7] p-4">
