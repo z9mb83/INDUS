@@ -595,6 +595,36 @@ function cutOut(r: Rect, holes: Rect[], min = 3): Rect[] {
 }
 
 /**
+ * A first floor is built only as big as its rooms need (with some slack for the aisles): a strip of the
+ * building, across its full depth or full width, that takes in the stair and the washrooms it stacks over.
+ * The rest of the ground floor's roof stays an open terrace. A floor that needs most of the building
+ * takes all of it.
+ */
+function firstFloorBlock(B: Rect, up: { sqft: number }[], keep: Rect[]): Rect {
+  const need = up.reduce((t, z) => t + z.sqft, 0) * 1.2;
+  if (need >= area(B) * 0.8 || !keep.length) return B;
+  const kx0 = Math.min(...keep.map((k) => k.x));
+  const kx1 = Math.max(...keep.map((k) => k.x + k.w));
+  const ky0 = Math.min(...keep.map((k) => k.y));
+  const ky1 = Math.max(...keep.map((k) => k.y + k.h));
+  // A strip at least `len` long along one axis, from the end of the building the kept rooms lean to,
+  // long enough to cover them (no sliver of slab left between the strip and the outer wall).
+  const strip = (lo: number, size: number, k0: number, k1: number, len: number): [number, number] => {
+    const low = (k0 + k1) / 2 < lo + size / 2;
+    const l = Math.min(size, Math.max(len, low ? k1 - lo : lo + size - k0));
+    return [low ? lo : lo + size - l, l];
+  };
+  const [sx, w] = strip(B.x, B.w, kx0, kx1, need / B.h);
+  const [sy, h] = strip(B.y, B.h, ky0, ky1, need / B.w);
+  const cands: Rect[] = [
+    { x: sx, y: B.y, w, h: B.h },
+    { x: B.x, y: sy, w: B.w, h },
+  ].filter((r) => Math.min(r.w, r.h) >= 14 && area(r) < area(B) * 0.85);
+  if (!cands.length) return B;
+  return cands.sort((p, q) => area(p) - area(q))[0];
+}
+
+/**
  * The upper floor (3a-5). The stair comes up where it starts, by the entrance; the first floor's
  * washrooms stack over the ones below (one drain stack); the dining room takes the rest. A mezzanine
  * is a deck over the front of house along the stair's side wall, clear of the kitchen and its hood.
@@ -618,7 +648,7 @@ function upperFloor(pr: Program, L: VenueLayout): VenueLayout {
     const reach = left ? stair.x + stair.w - T.x : T.x + T.w - stair.x; // the deck must take in the stair
     const w = Math.min(T.w, Math.max(reach, Math.min(T.w * 0.6, pr.upper.sqft / T.h)));
     U = { x: left ? T.x : T.x + T.w - w, y: T.y, w, h: T.h };
-  }
+  } else U = firstFloorBlock(B, up, [stair, ...up.flatMap((w) => L.zones.filter((z) => z.zone === w.zone && !z.floor && (w.zone === 'washroom_men' || w.zone === 'washroom_women')))]);
   const zones: VenueZone[] = [];
   const add = (id: string, z: ZoneType, r: Rect) => zones.push({ ...zone(id, z, r), floor: 1 });
   const holes: Rect[] = [];

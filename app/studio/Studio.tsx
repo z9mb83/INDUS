@@ -555,7 +555,7 @@ export default function Studio() {
                       </>
                     }
                   >
-                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pl-64' : catalogOpen ? 'pl-60' : ''}`}>
+                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pt-40 sm:pl-64 sm:pt-3' : catalogOpen ? 'pl-60' : ''}`}>
                       <PlanView
                         ref={svgRef}
                         layout={layout}
@@ -577,7 +577,7 @@ export default function Studio() {
                     {!busy && (
                       <div className="mb-2 flex flex-wrap items-center gap-1.5">
                         <span className="kicker mr-1">Want changes?</span>
-                        {REFINE_EXAMPLES.map((e) => (
+                        {REFINE_EXAMPLES.filter((e) => !/lawn/i.test(e) || layout?.open.some((o) => o.kind === 'lawn')).map((e) => (
                           <button key={e} onClick={() => run(e, 'refine')} className="rounded-md border border-line bg-card px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
                             {e}
                           </button>

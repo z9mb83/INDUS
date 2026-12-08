@@ -327,11 +327,15 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
       const t = deep - 4;
       const rect: Rect = wallEdge === 'top' ? { x: z.x, y: z.y, w: z.w, h: t } : wallEdge === 'bottom' ? { x: z.x, y: z.y + 4, w: z.w, h: t } : wallEdge === 'left' ? { x: z.x, y: z.y, w: t, h: z.h } : { x: z.x + 4, y: z.y, w: t, h: z.h };
       fills.push({ rect, wallEdge, floor: z.floor });
-    } else if (z.floor && deep >= 4 + 2 * 5) {
+    } else if (z.floor && deep >= 4 + 2 * MODULE.four.d) {
       // Upstairs: its own aisle from the stair, tables on both sides.
       const half = (deep - 4) / 2;
       if (longX) fills.push({ rect: { x: z.x, y: z.y, w: z.w, h: half }, wallEdge: 'top', floor: 1 }, { rect: { x: z.x, y: z.y + half + 4, w: z.w, h: half }, wallEdge: 'bottom', floor: 1 });
       else fills.push({ rect: { x: z.x, y: z.y, w: half, h: z.h }, wallEdge: 'left', floor: 1 }, { rect: { x: z.x + half + 4, y: z.y, w: half, h: z.h }, wallEdge: 'right', floor: 1 });
+    } else if (z.floor && deep >= 4 + MODULE.four.d) {
+      // Upstairs, too shallow for tables on both sides: tables along one wall, the aisle along the other.
+      const t = deep - 4;
+      fills.push({ rect: longX ? { x: z.x, y: z.y, w: z.w, h: t } : { x: z.x, y: z.y, w: t, h: z.h }, wallEdge: longX ? 'top' : 'left', floor: 1 });
     } else fills.push({ rect: z, wallEdge: longX ? 'top' : 'left', floor: z.floor });
   }
   // Shelf packing: rows parallel to the wall edge; wall modules (booths, ledges) only in the row on the wall.
@@ -339,7 +343,11 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
   // The space program put a share of the dining upstairs: once the ground floor has its share of the
   // seats, the rest go up (the ground floor still takes any that do not fit there).
   const dineSq = pr.zones.filter((z) => z.zone === 'dining');
-  const upShare = dineSq.reduce((t, z) => t + (z.floor ? z.sqft : 0), 0) / (dineSq.reduce((t, z) => t + z.sqft, 0) || 1);
+  const planShare = dineSq.reduce((t, z) => t + (z.floor ? z.sqft : 0), 0) / (dineSq.reduce((t, z) => t + z.sqft, 0) || 1);
+  // If the drawn upstairs dining room is a bigger share of the dining floor than the program assumed
+  // (a first floor is a whole slab), seat the floors evenly by area so neither looks empty.
+  const drawn = (up: boolean) => zonesOf('dining').filter((z) => !!z.floor === up).reduce((t, z) => t + z.w * z.h, 0);
+  const upShare = planShare > 0 ? Math.max(planShare, drawn(true) / (drawn(true) + drawn(false) || 1)) : 0;
   const groundGoal = asked - Math.round(asked * upShare);
   let groundSeats = 0;
   const placeModule = (m: Module): boolean => {
@@ -373,6 +381,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
         const th = vertical ? x.w : x.d;
         const top: Rect = { x: mod.x + (mod.w - tw) / 2, y: mod.y + (mod.h - th) / 2, w: tw, h: th };
         items.push({ id: uid(m.ref), ref: m.ref, name: m.accessible ? 'Accessible table (wheelchair place)' : x.name, kind: 'table', zone: 'dining', ...r1(mod), seats: m.seats, top: r1(top), accessible: m.accessible, ...(s.floor ? { floor: 1 as const } : {}) });
+        if (s.floor) upRows.push({ item: items[items.length - 1], row, len, vertical: e === 'left' || e === 'right' });
         placedSeats += m.seats;
         if (!s.floor) groundSeats += m.seats;
         const label = m.accessible ? 'Accessible' : x.name;
@@ -383,6 +392,8 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     }
     return false;
   };
+  // Upstairs tables, by the row they were packed into, to spread along the row once all are placed.
+  const upRows: { item: PlacedItem; row: object; len: number; vertical: boolean }[] = [];
   const converted: string[] = [];
   for (const m of queue) {
     if (placeModule(m)) continue;
@@ -402,6 +413,23 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     const lab = items[k].name;
     byType[lab] -= items[k].seats ?? 0;
     items.splice(k, 1);
+  }
+
+  // Upstairs a floor often has more room than its seats need: spread each row's tables evenly along
+  // it, so the room reads as furnished rather than packed against one end.
+  for (const row of new Set(upRows.map((u) => u.row))) {
+    const its = upRows.filter((u) => u.row === row && items.includes(u.item));
+    if (!its.length) continue;
+    const { len, vertical } = its[0];
+    const size = (i: PlacedItem) => (vertical ? i.h : i.w);
+    const gap = Math.max(0, len - its.reduce((t, u) => t + size(u.item), 0)) / (its.length + 1);
+    if (gap < 0.5) continue;
+    its.forEach((u, k) => {
+      const d = gap * (k + 1);
+      const move = (r: Rect) => (vertical ? (r.y = Math.round((r.y + d) * 10) / 10) : (r.x = Math.round((r.x + d) * 10) / 10));
+      move(u.item);
+      if (u.item.top) move(u.item.top);
+    });
   }
 
   // Bar stools along the bar counter.

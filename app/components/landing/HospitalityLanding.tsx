@@ -55,7 +55,7 @@ export default function HospitalityLanding() {
         <div className="relative z-10 mx-auto max-w-5xl px-6 pb-16 pt-10 text-center md:pt-16">
           <Reveal>
             <p className="inline-flex items-center gap-2 rounded-full border border-[#f0b44c]/30 bg-[#f0b44c]/10 px-3 py-1 text-[11px] uppercase tracking-[0.25em] text-[#f6c565]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f0b44c]" /> Restaurants, cafés and hotels · in development
+              <span className="h-1.5 w-1.5 rounded-full bg-[#f0b44c]" /> Restaurants, cafés and bars · live now · hotels next
             </p>
           </Reveal>
           <Reveal delay={120}>

@@ -357,7 +357,8 @@ export default function AgentBuild({
   return (
     <div ref={root} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
       {/* toolbar the agents pick from */}
-      <div className="pointer-events-auto absolute bottom-10 left-3 top-3 flex w-52 flex-col overflow-hidden rounded-xl border border-line bg-card/95 shadow-lg backdrop-blur">
+      {/* On a phone the toolbar is a short strip along the top, so the drawing keeps the full width. */}
+      <div className="pointer-events-auto absolute left-3 right-3 top-3 flex h-36 flex-col overflow-hidden rounded-xl border border-line bg-card/95 shadow-lg backdrop-blur sm:bottom-10 sm:right-auto sm:h-auto sm:w-52">
         <div className="border-b border-line px-3 py-2">
           <p className="text-xs font-semibold">{title}</p>
           <p className="font-mono text-[10px] text-ink-3">
@@ -371,7 +372,7 @@ export default function AgentBuild({
           {groups.map(([g, tools]) => (
             <section key={g}>
               <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-3">{g}</h3>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-6 gap-1 sm:grid-cols-4">
                 {tools.map((t) => (
                   <Tile
                     key={t}
@@ -388,7 +389,7 @@ export default function AgentBuild({
             </section>
           ))}
         </div>
-        <div className="flex flex-wrap gap-x-2 gap-y-1 border-t border-line px-3 py-2">
+        <div className="hidden flex-wrap gap-x-2 gap-y-1 border-t border-line px-3 py-2 sm:flex">
           {crews.map((c) => (
             <span key={c} className="inline-flex items-center gap-1 text-[10px] text-ink-2">
               <span className="h-2 w-2 rounded-full" style={{ background: CREWS[c].color }} />

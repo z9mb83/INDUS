@@ -135,6 +135,11 @@ describe('equipment, seating and parking agents', () => {
       expect(layout.upper?.kind, v).toBe('first');
       expect(furnished.seats.upstairs, v).toBeGreaterThan(0);
       expect(furnished.seats.placed, v).toBeGreaterThanOrEqual(program.seats);
+      // The first floor is built only as big as its seats need, not a mostly empty whole slab.
+      const U = layout.upper!.rect;
+      expect(U.w * U.h, v).toBeLessThan(layout.building.w * layout.building.h * 0.85);
+      const upDining = layout.zones.filter((z) => z.floor && z.zone === 'dining').reduce((t, z) => t + z.w * z.h, 0);
+      expect(upDining / furnished.seats.upstairs, v).toBeLessThan(80);
       const stairs = layout.zones.filter((z) => z.zone === 'stair');
       expect(stairs.length, v).toBe(2);
       expect({ ...stairs[1], id: '', floor: undefined }).toEqual({ ...stairs[0], id: '', floor: undefined });
