@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns3, History, Library, Loader2, Pencil, Play, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
 import type { FormState } from '../components/PlotForm';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
@@ -202,6 +202,12 @@ export default function Studio() {
     setSelected(null);
     setFloor(fl);
     setBuild({ layout: l, floor: fl, key: Date.now() });
+  }
+
+  /** The live search has caught up: the agents now build the chosen variant, before the others are shown. */
+  function handOver() {
+    setSearch(null);
+    if (versions[current]?.layouts[0]) startBuild(versions[current].layouts[0]);
   }
 
   function nextFloor() {
@@ -438,7 +444,7 @@ export default function Studio() {
               <div className="absolute inset-0">
                 {(() => {
                   const { W, D } = plotSize(search.plot);
-                  return <LiveSearch W={W} D={D} unit="ft" road={search.plot.roadSide} attempts={search.attempts} tallies={search.tallies} status={status} finished={search.finished} onCaughtUp={() => setSearch(null)} />;
+                  return <LiveSearch W={W} D={D} unit="ft" road={search.plot.roadSide} attempts={search.attempts} tallies={search.tallies} status={status} finished={search.finished} onCaughtUp={handOver} />;
                 })()}
               </div>
               <div className="absolute right-3 top-3">
@@ -494,14 +500,6 @@ export default function Studio() {
                     <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[var(--c-accent)]" />
                     Furniture
                   </label>
-                  <button
-                    onClick={() => startBuild(layout)}
-                    disabled={busy || building}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30 disabled:opacity-40"
-                    title="Animate this plan being drawn, piece by piece"
-                  >
-                    <Play className="h-3.5 w-3.5" /> Replay drawing
-                  </button>
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
                     disabled={building}

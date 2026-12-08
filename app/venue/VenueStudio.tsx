@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Armchair, Car, Check, Layers, Loader2, MessageSquareText, Pencil, Play, Plus, RotateCw, Route, Undo2, Users, X } from 'lucide-react';
+import { AlertTriangle, Armchair, Car, Check, Layers, Loader2, MessageSquareText, Pencil, Plus, RotateCw, Route, Undo2, Users, X } from 'lucide-react';
 import ModeToggle, { useMode } from '../components/mode/ModeToggle';
 import VenueWizard from '../components/venue/VenueWizard';
 import VenuePlan from '../components/venue/VenuePlan';
@@ -63,7 +63,7 @@ export default function VenueStudio() {
   const [showFlow, setShowFlow] = useState(true);
   const [showItems, setShowItems] = useState(true);
   const [floor, setFloor] = useState<0 | 1>(0);
-  // The 3D view, and the agents' build: it plays when a plan is made, and on Replay.
+  // The 3D view, and the agents' build: it plays when a plan is made.
   const [dim, setDim] = useState<'3d' | 'plan'>('3d');
   const [turn, setTurn] = useState(0);
   const [runKey, setRunKey] = useState(0);
@@ -343,14 +343,9 @@ export default function VenueStudio() {
                       ))}
                     </span>
                     {dim === '3d' && (
-                      <>
-                        <button onClick={() => setTurn((x) => (x + 1) % 4)} title="Walk round to the next side" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
-                          <RotateCw className="h-3.5 w-3.5" /> Turn
-                        </button>
-                        <button onClick={() => setRunKey((k) => k + 1)} title="Watch the agents build it again" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
-                          <Play className="h-3.5 w-3.5" /> Replay
-                        </button>
-                      </>
+                      <button onClick={() => setTurn((x) => (x + 1) % 4)} title="Walk round to the next side" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
+                        <RotateCw className="h-3.5 w-3.5" /> Turn
+                      </button>
                     )}
                     {dim === 'plan' && (
                       <>

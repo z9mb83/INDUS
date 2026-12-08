@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Play, Plus, Redo2, RotateCw, Undo2 } from 'lucide-react';
+import { Pencil, Plus, Redo2, RotateCw, Undo2 } from 'lucide-react';
 import type { Citation } from '@/lib/schema';
 import type { ProjectEvent } from '@/lib/agents/project-graph';
 import { floorsLabel } from '@/lib/project/massing';
@@ -553,9 +553,6 @@ export default function ProjectStudio() {
                           <RotateCw className="h-3.5 w-3.5" /> Turn
                         </button>
                       )}
-                      <button onClick={() => startBuild(layout)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40" title="Watch the agents build this option again">
-                        <Play className="h-3.5 w-3.5" /> Replay
-                      </button>
                     </div>
                   </div>
                 </div>
