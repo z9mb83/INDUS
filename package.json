@@ -16,6 +16,7 @@
     "eval:parse": "tsx --env-file-if-exists=.env.local scripts/eval-parse.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@huggingface/transformers": "^4.3.2",
     "@langchain/core": "^1.5.2",
     "@langchain/groq": "^1.3.2",

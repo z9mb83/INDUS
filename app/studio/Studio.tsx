@@ -156,7 +156,12 @@ export default function Studio() {
         setSearch((s) => s && { ...s, finished: true });
         if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
-        if (ev.provider) recordDuration(ev.provider, Date.now() - t0);
+        if (ev.provider) {
+          recordDuration(ev.provider, Date.now() - t0);
+          // Show which model actually answered: Claude, or the free fallback.
+          const served = ev.provider;
+          setProvider((p) => p && { ...p, label: `Answered by ${served}` });
+        }
       } else if (ev.type === 'error') {
         setMessages((m) => [...m, { role: 'error', text: ev.message }]);
       }

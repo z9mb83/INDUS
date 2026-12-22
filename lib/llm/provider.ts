@@ -2,9 +2,11 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { z } from 'zod';
+import { askClaude, CLAUDE_LABEL, claudeStatus } from './claude';
 
 /**
- * One switch for the whole app: LLM_PROVIDER=groq | openrouter | ollama.
+ * One switch for the free models: LLM_PROVIDER=groq | openrouter | ollama.
+ * With ANTHROPIC_API_KEY set, Claude is tried first and these are the fallback (see ./claude.ts).
  * A hosted provider is only used when its key is set; otherwise any provider that has a key is.
  * All three serve free, open-weight models; no OpenAI account is needed
  * (the OpenAI client is only used because OpenRouter speaks its API).
@@ -36,11 +38,18 @@ export function openRouterModels(): string[] {
   return [...new Set([...(chosen ? [chosen] : []), ...OPENROUTER_FREE_MODELS])].slice(0, 3);
 }
 
-export function providerLabel(): string {
+function freeLabel(): string {
   const p = providerName();
   if (p === 'groq') return `Groq · ${process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'}`;
   if (p === 'openrouter') return `OpenRouter · ${openRouterModels()[0]}`;
   return `Ollama · ${process.env.OLLAMA_MODEL || 'qwen2.5:3b'}`;
+}
+
+/** Which model answered this request, or, outside a request, which would be tried. */
+export function providerLabel(): string {
+  const served = budget.getStore()?.servedBy;
+  if (served?.size) return [...served].join(' + ');
+  return claudeStatus().available ? `${CLAUDE_LABEL}, falling back to ${freeLabel()}` : freeLabel();
 }
 
 /**
@@ -59,12 +68,12 @@ export function defaultTimeoutMs(): number {
  * One time budget shared by all model calls of a request, so slow calls cannot together run past the
  * serverless limit: each call gets at most what is left, and calls stop once too little remains.
  */
-const budget = new AsyncLocalStorage<{ deadline: number }>();
+const budget = new AsyncLocalStorage<{ deadline: number; servedBy: Set<string> }>();
 
 export function withLlmBudget<T>(ms: number, fn: () => Promise<T>): Promise<T> {
   // Local Ollama runs on your own machine, with no serverless limit (and needs minutes on a CPU).
-  if (providerName() === 'ollama') return fn();
-  return budget.run({ deadline: Date.now() + ms }, fn);
+  const deadline = providerName() === 'ollama' ? Infinity : Date.now() + ms;
+  return budget.run({ deadline, servedBy: new Set() }, fn);
 }
 
 /** The time limit for the next call: the per-call limit, cut to what the request has left. */
@@ -140,22 +149,48 @@ export function extractJson(text: string): unknown {
   throw new Error('Unbalanced JSON in model reply');
 }
 
+/** Claude gets at most this long per call, and only while enough time is left for a free model after it. */
+const CLAUDE_CALL_MS = 20000;
+const RESERVE_FOR_FALLBACK_MS = 10000;
+
+/** One reply: from Claude when it is available, else (or when it fails) from the free model. */
+async function chat(system: string, user: string, opts: { json: boolean; temperature: number }, timeoutMs?: number): Promise<string> {
+  const store = budget.getStore();
+  if (claudeStatus().available) {
+    const left = store ? store.deadline - Date.now() : Infinity;
+    const ms = Math.min(CLAUDE_CALL_MS, left - RESERVE_FOR_FALLBACK_MS);
+    if (ms >= 5000) {
+      try {
+        const text = await askClaude(system, user, ms);
+        store?.servedBy.add(CLAUDE_LABEL);
+        return text;
+      } catch {
+        // askClaude logged why and decided how long Claude rests; the free model answers instead.
+      }
+    }
+  }
+  const model = await getModel(opts);
+  const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), callTimeoutMs(timeoutMs));
+  store?.servedBy.add(freeLabel());
+  return contentText(reply.content);
+}
+
 /**
  * Ask the model for JSON matching a zod schema. Works with any provider (no
  * tool-calling needed, which small local models handle poorly): the reply is
  * parsed and validated, and one retry is made with the validation error.
  */
 export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: string, timeoutMs?: number): Promise<T> {
-  const model = await getModel({ json: true, temperature: 0.1 });
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const messages = [
-      new SystemMessage(`${system}\n\nReply with ONE JSON object only. No prose, no markdown.`),
-      new HumanMessage(attempt === 0 ? user : `${user}\n\nYour previous reply was invalid: ${lastError}\nFix it and reply with valid JSON only.`),
-    ];
-    const reply = await withTimeout(model.invoke(messages), callTimeoutMs(timeoutMs));
+    const reply = await chat(
+      `${system}\n\nReply with ONE JSON object only. No prose, no markdown.`,
+      attempt === 0 ? user : `${user}\n\nYour previous reply was invalid: ${lastError}\nFix it and reply with valid JSON only.`,
+      { json: true, temperature: 0.1 },
+      timeoutMs,
+    );
     try {
-      const parsed = schema.safeParse(extractJson(contentText(reply.content)));
+      const parsed = schema.safeParse(extractJson(reply));
       if (parsed.success) return parsed.data;
       lastError = parsed.error.issues
         .slice(0, 5)
@@ -169,9 +204,7 @@ export async function invokeJson<T>(schema: z.ZodType<T>, system: string, user: 
 }
 
 export async function invokeText(system: string, user: string, timeoutMs?: number): Promise<string> {
-  const model = await getModel({ temperature: 0.4 });
-  const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), callTimeoutMs(timeoutMs));
-  return contentText(reply.content).trim();
+  return (await chat(system, user, { temperature: 0.4, json: false }, timeoutMs)).trim();
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

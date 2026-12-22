@@ -290,6 +290,8 @@ export default function ProjectStudio() {
         setSearch((s) => s && { ...s, finished: true });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
         recordDuration(`project:${ev.provider}`, Date.now() - t0);
+        const served = ev.provider;
+        if (served) setProvider((p) => p && { ...p, label: `Answered by ${served}` });
       } else if (ev.type === 'error') setMessages((m) => [...m, { role: 'error', text: ev.message }]);
     };
     try {
