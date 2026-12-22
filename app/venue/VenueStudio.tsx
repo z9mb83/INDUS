@@ -195,7 +195,7 @@ export default function VenueStudio() {
         <div className="flex items-center gap-2 text-xs">
           <ModeToggle />
           {planned && !editing && (
-            <button onClick={fresh} className="btn-lux inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
+            <button onClick={fresh} aria-label="New venue" className="btn-lux inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
               <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New venue</span>
             </button>
           )}

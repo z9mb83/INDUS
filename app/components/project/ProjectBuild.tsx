@@ -218,7 +218,7 @@ export default function ProjectBuild({ svg, layout, onPlaced, onDone }: { svg: R
                           else slots.current.delete(t);
                         }}
                         className={`flex flex-col items-center gap-0.5 rounded-md border px-1 py-1.5 text-[10px] transition ${used.has(t) ? 'text-ink-2' : 'text-ink-3 opacity-50'}`}
-                        style={c ? { borderColor: c, boxShadow: `0 0 0 2px ${c}33`, background: '#fff' } : { borderColor: 'var(--color-line)' }}
+                        style={c ? { borderColor: c, boxShadow: `0 0 0 2px ${c}33`, background: '#fff' } : { borderColor: 'var(--c-line)' }}
                       >
                         <Icon className="h-4 w-4" />
                         {TOOLS[t].label}

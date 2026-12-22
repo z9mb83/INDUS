@@ -370,8 +370,25 @@ export function applyAdjustments(c: Constraints, adj: Adjustments): Constraints 
 
   if (adj.lawnFactor !== undefined) {
     // Scale the lawn as drawn, not the target: the front setback can make the drawn lawn larger than asked.
-    const drawn = computeSite(c).open.filter((o) => o.kind === 'lawn').reduce((s, o) => s + o.area, 0);
+    const lawnFor = (a: number) => computeSite({ ...c, lawnArea: a }).open.filter((o) => o.kind === 'lawn').reduce((s, o) => s + o.area, 0);
+    const drawn = lawnFor(c.lawnArea);
     lawnArea = Math.round(Math.max(lawnArea, adj.lawnFactor < 1 ? lawnArea : drawn) * adj.lawnFactor);
+    // A lawn too deep for the plot falls back to a thin strip to save the house, so "bigger" past what
+    // fits would draw a smaller lawn. Settle instead on the largest target that still fits whole.
+    if (adj.lawnFactor > 1 && lawnFor(lawnArea) < lawnArea - 1) {
+      let lo = Math.max(c.lawnArea, drawn);
+      let hi = lawnArea;
+      if (lawnFor(lo) >= lo - 1) {
+        for (let k = 0; k < 20 && hi - lo > 1; k++) {
+          const mid = (lo + hi) / 2;
+          if (lawnFor(mid) >= mid - 1) lo = mid;
+          else hi = mid;
+        }
+        lawnArea = Math.floor(lo);
+      } else lawnArea = c.lawnArea;
+      if (lawnArea <= c.lawnArea) notes.push('The lawn is already as big as this plot allows next to a usable house.');
+      else notes.push(`Lawn grown to about ${lawnArea} sq ft, the most this plot allows next to a usable house.`);
+    }
   }
   const ids = new Set(rooms.map((r) => r.id));
   const dedupe = (pairs: [string, string][]) => {

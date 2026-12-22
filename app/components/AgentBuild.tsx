@@ -115,7 +115,7 @@ function Tile({ tool, layout, slotRef, glow }: { tool: Tool; layout?: Layout; sl
       ref={slotRef}
       title={toolLabel(tool)}
       className="grid h-12 place-items-center rounded-md border bg-card transition-[box-shadow,border-color] duration-150"
-      style={glow ? { borderColor: glow, boxShadow: `0 0 0 2px ${glow}55` } : { borderColor: 'var(--color-line)' }}
+      style={glow ? { borderColor: glow, boxShadow: `0 0 0 2px ${glow}55` } : { borderColor: 'var(--c-line)' }}
     >
       <ToolIcon tool={tool} layout={layout} size={28} />
     </div>

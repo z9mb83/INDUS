@@ -371,8 +371,8 @@ export default function Studio() {
             </span>
           )}
           {hasPlan && (
-            <button onClick={newPlan} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50" disabled={busy}>
-              <Plus className="h-3.5 w-3.5" /> New plan
+            <button onClick={newPlan} aria-label="New plan" className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50" disabled={busy}>
+              <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New plan</span>
             </button>
           )}
         </div>

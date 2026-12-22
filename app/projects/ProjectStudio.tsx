@@ -370,8 +370,8 @@ export default function ProjectStudio() {
             </span>
           )}
           {hasPlan && (
-            <button onClick={newProject} disabled={busy} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50">
-              <Plus className="h-3.5 w-3.5" /> New project
+            <button onClick={newProject} aria-label="New project" disabled={busy} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50">
+              <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New project</span>
             </button>
           )}
         </div>
