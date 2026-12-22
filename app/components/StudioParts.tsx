@@ -26,7 +26,7 @@ export function Composer({ value, onChange, onSubmit, busy, placeholder, label, 
       <button
         onClick={onSubmit}
         disabled={busy || !value.trim()}
-        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent font-medium text-white hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent font-medium text-on-accent hover:bg-accent-2 disabled:bg-ink-3/40 ${big ? 'h-10 px-4 text-sm' : 'h-9 w-9'}`}
         aria-label={label}
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : big ? <>{label} <ArrowUp className="h-4 w-4" /></> : <ArrowUp className="h-4 w-4" />}

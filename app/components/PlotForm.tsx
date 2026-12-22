@@ -31,7 +31,7 @@ function Segmented<T extends string | number>({
           aria-checked={value === o.value}
           disabled={disabled}
           onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${value === o.value ? 'bg-accent text-white shadow-sm' : 'text-ink-2 hover:text-ink'} disabled:cursor-not-allowed`}
+          className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${value === o.value ? 'bg-accent text-on-accent shadow-sm' : 'text-ink-2 hover:text-ink'} disabled:cursor-not-allowed`}
         >
           {o.label}
         </button>

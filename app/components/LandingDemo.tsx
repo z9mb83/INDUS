@@ -21,7 +21,7 @@ export function HeroPlan({ layout, prompt, bare = false }: { layout: Layout; pro
         <figcaption className="truncate pr-3 text-xs text-ink-2">“{prompt}”</figcaption>
         <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] text-accent-2">{layout.scores.overall}/100</span>
       </div>
-      <div className="w-full" style={frame(layout)}>
+      <div className="paper w-full rounded-xl" style={frame(layout)}>
         <PlanView layout={layout} floor={0} showFurniture={furniture} />
       </div>
       <label className="mt-2 flex cursor-pointer items-center gap-1.5 px-1 text-xs text-ink-3">
@@ -73,7 +73,7 @@ export function RefineDemo({ before, after, change }: { before: Layout; after: L
     <div className="grid items-center gap-8 md:grid-cols-[1fr_1.1fr]">
       <div>
         <p className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.32em] text-accent"><span className="h-px w-8 bg-accent/50" />Refine</p>
-        <h3 className="mt-6 font-display text-5xl leading-[1.02]">Change it <em className="text-accent">by asking.</em></h3>
+        <h3 className="mt-6 font-display text-5xl leading-[1.02]">Change it <em className="glow-text pr-1">by asking.</em></h3>
         <p className="mt-6 text-lg leading-relaxed text-ink-2">
           Ask in plain English. The planning agent turns your words into changes and the solver redraws the house, keeping everything you did not ask to change.
           Every version is saved.
@@ -97,7 +97,7 @@ export function RefineDemo({ before, after, change }: { before: Layout; after: L
           </div>
         </dl>
       </div>
-      <div className="w-full rounded-2xl border border-line bg-card p-3" style={frame(shown)}>
+      <div className="paper w-full rounded-2xl border border-line bg-card p-3" style={frame(shown)}>
         <PlanView layout={shown} floor={0} showFurniture />
       </div>
     </div>

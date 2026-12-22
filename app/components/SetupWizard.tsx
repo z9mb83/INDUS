@@ -192,7 +192,7 @@ export default function SetupWizard({
                   key={s}
                   onClick={() => set({ roadSide: s })}
                   aria-pressed={value.roadSide === s}
-                  className={`rounded-xl border py-3 text-sm font-medium transition ${s === 'N' ? 'col-start-2 row-start-1' : s === 'W' ? 'col-start-1 row-start-2' : s === 'E' ? 'col-start-3 row-start-2' : 'col-start-2 row-start-3'} ${value.roadSide === s ? 'border-accent bg-accent text-white shadow-sm' : 'border-line bg-card text-ink-2 hover:border-ink/30'}`}
+                  className={`rounded-xl border py-3 text-sm font-medium transition ${s === 'N' ? 'col-start-2 row-start-1' : s === 'W' ? 'col-start-1 row-start-2' : s === 'E' ? 'col-start-3 row-start-2' : 'col-start-2 row-start-3'} ${value.roadSide === s ? 'border-accent bg-accent text-on-accent shadow-sm' : 'border-line bg-card text-ink-2 hover:border-ink/30'}`}
                 >
                   {SIDE_NAME[s][0].toUpperCase() + SIDE_NAME[s].slice(1)}
                 </button>
@@ -302,11 +302,11 @@ export default function SetupWizard({
             </button>
           )}
           {last ? (
-            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               <Sparkles className="h-4 w-4" /> {editing ? 'Regenerate plan' : 'Generate plan'}
             </button>
           ) : (
-            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               Next <ArrowRight className="h-4 w-4" />
             </button>
           )}

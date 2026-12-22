@@ -91,7 +91,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
             <h1 className="mx-auto mt-8 max-w-5xl font-display text-[3.4rem] leading-[0.95] md:text-[6.5rem]">
               Describe it.
               <br />
-              <em className="gold-text pr-2">Watch it rise.</em>
+              <em className="glow-text pr-2">Watch it rise.</em>
             </h1>
           </Reveal>
           <Reveal delay={240}>
@@ -185,7 +185,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
           <Reveal delay={150} className="order-1 lg:order-2">
             <Label dark>For developers</Label>
             <h2 className="mt-6 font-display text-5xl leading-[1.02] md:text-6xl">
-              Five acres, planned and priced <em className="gold-text">before lunch.</em>
+              Five acres, planned and priced <em className="glow-text">before lunch.</em>
             </h2>
             <p className="mt-6 text-lg leading-relaxed text-[#b9b0a0]">
               Give the land, the roads and the homes you want to sell. INDUS lays out the towers, suites, shops and parking, checks the bylaws and shows whether the
@@ -216,7 +216,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
               <Label>The process</Label>
             </div>
             <h2 className="mt-6 font-display text-5xl leading-[1.02] md:text-6xl">
-              Agents decide. <em className="text-accent">Geometry guarantees.</em>
+              Agents decide. <em className="glow-text pr-1">Geometry guarantees.</em>
             </h2>
             <p className="mt-6 text-lg text-ink-2">AI agents read your brief and the building rules; a solver makes sure every room it draws actually fits.</p>
           </Reveal>
@@ -270,7 +270,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
         <Reveal className="relative mx-auto max-w-3xl px-6 py-32">
           <p className="text-[11px] font-medium uppercase tracking-[0.32em] text-gold">Begin</p>
           <h2 className="mt-8 font-display text-5xl leading-[1.02] md:text-7xl">
-            Your next landmark <em className="gold-text">starts here.</em>
+            Your next landmark <em className="glow-text">starts here.</em>
           </h2>
           <p className="mt-6 text-[#b9b0a0]">Free, no sign-up. Your plans stay in your browser.</p>
           <div className="mt-12 flex flex-wrap justify-center gap-4">

@@ -388,7 +388,7 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <p className="text-xs font-medium text-ink-2">
-                    Seating mix <span className={`font-mono ${mixTotal === 100 ? 'text-ink-3' : 'text-[#b4541a]'}`}>· {mixTotal}%</span>
+                    Seating mix <span className={`font-mono ${mixTotal === 100 ? 'text-ink-3' : 'text-warn'}`}>· {mixTotal}%</span>
                   </p>
                   <button onClick={() => set('seating', { mix: defaultBrief(c.venue).seating.mix })} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink">
                     <RotateCcw className="h-3 w-3" /> Typical
@@ -399,7 +399,7 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
                     <Field key={key} label={MIX_LABEL[key]} suffix="%" value={se.mix[key]} max={100} step={5} onChange={(n) => set('seating', { mix: { ...se.mix, [key]: Math.round(n) } })} />
                   ))}
                 </div>
-                {mixTotal !== 100 && <p className="mt-1.5 text-xs text-[#b4541a]">The mix adds up to {mixTotal}%; the seating agent will scale it to 100%.</p>}
+                {mixTotal !== 100 && <p className="mt-1.5 text-xs text-warn">The mix adds up to {mixTotal}%; the seating agent will scale it to 100%.</p>}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -722,7 +722,7 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
           <span>payback {pr.money.paybackMonths ? <span className="text-ink">{pr.money.paybackMonths} mo</span> : '—'}</span>
         </div>
         {pr.warnings.length > 0 && (
-          <p className="mt-0.5 flex items-start gap-1 text-[#9a5b12]" title={pr.warnings.join('\n')}>
+          <p className="mt-0.5 flex items-start gap-1 text-warn" title={pr.warnings.join('\n')}>
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
             <span className="line-clamp-1">{pr.warnings[0]}</span>
             {pr.warnings.length > 1 && <span className="shrink-0">+{pr.warnings.length - 1}</span>}
@@ -741,11 +741,11 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
             </button>
           )}
           {last ? (
-            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               <Sparkles className="h-4 w-4" /> {editing ? 'Re-plan the venue' : 'Plan the venue'}
             </button>
           ) : (
-            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               Next <ArrowRight className="h-4 w-4" />
             </button>
           )}

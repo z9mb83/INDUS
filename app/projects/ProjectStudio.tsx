@@ -110,7 +110,7 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
     groups.set(k, [...(groups.get(k) ?? []), u]);
   }
   return (
-    <div className="blueprint-grid scrollbar-thin flex-1 overflow-y-auto p-4 lg:min-h-0">
+    <div className="paper blueprint-grid scrollbar-thin flex-1 overflow-y-auto p-4 lg:min-h-0">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="font-display text-xl">Flat plans</h2>
         <p className="text-xs text-ink-3">Rooms drawn inside each flat&apos;s real footprint · click a plan to open it</p>
@@ -341,7 +341,7 @@ export default function ProjectStudio() {
       <div className="flex min-h-0 items-start justify-center md:w-[34rem] md:shrink-0">
         <ProjectWizard key={editing ? 'edit' : 'new'} value={setup} onChange={setSetup} onGenerate={() => run('plan', setup.notes)} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
       </div>
-      <div className="relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
+      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
         <div className="absolute inset-0">
           <LandDraft input={setup.input} steps={[]} svgRef={draftRef} />
         </div>
@@ -430,7 +430,7 @@ export default function ProjectStudio() {
 
         <main className="flex min-h-[75vh] min-w-0 flex-col lg:min-h-0">
           {search ? (
-            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+            <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
                 {(() => {
                   const main = search.land.roads[0].side;
@@ -510,27 +510,27 @@ export default function ProjectStudio() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                     <div className="scrollbar-thin flex min-w-0 max-w-full shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
-                      <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                      <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                         Site plan
                       </button>
                       {plates.map((id) => (
-                        <button key={id} onClick={() => setView(id)} className={`rounded px-2.5 py-1 ${view === id ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                        <button key={id} onClick={() => setView(id)} className={`rounded px-2.5 py-1 ${view === id ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           {layout.towers.find((t) => t.id === id)?.label} floor
                         </button>
                       ))}
                       {suiteTower && (
-                        <button onClick={() => setView(`${suiteTower.id}:lower`)} className={`rounded px-2.5 py-1 ${view.startsWith(`${suiteTower.id}:`) ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                        <button onClick={() => setView(`${suiteTower.id}:lower`)} className={`rounded px-2.5 py-1 ${view.startsWith(`${suiteTower.id}:`) ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           Suite floors
                         </button>
                       )}
                       {layout.shops && (
-                        <button onClick={() => setView('shops:ground')} className={`rounded px-2.5 py-1 ${view.startsWith('shops') ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                        <button onClick={() => setView('shops:ground')} className={`rounded px-2.5 py-1 ${view.startsWith('shops') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           Shops
                         </button>
                       )}
                       <button
                         onClick={() => setView('units')}
-                        className={`rounded px-2.5 py-1 ${view === 'units' || view.startsWith('unit:') ? 'bg-accent text-white' : 'text-ink-2'}`}
+                        className={`rounded px-2.5 py-1 ${view === 'units' || view.startsWith('unit:') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                       >
                         Flat plans
                       </button>
@@ -543,7 +543,7 @@ export default function ProjectStudio() {
                             ['plan', 'Plan'],
                           ] as const
                         ).map(([k, label]) => (
-                          <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`rounded px-2.5 py-1 ${dim === k ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                          <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`rounded px-2.5 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                             {label}
                           </button>
                         ))}
@@ -560,7 +560,7 @@ export default function ProjectStudio() {
               {view === 'units' ? (
                 <UnitGallery units={[...(units?.values() ?? [])]} onOpen={(k) => { setUnitFloor(0); setView(`unit:${k}`); }} />
               ) : (
-              <div className="blueprint-grid relative flex-1 lg:min-h-0">
+              <div className="paper blueprint-grid relative flex-1 lg:min-h-0">
                 <PlanCanvas
                   resetKey={`${current}-${option}-${view}`}
                   overlay={
@@ -585,7 +585,7 @@ export default function ProjectStudio() {
                             ).map(([label, v]) => {
                               const on = unit ? unitFloor === v : view === v;
                               return (
-                                <button key={String(v)} onClick={() => (unit ? setUnitFloor(v as number) : setView(v as string))} className={`rounded px-2.5 py-1 ${on ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                                <button key={String(v)} onClick={() => (unit ? setUnitFloor(v as number) : setView(v as string))} className={`rounded px-2.5 py-1 ${on ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                                   {label}
                                 </button>
                               );
@@ -675,7 +675,7 @@ export default function ProjectStudio() {
               )}
             </>
           ) : busy ? (
-            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+            <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
                 <LandDraft input={setup.input} steps={trace} svgRef={draftRef} />
               </div>

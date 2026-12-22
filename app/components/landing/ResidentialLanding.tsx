@@ -63,7 +63,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
               <h1 className="mt-6 font-display text-5xl leading-[1.02] md:text-7xl">
                 Your home,
                 <br />
-                <em className="gold-text pr-1">drawn around your life.</em>
+                <em className="glow-text pr-1">drawn around your life.</em>
               </h1>
             </Reveal>
             <Reveal delay={200}>
@@ -143,16 +143,16 @@ export default function ResidentialLanding({ home, before, after, prompt, change
           <Reveal className="max-w-2xl">
             <Label>What you get</Label>
             <h2 className="mt-5 font-display text-4xl leading-[1.05] md:text-5xl">
-              A real plan, <em className="text-accent">not a sketch.</em>
+              A real plan, <em className="glow-text pr-1">not a sketch.</em>
             </h2>
             <p className="mt-4 text-lg text-ink-2">Every plan is solved geometry: rooms that fit, walls that line up and doors that open somewhere sensible.</p>
           </Reveal>
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f, i) => (
               <Reveal key={f.title} delay={(i % 3) * 100}>
-                <div className="group h-full rounded-3xl border border-line bg-card p-7 transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgba(120,60,30,0.35)]">
+                <div className="glow-hover group h-full rounded-3xl border border-line bg-card p-7">
                   <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft transition-colors group-hover:bg-accent">
-                    <f.icon className="h-5 w-5 text-accent transition-colors group-hover:text-white" />
+                    <f.icon className="h-5 w-5 text-accent transition-colors group-hover:text-on-accent" />
                   </span>
                   <h3 className="mt-6 font-display text-xl">{f.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-ink-2">{f.text}</p>
@@ -178,7 +178,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
           <Reveal className="mx-auto max-w-2xl text-center">
             <Label>How it works</Label>
             <h2 className="mt-5 font-display text-4xl leading-[1.05] md:text-5xl">
-              From a few answers <em className="text-accent">to a finished plan.</em>
+              From a few answers <em className="glow-text pr-1">to a finished plan.</em>
             </h2>
           </Reveal>
           <ol className="relative mt-16 grid gap-10 md:grid-cols-4">

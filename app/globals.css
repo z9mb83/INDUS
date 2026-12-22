@@ -1,155 +1,205 @@
 @import 'tailwindcss';
 
 /*
- * Three themes, switched by <html data-mode>:
- *   residential  homes for families: warm ivory, terracotta and a soft serif (the default)
- *   commercial   developments: noir, bronze gold and a high-contrast serif
- *   hospitality  restaurants, cafÃ©s and hotels: deep green, saffron and the soft serif
+ * Three themes, switched by <html data-mode>, all dark and glowing:
+ *   residential  homes for families: warm charcoal, ember orange and a soft serif (the default)
+ *   commercial   developments: noir, molten gold and a high-contrast serif
+ *   hospitality  restaurants, cafés and hotels: midnight green, saffron and the soft serif
+ * Plan drawings keep a light sheet: anything inside .paper gets the light tokens back.
  * The shadcn/ui variable names are kept so 21st.dev components drop in unchanged; the
  * INDUS tokens map onto them, so every screen re-skins when the mode changes.
  */
 :root,
 [data-mode='residential'] {
-  --background: #faf6f0;
-  --foreground: #1f1a17;
-  --card: #ffffff;
-  --card-foreground: #1f1a17;
-  --popover: #ffffff;
-  --popover-foreground: #1f1a17;
-  --primary: #b04a26;
-  --primary-foreground: #ffffff;
-  --secondary: #f2ebe1;
-  --secondary-foreground: #1f1a17;
-  --muted: #f2ebe1;
-  --muted-foreground: #7a6f64;
-  --accent: #f8e6dc;
-  --accent-foreground: #1f1a17;
-  --destructive: #b42318;
-  --border: #ebe2d6;
-  --input: #ebe2d6;
-  --ring: #b04a26;
-  --radius: 0.6rem;
+  color-scheme: dark;
+  --background: #0d0907;
+  --foreground: #f8efe7;
+  --card: #17110e;
+  --card-foreground: #f8efe7;
+  --popover: #1c1511;
+  --popover-foreground: #f8efe7;
+  --primary: #ff6a2b;
+  --primary-foreground: #160903;
+  --secondary: #221914;
+  --secondary-foreground: #f8efe7;
+  --muted: #221914;
+  --muted-foreground: #b09a8a;
+  --accent: #2c1a11;
+  --accent-foreground: #f8efe7;
+  --destructive: #ff5a4f;
+  --border: #33261f;
+  --input: #33261f;
+  --ring: #ff6a2b;
+  --radius: 0.8rem;
 
-  --c-paper-2: #f2ebe1;
-  --c-ink-2: #4d453e;
-  --c-line: #ebe2d6;
-  /* terracotta; white text on it passes 4.5:1 contrast */
-  --c-accent: #b04a26;
-  --c-accent-2: #8e3a1d;
-  --c-accent-soft: #f8e6dc;
-  --c-sage: #5f7f63;
-  --c-ok: #3f7a4a;
-  --c-warn: #b0661a;
+  --c-paper-2: #1e1612;
+  --c-ink-2: #dccabd;
+  --c-line: #33261f;
+  /* ember orange; dark text on it */
+  --c-accent: #ff6a2b;
+  --c-accent-2: #ff9b64;
+  --c-accent-soft: #2e1a10;
+  --c-on-accent: #160903;
+  --c-sage: #8cc497;
+  --c-ok: #5fd07e;
+  --c-warn: #ffb347;
   /* the app header and other "chrome" */
-  --c-chrome: #fffdf9;
-  --c-on-chrome: #1f1a17;
-  --c-on-chrome-2: #7a6f64;
-  --c-chrome-accent: #b04a26;
-  --c-chrome-line: #ebe2d6;
-  --lux-from: #c75a32;
-  --lux-to: #a3431f;
-  --lux-text: #ffffff;
-  --lux-glow: rgba(176, 74, 38, 0.45);
-  --shimmer: linear-gradient(100deg, #a3431f 0%, #e08a5f 25%, #b04a26 50%, #e08a5f 75%, #a3431f 100%);
-  --grid-tint: rgb(176 74 38 / 0.06);
+  --c-chrome: #0d0907;
+  --c-on-chrome: #f8efe7;
+  --c-on-chrome-2: #b09a8a;
+  --c-chrome-accent: #ff7a3d;
+  --c-chrome-line: rgb(255 106 43 / 0.18);
+  --lux-from: #ff8a4a;
+  --lux-to: #ff4d1f;
+  --lux-text: #160903;
+  --lux-glow: rgba(255, 106, 43, 0.6);
+  --shimmer: linear-gradient(100deg, #ff4d1f 0%, #ffb37a 25%, #ff6a2b 50%, #ff3d7f 75%, #ff4d1f 100%);
+  --grid-tint: rgb(255 106 43 / 0.07);
+  --aura-1: rgb(255 106 43 / 0.16);
+  --aura-2: rgb(255 61 127 / 0.1);
+  --paper-accent: #b04a26;
+  --paper-accent-2: #8e3a1d;
+  --paper-accent-soft: #f8e6dc;
   --display-font: var(--font-fraunces);
   --display-weight: 560;
   --display-tracking: -0.025em;
 }
 
 [data-mode='commercial'] {
-  --background: #f7f4ef;
-  --foreground: #15130f;
-  --card: #fffdf9;
-  --card-foreground: #15130f;
-  --popover: #fffdf9;
-  --popover-foreground: #15130f;
-  --primary: #8c6a2e;
-  --primary-foreground: #ffffff;
-  --secondary: #efeae2;
-  --secondary-foreground: #15130f;
-  --muted: #efeae2;
-  --muted-foreground: #756d60;
-  --accent: #f3ead9;
-  --accent-foreground: #15130f;
-  --destructive: #b42318;
-  --border: #e6dfd3;
-  --input: #e6dfd3;
-  --ring: #8c6a2e;
-  --radius: 0.375rem;
+  color-scheme: dark;
+  --background: #08070a;
+  --foreground: #f6f0e4;
+  --card: #121014;
+  --card-foreground: #f6f0e4;
+  --popover: #17141a;
+  --popover-foreground: #f6f0e4;
+  --primary: #f0c45a;
+  --primary-foreground: #0d0b06;
+  --secondary: #1b181d;
+  --secondary-foreground: #f6f0e4;
+  --muted: #1b181d;
+  --muted-foreground: #a69d8e;
+  --accent: #241e12;
+  --accent-foreground: #f6f0e4;
+  --destructive: #ff5a4f;
+  --border: #2b2620;
+  --input: #2b2620;
+  --ring: #f0c45a;
+  --radius: 0.5rem;
 
-  --c-paper-2: #efeae2;
-  --c-ink-2: #4a453c;
-  --c-line: #e6dfd3;
-  /* bronze gold; white text on it passes 4.5:1 contrast */
-  --c-accent: #8c6a2e;
-  --c-accent-2: #6e5222;
-  --c-accent-soft: #f3ead9;
-  --c-sage: #5f7f63;
-  --c-ok: #3f7a4a;
-  --c-warn: #b0661a;
-  --c-chrome: #0d0c0a;
-  --c-on-chrome: #f4efe6;
-  --c-on-chrome-2: #a39a88;
-  --c-chrome-accent: #d4b06a;
-  --c-chrome-line: rgb(212 176 106 / 0.18);
-  --lux-from: #e6c987;
-  --lux-to: #b8914a;
-  --lux-text: #0d0c0a;
-  --lux-glow: rgba(212, 176, 106, 0.7);
-  --shimmer: linear-gradient(100deg, #b8914a 0%, #f1dca8 25%, #c9a35b 50%, #f1dca8 75%, #b8914a 100%);
-  --grid-tint: rgb(140 106 46 / 0.07);
+  --c-paper-2: #19161b;
+  --c-ink-2: #d8cfbf;
+  --c-line: #2b2620;
+  /* molten gold; dark text on it */
+  --c-accent: #f0c45a;
+  --c-accent-2: #f6d78c;
+  --c-accent-soft: #261f10;
+  --c-on-accent: #0d0b06;
+  --c-sage: #8cc497;
+  --c-ok: #5fd07e;
+  --c-warn: #ffb347;
+  --c-chrome: #08070a;
+  --c-on-chrome: #f6f0e4;
+  --c-on-chrome-2: #a69d8e;
+  --c-chrome-accent: #f0c45a;
+  --c-chrome-line: rgb(240 196 90 / 0.18);
+  --lux-from: #ffe08f;
+  --lux-to: #d9a537;
+  --lux-text: #0d0b06;
+  --lux-glow: rgba(240, 196, 90, 0.65);
+  --shimmer: linear-gradient(100deg, #c9932e 0%, #fff0c2 25%, #f0c45a 50%, #ffd98a 75%, #c9932e 100%);
+  --grid-tint: rgb(240 196 90 / 0.07);
+  --aura-1: rgb(240 196 90 / 0.13);
+  --aura-2: rgb(122 92 255 / 0.1);
+  --paper-accent: #8c6a2e;
+  --paper-accent-2: #6e5222;
+  --paper-accent-soft: #f3ead9;
   --display-font: var(--font-cormorant);
   --display-weight: 500;
   --display-tracking: -0.01em;
 }
 
 [data-mode='hospitality'] {
-  --background: #f7f5ee;
-  --foreground: #16201b;
-  --card: #fffefa;
-  --card-foreground: #16201b;
-  --popover: #fffefa;
-  --popover-foreground: #16201b;
-  --primary: #2f6b4f;
-  --primary-foreground: #ffffff;
-  --secondary: #ecebe0;
-  --secondary-foreground: #16201b;
-  --muted: #ecebe0;
-  --muted-foreground: #6b7069;
-  --accent: #e3efe7;
-  --accent-foreground: #16201b;
-  --destructive: #b42318;
-  --border: #e2e2d6;
-  --input: #e2e2d6;
-  --ring: #2f6b4f;
-  --radius: 0.6rem;
+  color-scheme: dark;
+  --background: #06110d;
+  --foreground: #f1f4ea;
+  --card: #0e1c16;
+  --card-foreground: #f1f4ea;
+  --popover: #12231b;
+  --popover-foreground: #f1f4ea;
+  --primary: #ffb938;
+  --primary-foreground: #0b1510;
+  --secondary: #13241c;
+  --secondary-foreground: #f1f4ea;
+  --muted: #13241c;
+  --muted-foreground: #9db2a5;
+  --accent: #1d2a17;
+  --accent-foreground: #f1f4ea;
+  --destructive: #ff5a4f;
+  --border: #1f3428;
+  --input: #1f3428;
+  --ring: #ffb938;
+  --radius: 0.8rem;
 
-  --c-paper-2: #ecebe0;
-  --c-ink-2: #3f4a44;
-  --c-line: #e2e2d6;
-  /* deep green; white text on it passes 4.5:1 contrast */
-  --c-accent: #2f6b4f;
-  --c-accent-2: #235440;
-  --c-accent-soft: #e3efe7;
-  --c-sage: #5f7f63;
-  --c-ok: #3f7a4a;
-  --c-warn: #b0661a;
-  --c-chrome: #10201a;
-  --c-on-chrome: #f3f1e8;
-  --c-on-chrome-2: #9fb0a5;
-  --c-chrome-accent: #f0b44c;
-  --c-chrome-line: rgb(240 180 76 / 0.2);
+  --c-paper-2: #11211a;
+  --c-ink-2: #d2ddd3;
+  --c-line: #1f3428;
+  /* saffron; dark text on it */
+  --c-accent: #ffb938;
+  --c-accent-2: #ffcf72;
+  --c-accent-soft: #2a2512;
+  --c-on-accent: #0b1510;
+  --c-sage: #6fe0a5;
+  --c-ok: #5fd07e;
+  --c-warn: #ffb347;
+  --c-chrome: #06110d;
+  --c-on-chrome: #f1f4ea;
+  --c-on-chrome-2: #9db2a5;
+  --c-chrome-accent: #ffb938;
+  --c-chrome-line: rgb(255 185 56 / 0.2);
   /* saffron */
-  --lux-from: #f6c565;
-  --lux-to: #e0962a;
-  --lux-text: #10201a;
-  --lux-glow: rgba(240, 180, 76, 0.55);
-  --shimmer: linear-gradient(100deg, #e0962a 0%, #f8d58c 25%, #f0b44c 50%, #f8d58c 75%, #e0962a 100%);
-  --grid-tint: rgb(47 107 79 / 0.07);
+  --lux-from: #ffd36e;
+  --lux-to: #ff9f1c;
+  --lux-text: #0b1510;
+  --lux-glow: rgba(255, 185, 56, 0.6);
+  --shimmer: linear-gradient(100deg, #ff9f1c 0%, #ffe3a3 25%, #ffb938 50%, #6fe0a5 75%, #ff9f1c 100%);
+  --grid-tint: rgb(111 224 165 / 0.07);
+  --aura-1: rgb(255 185 56 / 0.13);
+  --aura-2: rgb(52 211 153 / 0.12);
+  --paper-accent: #2f6b4f;
+  --paper-accent-2: #235440;
+  --paper-accent-soft: #e3efe7;
   --display-font: var(--font-fraunces);
   --display-weight: 560;
   --display-tracking: -0.025em;
+}
+
+/* A light drawing sheet inside the dark theme: plans, sections and drawings stay readable. */
+.paper {
+  color-scheme: light;
+  --background: #fbf8f2;
+  --foreground: #1f1a17;
+  --card: #ffffff;
+  --card-foreground: #1f1a17;
+  --popover: #ffffff;
+  --popover-foreground: #1f1a17;
+  --secondary: #f2ece3;
+  --muted: #f2ece3;
+  --muted-foreground: #756b61;
+  --border: #e7dfd3;
+  --input: #e7dfd3;
+  --c-paper-2: #f2ece3;
+  --c-ink-2: #4d453e;
+  --c-line: #e7dfd3;
+  --c-accent: var(--paper-accent);
+  --c-accent-2: var(--paper-accent-2);
+  --c-accent-soft: var(--paper-accent-soft);
+  --c-on-accent: #ffffff;
+  --c-ok: #3f7a4a;
+  --c-warn: #b0661a;
+  --grid-tint: rgb(60 50 40 / 0.07);
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 @theme inline {
@@ -181,6 +231,7 @@
   --color-accent: var(--c-accent);
   --color-accent-2: var(--c-accent-2);
   --color-accent-soft: var(--c-accent-soft);
+  --color-on-accent: var(--c-on-accent);
   --color-sage: var(--c-sage);
   --color-ok: var(--c-ok);
   --color-warn: var(--c-warn);
@@ -229,17 +280,47 @@ html.mode-switching * {
 .btn-lux {
   background-image: linear-gradient(to bottom, var(--lux-from), var(--lux-to));
   color: var(--lux-text);
-  box-shadow: 0 10px 30px -12px var(--lux-glow);
-  transition: filter 0.2s;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.12) inset,
+    0 10px 34px -8px var(--lux-glow);
+  transition:
+    filter 0.2s,
+    transform 0.2s,
+    box-shadow 0.3s;
 }
 .btn-lux:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.18) inset,
+    0 14px 44px -6px var(--lux-glow);
 }
 
 html,
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+}
+/* Slow-drifting glows behind every page. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20vmax;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40vmax 40vmax at 15% 10%, var(--aura-1), transparent 60%),
+    radial-gradient(45vmax 45vmax at 90% 80%, var(--aura-2), transparent 60%);
+  animation: aura 26s ease-in-out infinite alternate;
+}
+@keyframes aura {
+  to {
+    transform: translate3d(4vmax, -3vmax, 0) rotate(8deg);
+  }
+}
+::selection {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
 }
 
 body {
@@ -325,7 +406,33 @@ body {
   border-radius: var(--radius-lg);
   background: var(--color-card);
   padding: 1rem;
-  box-shadow: 0 1px 2px rgb(21 19 15 / 0.04), 0 6px 16px -8px rgb(21 19 15 / 0.1);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 30px -18px rgb(0 0 0 / 0.6);
+}
+
+/* Cards that light up under the pointer: an accent rim and a soft glow. */
+.glow-hover {
+  transition:
+    border-color 0.25s,
+    box-shadow 0.3s,
+    transform 0.3s;
+}
+.glow-hover:hover {
+  border-color: color-mix(in srgb, var(--c-accent) 55%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--c-accent) 30%, transparent),
+    0 18px 50px -18px var(--lux-glow);
+  transform: translateY(-3px);
+}
+
+/* Text in the mode's moving gradient. */
+.glow-text {
+  background: var(--shimmer);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 5s linear infinite;
+  filter: drop-shadow(0 0 18px var(--lux-glow));
 }
 
 /* Scroll reveal (landing page). */
@@ -380,7 +487,13 @@ body {
     transition: none;
   }
   .marquee,
-  .gold-text {
+  .gold-text,
+  .glow-text,
+  body::before {
     animation: none;
+  }
+  .glow-hover:hover,
+  .btn-lux:hover {
+    transform: none;
   }
 }

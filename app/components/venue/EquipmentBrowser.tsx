@@ -13,22 +13,22 @@ function Needs({ x }: { x: Equipment }) {
   return (
     <div className="flex flex-wrap gap-1">
       {x.gasKw ? (
-        <span className={`${tag} bg-[#fbe9d0] text-[#8a4b0c]`}>
+        <span className={`${tag} bg-warn/15 text-warn`}>
           <Flame className="h-3 w-3" /> Gas {x.gasKw} kW
         </span>
       ) : null}
       {x.powerKw ? (
-        <span className={`${tag} bg-[#e8eefb] text-[#2b4a8a]`}>
+        <span className={`${tag} bg-[#7aa2ff]/15 text-[#a9c1ff]`}>
           <Zap className="h-3 w-3" /> {x.powerKw < 1 ? `${Math.round(x.powerKw * 1000)} W` : `${x.powerKw} kW`} · {x.phase === 3 ? '3-phase' : '1-phase'}
         </span>
       ) : null}
       {x.water || x.drain ? (
-        <span className={`${tag} bg-[#e3f1f3] text-[#1f5d66]`}>
+        <span className={`${tag} bg-[#4fd1c5]/15 text-[#8be6dc]`}>
           <Droplets className="h-3 w-3" /> {[x.water && 'Water', x.drain && 'drain'].filter(Boolean).join(' + ')}
         </span>
       ) : null}
       {x.hood ? (
-        <span className={`${tag} bg-[#ecebe0] text-[#3f4a44]`}>
+        <span className={`${tag} bg-paper-2 text-ink-2`}>
           <Wind className="h-3 w-3" /> Under hood
         </span>
       ) : null}
@@ -61,7 +61,7 @@ export default function EquipmentBrowser() {
             const n = g === 'All' ? EQUIPMENT.length : EQUIPMENT.filter((x) => x.group === g).length;
             const on = !q && group === g;
             return (
-              <button key={g} onClick={() => { setGroup(g); setQ(''); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${on ? 'border-accent bg-accent text-white' : 'border-line text-ink-2 hover:border-ink/30'}`}>
+              <button key={g} onClick={() => { setGroup(g); setQ(''); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${on ? 'border-accent bg-accent text-on-accent' : 'border-line text-ink-2 hover:border-ink/30'}`}>
                 {g} <span className={on ? 'text-white/75' : 'text-ink-3'}>{n}</span>
               </button>
             );

@@ -137,7 +137,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
               <p className="text-sm text-ink-2">Frontage runs along the main road, depth goes back from it.</p>
               <div className="flex rounded-md border border-line bg-card p-0.5 text-xs">
                 {(['m', 'ft'] as const).map((k) => (
-                  <button key={k} onClick={() => onChange({ ...value, unit: k })} className={`rounded px-2 py-0.5 ${value.unit === k ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                  <button key={k} onClick={() => onChange({ ...value, unit: k })} className={`rounded px-2 py-0.5 ${value.unit === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                     {k === 'm' ? 'metres' : 'feet'}
                   </button>
                 ))}
@@ -201,10 +201,10 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
             <div className="flex items-center justify-between">
               <p className="text-sm text-ink-2">Which flats, how big (RERA carpet), and how many.</p>
               <div className="flex rounded-md border border-line bg-card p-0.5 text-xs">
-                <button onClick={() => setByCount(false)} className={`rounded px-2 py-0.5 ${!value.byCount ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                <button onClick={() => setByCount(false)} className={`rounded px-2 py-0.5 ${!value.byCount ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                   % share
                 </button>
-                <button onClick={() => setByCount(true)} className={`rounded px-2 py-0.5 ${value.byCount ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                <button onClick={() => setByCount(true)} className={`rounded px-2 py-0.5 ${value.byCount ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                   exact count
                 </button>
               </div>
@@ -468,11 +468,11 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
             </button>
           )}
           {last ? (
-            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={onGenerate} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-5 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               <Sparkles className="h-4 w-4" /> {editing ? 'Re-plan project' : 'Plan the project'}
             </button>
           ) : (
-            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-accent-2">
+            <button onClick={() => setStep((s) => s + 1)} className="inline-flex items-center gap-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-sm hover:bg-accent-2">
               Next <ArrowRight className="h-4 w-4" />
             </button>
           )}

@@ -340,7 +340,7 @@ export default function Studio() {
           }
         />
       </div>
-      <div className="relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
+      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
         <div className="absolute inset-0">
           <DraftBoard plot={form} steps={[]} svgRef={draftRef} />
         </div>
@@ -440,7 +440,7 @@ export default function Studio() {
         {/* Centre: start, progress, plan or compare */}
         <main className="flex min-h-[75vh] flex-col lg:min-h-0">
           {search ? (
-            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+            <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
                 {(() => {
                   const { W, D } = plotSize(search.plot);
@@ -473,7 +473,7 @@ export default function Studio() {
                   ))}
                   <button
                     onClick={() => setCompare((c) => !c)}
-                    className={`ml-1 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-white' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
+                    className={`ml-1 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="See the three variants side by side"
                   >
                     <Columns3 className="h-3.5 w-3.5" /> Compare
@@ -489,7 +489,7 @@ export default function Studio() {
                             setFloor(f.level);
                             setSelected(null);
                           }}
-                          className={`rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-white' : 'text-ink-2'}`}
+                          className={`rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                         >
                           {f.level === 0 ? 'Ground' : `Floor ${f.level}`}
                         </button>
@@ -503,7 +503,7 @@ export default function Studio() {
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
                     disabled={building}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-white' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="Everything the agents can place"
                   >
                     <Library className="h-3.5 w-3.5" /> Catalog
@@ -533,7 +533,7 @@ export default function Studio() {
                   }}
                 />
               ) : (
-                <div className="blueprint-grid relative flex-1 lg:min-h-0">
+                <div className="paper blueprint-grid relative flex-1 lg:min-h-0">
                   <PlanCanvas
                     resetKey={`${current}-${variant}-${floorIdx}`}
                     overlay={
@@ -590,7 +590,7 @@ export default function Studio() {
               )}
             </>
           ) : busy ? (
-            <div className="blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
+            <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
                 <DraftBoard plot={form} steps={trace} svgRef={draftRef} />
               </div>
@@ -625,7 +625,7 @@ export default function Studio() {
 
 function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: number; onPick: (i: number) => void }) {
   return (
-    <div className="blueprint-grid grid flex-1 gap-3 overflow-y-auto p-3 lg:min-h-0 lg:grid-cols-3">
+    <div className="paper blueprint-grid grid flex-1 gap-3 overflow-y-auto p-3 lg:min-h-0 lg:grid-cols-3">
       {layouts.map((l, i) => {
         const issues = l.issues.filter((x) => x.severity !== 'info');
         return (

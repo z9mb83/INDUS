@@ -62,7 +62,7 @@ export default function HospitalityLanding() {
             <h1 className="mx-auto mt-8 max-w-4xl font-display text-[3.2rem] leading-[0.98] md:text-[5.6rem]">
               Every seat, every burner,
               <br />
-              <em className="text-[#f0b44c]">planned.</em>
+              <em className="glow-text pr-2">planned.</em>
             </h1>
           </Reveal>
           <Reveal delay={240}>
@@ -126,7 +126,7 @@ export default function HospitalityLanding() {
               const info = VENUES[v];
               return (
                 <Reveal key={v} delay={(i % 4) * 80}>
-                  <div className="h-full rounded-2xl border border-line bg-card p-5">
+                  <div className="glow-hover h-full rounded-2xl border border-line bg-card p-5">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-display text-xl leading-tight">{info.label}</h3>
                       {info.first && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-2">First</span>}
@@ -165,7 +165,7 @@ export default function HospitalityLanding() {
           <ol className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((s, i) => (
               <Reveal key={s.title} delay={(i % 4) * 80}>
-                <li className="h-full rounded-2xl border border-line bg-card p-5">
+                <li className="glow-hover h-full rounded-2xl border border-line bg-card p-5">
                   <div className="flex items-center gap-3">
                     <span className="grid h-9 w-9 place-items-center rounded-full bg-accent-soft text-accent">
                       <s.icon className="h-4 w-4" />
@@ -229,7 +229,7 @@ export default function HospitalityLanding() {
                 <li className={`h-full rounded-2xl border p-5 ${now ? 'border-accent bg-card shadow-[0_20px_60px_-40px_rgba(47,107,79,0.8)]' : 'border-line bg-card'}`}>
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-sm text-accent">{k}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${now ? 'bg-accent text-white' : 'bg-paper-2 text-ink-3'}`}>{now ? 'In progress' : 'Next'}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${now ? 'bg-accent text-on-accent' : 'bg-paper-2 text-ink-3'}`}>{now ? 'In progress' : 'Next'}</span>
                   </div>
                   <h3 className="mt-3 font-display text-xl">{title}</h3>
                   <p className="mt-2 text-sm text-ink-2">{body}</p>

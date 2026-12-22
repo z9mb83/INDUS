@@ -258,7 +258,7 @@ export default function VenueStudio() {
                   )}
                 </div>
                 {said ? (
-                  <p className={`mt-2 text-xs ${said.changes.length ? 'text-ink-2' : 'text-[#7a4a0c]'}`} role="status">
+                  <p className={`mt-2 text-xs ${said.changes.length ? 'text-ink-2' : 'text-warn'}`} role="status">
                     {said.changes.length ? (
                       <>
                         <Check className="mr-1 inline h-3.5 w-3.5 text-accent" />
@@ -294,11 +294,11 @@ export default function VenueStudio() {
                       </ul>
                     </div>
                   )}
-                  <div className="rounded-lg border border-[#e8c58a] bg-[#fdf6e7] p-3">
-                    <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[#7a4a0c]">
+                  <div className="rounded-lg border border-warn/40 bg-warn/10 p-3">
+                    <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warn">
                       <AlertTriangle className="h-4 w-4" /> To check
                     </p>
-                    <ul className="list-disc space-y-1 pl-5 text-sm text-[#7a4a0c]">
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-warn">
                       {explanation.risks.map((x) => (
                         <li key={x}>{x}</li>
                       ))}
@@ -337,7 +337,7 @@ export default function VenueStudio() {
                           ['plan', 'Plan'],
                         ] as const
                       ).map(([k, l]) => (
-                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`px-2 py-1 ${dim === k ? 'bg-accent text-white' : 'text-ink-2'}`}>
+                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`px-2 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           {l}
                         </button>
                       ))}
@@ -371,7 +371,7 @@ export default function VenueStudio() {
                       </div>
                     ) : (
                       <>
-                        <div className="overflow-hidden rounded-lg border border-line bg-paper">
+                        <div className="paper overflow-hidden rounded-lg border border-line bg-paper">
                           <VenuePlan
                             layout={layout}
                             floor={shownFloor}
@@ -486,7 +486,7 @@ export default function VenueStudio() {
                     <ul className="space-y-2">
                       {checks.map((c) => (
                         <li key={c.id} className="flex gap-2 text-sm">
-                          <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full ${c.ok ? 'bg-accent text-white' : 'bg-[#f3d9b5] text-[#7a4a0c]'}`}>{c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}</span>
+                          <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full ${c.ok ? 'bg-accent text-on-accent' : 'bg-warn/20 text-warn'}`}>{c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}</span>
                           <span className="min-w-0">
                             <span className="font-medium text-ink">{c.label}</span>
                             <span className="block text-xs text-ink-3">{c.detail}</span>
@@ -611,7 +611,7 @@ export default function VenueStudio() {
                           <li key={x.id} className="flex justify-between gap-2">
                             <span className="min-w-0">
                               <span className="block truncate text-ink-2">{x.name}</span>
-                              {where && <span className={`block truncate text-[11px] ${where.lost ? 'text-[#a4621c]' : 'text-ink-3'}`}>{where.text}</span>}
+                              {where && <span className={`block truncate text-[11px] ${where.lost ? 'text-warn' : 'text-ink-3'}`}>{where.text}</span>}
                             </span>
                             <span className="shrink-0 font-mono text-ink-3">₹{lakh(x.cost[tier])}</span>
                           </li>
