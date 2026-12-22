@@ -381,7 +381,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
         const th = vertical ? x.w : x.d;
         const top: Rect = { x: mod.x + (mod.w - tw) / 2, y: mod.y + (mod.h - th) / 2, w: tw, h: th };
         items.push({ id: uid(m.ref), ref: m.ref, name: m.accessible ? 'Accessible table (wheelchair place)' : x.name, kind: 'table', zone: 'dining', ...r1(mod), seats: m.seats, top: r1(top), accessible: m.accessible, ...(s.floor ? { floor: 1 as const } : {}) });
-        if (s.floor) upRows.push({ item: items[items.length - 1], row, len, vertical: e === 'left' || e === 'right' });
+        placedRows.push({ item: items[items.length - 1], row, shelf: s, edge: e, len, wall: !!m.wall });
         placedSeats += m.seats;
         if (!s.floor) groundSeats += m.seats;
         const label = m.accessible ? 'Accessible' : x.name;
@@ -392,8 +392,8 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     }
     return false;
   };
-  // Upstairs tables, by the row they were packed into, to spread along the row once all are placed.
-  const upRows: { item: PlacedItem; row: object; len: number; vertical: boolean }[] = [];
+  // Every table, by the shelf and row it was packed into, to spread them over the room once all are placed.
+  const placedRows: { item: PlacedItem; row: { at: number; depth: number }; shelf: { rect: Rect; rows: { at: number; depth: number }[] }; edge: Edge; len: number; wall: boolean }[] = [];
   const converted: string[] = [];
   for (const m of queue) {
     if (placeModule(m)) continue;
@@ -403,44 +403,66 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     for (const s of swaps) any = placeModule(s) || any;
     if (any) converted.push(EQUIPMENT_BY_ID.get(m.ref)!.name.toLowerCase());
   }
+  // Bar stools count toward the seats: work out how many the counter takes before topping up with
+  // tables, so the stools do not come on top of a dining room already filled to the target.
+  const bar = first('bar');
+  const counter = bar ? items.find((i) => i.zone === 'bar' && i.ref.startsWith('bar-counter')) : undefined;
+  const stoolCount = counter && asked > 0 ? Math.min(Math.round((asked * mix.bar) / mixTotal), Math.floor(Math.max(counter.w, counter.h) / 2)) : 0;
+  const tableGoal = asked - stoolCount;
   // Fill to the target with 2-seaters where floor is left.
-  while (placedSeats < asked && placeModule(MODULE.two));
+  while (placedSeats < tableGoal && placeModule(MODULE.two));
   // Overshoot from rounding: drop the last plain tables.
-  while (placedSeats > asked) {
+  while (placedSeats > tableGoal) {
     const k = items.map((i) => i.kind === 'table' && !i.accessible && i.zone === 'dining').lastIndexOf(true);
-    if (k < 0 || placedSeats - (items[k].seats ?? 0) < asked) break;
+    if (k < 0 || placedSeats - (items[k].seats ?? 0) < tableGoal) break;
     placedSeats -= items[k].seats ?? 0;
     const lab = items[k].name;
     byType[lab] -= items[k].seats ?? 0;
     items.splice(k, 1);
   }
 
-  // Upstairs a floor often has more room than its seats need: spread each row's tables evenly along
-  // it, so the room reads as furnished rather than packed against one end.
-  for (const row of new Set(upRows.map((u) => u.row))) {
-    const its = upRows.filter((u) => u.row === row && items.includes(u.item));
-    if (!its.length) continue;
-    const { len, vertical } = its[0];
+  // A dining room often has more floor than its seats need. Spread the tables over it, so it reads as
+  // furnished rather than packed against the walls with an empty band down the middle:
+  // first each row's tables evenly along the row, then the rows evenly across the shelf's depth.
+  const live = placedRows.filter((u) => items.includes(u.item));
+  const shift = (u: (typeof live)[number], along: number, across: number) => {
+    const vertical = u.edge === 'left' || u.edge === 'right';
+    const sign = u.edge === 'bottom' || u.edge === 'right' ? -1 : 1;
+    const dx = vertical ? across * sign : along;
+    const dy = vertical ? along : across * sign;
+    for (const r of [u.item, u.item.top]) {
+      if (!r) continue;
+      r.x = Math.round((r.x + dx) * 10) / 10;
+      r.y = Math.round((r.y + dy) * 10) / 10;
+    }
+  };
+  for (const row of new Set(live.map((u) => u.row))) {
+    const its = live.filter((u) => u.row === row);
+    const vertical = its[0].edge === 'left' || its[0].edge === 'right';
     const size = (i: PlacedItem) => (vertical ? i.h : i.w);
-    const gap = Math.max(0, len - its.reduce((t, u) => t + size(u.item), 0)) / (its.length + 1);
-    if (gap < 0.5) continue;
-    its.forEach((u, k) => {
-      const d = gap * (k + 1);
-      const move = (r: Rect) => (vertical ? (r.y = Math.round((r.y + d) * 10) / 10) : (r.x = Math.round((r.x + d) * 10) / 10));
-      move(u.item);
-      if (u.item.top) move(u.item.top);
+    const gap = Math.max(0, its[0].len - its.reduce((t, u) => t + size(u.item), 0)) / (its.length + 1);
+    if (gap >= 0.5) its.forEach((u, k) => shift(u, gap * (k + 1), 0));
+  }
+  for (const shelf of new Set(live.map((u) => u.shelf))) {
+    const its = live.filter((u) => u.shelf === shelf);
+    const rows = [...new Set(its.map((u) => u.row))].sort((p, q) => p.at - q.at);
+    const deep = across(shelf.rect, its[0].edge);
+    const slack = deep - rows.reduce((t, r) => t + r.depth, 0);
+    if (slack < 1) continue;
+    // Booths and ledges stay against their wall; the other rows share the spare depth evenly.
+    const keepWall = its.some((u) => u.row === rows[0] && u.wall);
+    const free = keepWall ? rows.slice(1) : rows;
+    free.forEach((row, j) => {
+      const d = (slack * (j + 1)) / (free.length + 1);
+      for (const u of its) if (u.row === row) shift(u, 0, d);
     });
   }
 
   // Bar stools along the bar counter.
-  const bar = first('bar');
   if (bar && asked > 0) {
-    const counter = items.find((i) => i.zone === 'bar' && i.ref.startsWith('bar-counter'));
-    const stools = Math.round((asked * mix.bar) / mixTotal);
-    if (counter && stools > 0) {
+    if (counter && stoolCount > 0) {
       const alongX = counter.w >= counter.h;
-      const room = alongX ? counter.w : counter.h;
-      const count = Math.min(stools, Math.floor(room / 2));
+      const count = stoolCount;
       const front = alongX ? (counter.y + counter.h / 2 > bar.y + bar.h / 2 ? counter.y - 2 : counter.y + counter.h + 0.3) : counter.x + counter.w / 2 > bar.x + bar.w / 2 ? counter.x - 2 : counter.x + counter.w + 0.3;
       for (let k = 0; k < count; k++) {
         const at = (alongX ? counter.x : counter.y) + 0.25 + k * 2;
@@ -466,7 +488,30 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
       }
     return got;
   };
-  const pd = b.seating.privateDining.on ? packRoom(first('private_dining'), b.seating.privateDining.seats >= 8 ? 'table-8' : 'table-6', b.seating.privateDining.seats >= 8 ? 10 : 9, 8, b.seating.privateDining.seats >= 8 ? 8 : 6, b.seating.privateDining.seats, 'private_dining') : 0;
+  // Private dining seats one party: a single long table (2 ft a diner on each side) when it fits the
+  // room, otherwise as few long tables as the room takes.
+  const packParty = (z: VenueZone | undefined, goal: number): number => {
+    if (!z || goal <= 0) return 0;
+    const alongX = z.w >= z.h;
+    const long = Math.max(z.w, z.h);
+    const short = Math.min(z.w, z.h);
+    const perSide = Math.max(1, Math.floor((long - 2) / 2));
+    const rows = Math.max(1, Math.floor(short / 8));
+    const tables = Math.min(rows, Math.ceil(goal / (perSide * 2)));
+    let got = 0;
+    for (let t = 0; t < tables; t++) {
+      const seats = Math.min(perSide * 2, Math.ceil((goal - got) / (tables - t)));
+      const len = Math.max(4, Math.ceil(seats / 2) * 2);
+      const md = short / tables;
+      const mod = alongX ? { x: z.x + (z.w - (len + 2)) / 2, y: z.y + t * md, w: len + 2, h: md } : { x: z.x + t * md, y: z.y + (z.h - (len + 2)) / 2, w: md, h: len + 2 };
+      const top = alongX ? { x: mod.x + 1, y: mod.y + (md - 3) / 2, w: len, h: 3 } : { x: mod.x + (md - 3) / 2, y: mod.y + 1, w: 3, h: len };
+      items.push({ id: uid('table-8'), ref: 'table-8', name: `Table for ${seats}`, kind: 'table', zone: 'private_dining', ...r1(mod), seats, top: r1(top) });
+      got += seats;
+      if (got >= goal) break;
+    }
+    return got;
+  };
+  const pd = b.seating.privateDining.on ? packParty(first('private_dining'), b.seating.privateDining.seats) : 0;
   const od = packRoom(first('outdoor_seating'), 'outdoor-umbrella', 7, 7, 4, pr.outdoorSeats, 'outdoor_seating');
 
   let seatReason: string | null = null;

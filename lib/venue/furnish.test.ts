@@ -4,6 +4,7 @@ import { furnishVenue, planVenue, type PlacedItem } from './furnish';
 import { layoutVenue } from './layout';
 import { BAY, parkingPlan, planProgram, starterKit } from './program';
 import { defaultBrief, type VenueBrief, type VenueType } from './types';
+import { applyVenueAdjust, heuristicVenueAdjust } from './adjust';
 
 const FIRST: VenueType[] = ['cafe', 'qsr', 'casual_dining', 'cloud_kitchen'];
 const brief = (v: VenueType, f: (b: VenueBrief) => void = () => {}) => {
@@ -176,5 +177,35 @@ describe('equipment, seating and parking agents', () => {
     const t = Date.now();
     for (const v of FIRST) planVenue(brief(v));
     expect(Date.now() - t).toBeLessThan(1500);
+  });
+});
+
+describe('seats as asked', () => {
+  const withBarAndRoom = () => {
+    let b = brief('casual_dining');
+    b = applyVenueAdjust(b, heuristicVenueAdjust('add a bar'));
+    return applyVenueAdjust(b, heuristicVenueAdjust('add a private dining room for 10 guests'));
+  };
+
+  it('seats the whole private party, at one long table when the room takes it', () => {
+    const { furnished } = planVenue(withBarAndRoom());
+    expect(furnished.seats.privateDining).toBe(10);
+    expect(furnished.items.filter((i) => i.zone === 'private_dining')).toHaveLength(1);
+  });
+
+  it('counts bar stools in the target instead of adding them on top', () => {
+    const { furnished } = planVenue(withBarAndRoom());
+    expect(furnished.seats.byType['Bar stool']).toBeGreaterThan(0);
+    expect(furnished.seats.placed).toBeGreaterThanOrEqual(80);
+    expect(furnished.seats.placed).toBeLessThanOrEqual(82);
+  });
+
+  it('spreads a roomy row of tables away from the wall instead of leaving a band empty', () => {
+    const { layout, furnished } = planVenue(withBarAndRoom());
+    const main = layout.zones.filter((z) => z.zone === 'dining').sort((p, q) => q.w * q.h - p.w * p.h)[0];
+    const tops = furnished.items.filter((i) => i.kind === 'table' && i.zone === 'dining' && !i.floor && i.y >= main.y - 0.1 && i.y + i.h <= main.y + main.h + 0.1);
+    const nearTop = Math.min(...tops.map((t) => t.y)) - main.y;
+    expect(nearTop).toBeGreaterThan(0.5); // the row along the front wall moved in from it
+    for (const a of tops) for (const c of tops) if (a !== c) expect(overlap(a, c)).toBe(false);
   });
 });

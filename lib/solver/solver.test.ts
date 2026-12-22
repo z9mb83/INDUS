@@ -191,3 +191,17 @@ describe('prompt facts and livability', () => {
     }
   });
 });
+describe('room proportions', () => {
+  it('does not pick a plan with a corridor-shaped bathroom or lounge', async () => {
+    const { ROOM_DEFAULTS } = await import('./rules');
+    for (const p of ['30x40 north 3BHK G+1 attached baths', '30x45 east 3BHK G+1 with pooja', '30x60 north 4BHK G+1 2 cars lawn']) {
+      const [best] = solve(requirementsToConstraints(parseHeuristic(p, base)));
+      for (const f of best.floors)
+        for (const r of f.rooms) {
+          if (r.type === 'hallway' || r.type === 'pooja') continue;
+          const asp = Math.max(r.w, r.h) / Math.min(r.w, r.h);
+          expect(asp, `${p}: ${r.label} ${r.w.toFixed(1)} x ${r.h.toFixed(1)}`).toBeLessThanOrEqual(ROOM_DEFAULTS[r.type].maxAspect + 0.5);
+        }
+    }
+  });
+});

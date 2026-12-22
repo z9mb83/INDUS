@@ -4,6 +4,7 @@ import type React from 'react';
 import { useAccent } from '../mode/ModeToggle';
 import type { VenueLayout, VenueZone } from '@/lib/venue/layout';
 import { chairRects, type Furnished, type PlacedItem } from '@/lib/venue/furnish';
+type Rect = { x: number; y: number; w: number; h: number };
 
 const S = 10; // px per ft
 const PAD = 26; // px around the plot
@@ -23,20 +24,56 @@ const SITE_FILL: Partial<Record<VenueZone['zone'], string>> = {
 };
 const NORTH_ANGLE = { N: 0, S: 180, E: -90, W: 90 } as const;
 
-function Label({ z, fontScale, sqft }: { z: VenueZone; fontScale: number; sqft?: number }) {
+/** Where a room's name can sit without covering its furniture: the free spot nearest the middle. */
+function freeSpot(z: VenueZone, boxW: number, boxH: number, things: Rect[]): { x: number; y: number } | null {
+  const mid = { x: z.x + z.w / 2, y: z.y + z.h / 2 };
+  if (!things.length) return mid;
+  const hits = (x: number, y: number) => things.some((t) => x - boxW / 2 < t.x + t.w && x + boxW / 2 > t.x && y - boxH / 2 < t.y + t.h && y + boxH / 2 > t.y);
+  let best: { x: number; y: number; d: number } | null = null;
+  const n = 12;
+  for (let i = 0; i <= n; i++)
+    for (let j = 0; j <= n; j++) {
+      const x = z.x + boxW / 2 + ((z.w - boxW) * i) / n;
+      const y = z.y + boxH / 2 + ((z.h - boxH) * j) / n;
+      if (z.w < boxW || z.h < boxH || hits(x, y)) continue;
+      const d = (x - mid.x) ** 2 + (y - mid.y) ** 2;
+      if (!best || d < best.d) best = { x, y, d };
+    }
+  return best;
+}
+
+function Label({ z, fontScale, sqft, things = [] }: { z: VenueZone; fontScale: number; sqft?: number; things?: Rect[] }) {
   const w = z.w * S;
   const h = z.h * S;
   const short = Math.min(w, h);
   if (short < 16) return null;
   const vertical = h > w * 1.8 && w < 70;
-  const fs = Math.max(8, Math.min(13, short / 3.2)) * fontScale;
+  const fs0 = Math.max(8, Math.min(13, short / 3.2)) * fontScale;
   const name = z.label;
-  const fits = name.length * fs * 0.55 < (vertical ? h : w) - 6;
-  const text = fits ? name : name.split(' ')[0];
-  const cx = z.x * S + w / 2;
-  const cy = z.y * S + h / 2;
+  const fits = name.length * fs0 * 0.55 < (vertical ? h : w) - 6;
+  const text0 = fits ? name : name.split(' ')[0];
   const sq = Math.round(sqft ?? z.w * z.h);
-  const showArea = (vertical ? w : h) > fs * 2.6 && sq >= 20;
+  const mid = { x: z.x + z.w / 2, y: z.y + z.h / 2 };
+  // In a furnished room, move the name off the tables (only for labels laid flat); if the name and
+  // area do not fit beside the furniture, try the name alone.
+  const withArea = (vertical ? w : h) > fs0 * 2.6 && sq >= 20;
+  const spotArea = vertical || !things.length ? mid : withArea ? freeSpot(z, (Math.max(text0.length, 9) * fs0 * 0.55 + 6) / S, (fs0 * 2.3) / S, things) : null;
+  // Name alone: as set, then its first word, then smaller, until it clears the furniture.
+  const tries: [string, number][] = [[text0, fs0], [name.split(' ')[0], fs0], [text0, fs0 * 0.75], [name.split(' ')[0], fs0 * 0.75]];
+  let fs = fs0;
+  let text = text0;
+  let spot = spotArea;
+  for (const [t, f] of spotArea ? [] : tries) {
+    spot = freeSpot(z, (t.length * f * 0.55 + 4) / S, (f * 1.1) / S, things);
+    if (spot) {
+      [text, fs] = [t, f];
+      break;
+    }
+  }
+  spot ??= mid;
+  const showArea = withArea && !!spotArea;
+  const cx = spot.x * S;
+  const cy = spot.y * S;
   return (
     <g transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined} pointerEvents="none">
       <text x={cx} y={showArea ? cy - fs * 0.15 : cy + fs * 0.35} textAnchor="middle" fontSize={fs} fill="#1d2a24" fontWeight={500} stroke="#fbfbf8" strokeWidth={3} strokeOpacity={0.85} paintOrder="stroke">
@@ -234,7 +271,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
         {furnished && showItems && <Furniture f={furnished} fontScale={fontScale} floor={up ? 1 : 0} />}
         {/* Labels on top */}
         {here.filter((z) => z.zone !== 'dining' || z.id === mainDining).map((z) => (
-          <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === mainDining ? diningTotal : undefined} />
+          <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === mainDining ? diningTotal : undefined} things={furnished && showItems ? furnished.items.filter((it) => (it.floor ?? 0) === (up ? 1 : 0) && it.kind !== 'car' && it.kind !== 'bike').flatMap((it): Rect[] => (it.kind === 'table' && it.top ? [it.top, ...chairRects(it)] : [it])) : []} />
         ))}
         {/* Routes */}
         {showFlow && !up && <Arrowed id="food-route" pts={layout.foodRoute} color={accent} dash="0" />}

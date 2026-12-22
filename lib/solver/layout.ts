@@ -286,7 +286,9 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       if (short < d.minSide) thin += 6 + ((d.minSide - short) / d.minSide) * 20;
       // Long, narrow rooms are hard to furnish.
       const asp = Math.max(r.w, r.h) / Math.max(short, 0.1);
-      if (r.type !== 'hallway' && asp > d.maxAspect) thin += (asp - d.maxAspect) * 5;
+      // A room well past its proportions (a corridor-shaped bathroom, a lounge that is a passage) costs a lot
+      // more, so one of the other candidates wins.
+      if (r.type !== 'hallway' && asp > d.maxAspect) thin += (asp - d.maxAspect) * 5 + (asp > d.maxAspect + 0.5 ? 8 + (asp - d.maxAspect - 0.5) * 10 : 0);
     }
   return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 10, signature };
 }

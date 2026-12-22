@@ -223,7 +223,8 @@ export default function VenueStudio() {
               </div>
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
-                  [pr.seats ? `${pr.seats}` : '—', pr.seats ? `seats${pr.outdoorSeats ? ` + ${pr.outdoorSeats} outside` : ''}` : 'no dining room'],
+                  // The seats actually drawn (tables and bar stools), with private dining and outdoor seats named apart.
+                  [pr.seats ? `${furnished?.seats.placed ?? pr.seats}` : '—', pr.seats ? `seats${furnished?.seats.privateDining ? ` + ${furnished.seats.privateDining} private` : ''}${(furnished?.seats.outdoor ?? pr.outdoorSeats) ? ` + ${furnished?.seats.outdoor ?? pr.outdoorSeats} outside` : ''}` : 'no dining room'],
                   [`${pr.coversPerDay}`, pr.seats ? 'guests a day' : 'orders a day'],
                   [`₹${lakh(pr.money.setup)}`, 'setup cost'],
                   [pr.money.paybackMonths ? `${pr.money.paybackMonths} mo` : '—', 'payback'],

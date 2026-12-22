@@ -103,7 +103,9 @@ export default function Studio() {
   }, [sessionId, createdAt, form, messages, versions, current]);
 
   useEffect(() => {
-    chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    // Only where the conversation has its own scroll box (wide screens); on phones it flows with the
+    // page, and scrolling to it would pull the reader away from the plan.
+    if (window.matchMedia('(min-width: 1024px)').matches) chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, busy]);
 
   // ---- running the agents ----
@@ -391,7 +393,7 @@ export default function Studio() {
             <PlotForm value={form} onChange={setForm} disabled={busy || (hasPlan && !editing)} />
             {hasPlan && !editing && <p className="mt-2 text-xs text-ink-3">The plot comes from your brief. Use “Edit brief” below to change it.</p>}
           </div>
-          <div className="scrollbar-thin mt-3 max-h-[45vh] flex-1 space-y-3 overflow-y-auto border-t border-line p-3 lg:max-h-none lg:min-h-0">
+          <div className="scrollbar-thin mt-3 flex-1 space-y-3 border-t border-line p-3 lg:min-h-0 lg:overflow-y-auto">
             {messages.length > 0 && <p className="kicker px-1 pt-1">Conversation</p>}
             {messages.length === 0 && !busy && (
               <p className="text-sm leading-relaxed text-ink-2">Answer the questions in the middle; the plot appears to scale as you go. The agents then design the home floor by floor.</p>
@@ -443,7 +445,7 @@ export default function Studio() {
         )}
 
         {/* Centre: start, progress, plan or compare */}
-        <main className="flex min-h-[75vh] flex-col lg:min-h-0">
+        <main className={`flex min-h-[75vh] flex-col lg:min-h-0 ${hasPlan ? 'order-first lg:order-none' : ''}`}>
           {search ? (
             <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
