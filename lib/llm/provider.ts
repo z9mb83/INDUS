@@ -47,8 +47,10 @@ function freeLabel(): string {
 
 /** Which model answered this request, or, outside a request, which would be tried. */
 export function providerLabel(): string {
-  const served = budget.getStore()?.servedBy;
-  if (served?.size) return [...served].join(' + ');
+  const store = budget.getStore();
+  const served = store?.servedBy;
+  // When the free model answered although Claude is set up, say why, so it shows in the app.
+  if (served?.size) return [...served].join(' + ') + (store?.claudeNote && !served.has(CLAUDE_LABEL) ? ` (Claude skipped: ${store.claudeNote})` : '');
   return claudeStatus().available ? `${CLAUDE_LABEL}, falling back to ${freeLabel()}` : freeLabel();
 }
 
@@ -68,7 +70,7 @@ export function defaultTimeoutMs(): number {
  * One time budget shared by all model calls of a request, so slow calls cannot together run past the
  * serverless limit: each call gets at most what is left, and calls stop once too little remains.
  */
-const budget = new AsyncLocalStorage<{ deadline: number; servedBy: Set<string> }>();
+const budget = new AsyncLocalStorage<{ deadline: number; servedBy: Set<string>; claudeNote?: string }>();
 
 export function withLlmBudget<T>(ms: number, fn: () => Promise<T>): Promise<T> {
   // Local Ollama runs on your own machine, with no serverless limit (and needs minutes on a CPU).
@@ -156,7 +158,8 @@ const RESERVE_FOR_FALLBACK_MS = 10000;
 /** One reply: from Claude when it is available, else (or when it fails) from the free model. */
 async function chat(system: string, user: string, opts: { json: boolean; temperature: number }, timeoutMs?: number): Promise<string> {
   const store = budget.getStore();
-  if (claudeStatus().available) {
+  const status = claudeStatus();
+  if (status.available) {
     const left = store ? store.deadline - Date.now() : Infinity;
     const ms = Math.min(CLAUDE_CALL_MS, left - RESERVE_FOR_FALLBACK_MS);
     if (ms >= 5000) {
@@ -164,11 +167,12 @@ async function chat(system: string, user: string, opts: { json: boolean; tempera
         const text = await askClaude(system, user, ms);
         store?.servedBy.add(CLAUDE_LABEL);
         return text;
-      } catch {
+      } catch (e) {
         // askClaude logged why and decided how long Claude rests; the free model answers instead.
+        if (store) store.claudeNote = (e as Error).message.replace(/\s+/g, ' ').slice(0, 120);
       }
-    }
-  }
+    } else if (store) store.claudeNote ??= 'not enough time left';
+  } else if (store && status.configured) store.claudeNote = status.reason;
   const model = await getModel(opts);
   const reply = await withTimeout(model.invoke([new SystemMessage(system), new HumanMessage(user)]), callTimeoutMs(timeoutMs));
   store?.servedBy.add(freeLabel());
