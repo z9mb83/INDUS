@@ -10,7 +10,7 @@ import type { ProjectInput, ProjectLayout } from '@/lib/project/types';
 import { cleanName, type RecentRow } from '@/lib/recents';
 import { PROJECT_KEY, loadProject, projectTitle, projects, type Msg, type PVersion, type SavedProject } from '../components/project/store';
 import SavedName from '../components/SavedName';
-import RecentList from '../components/RecentList';
+import RecentList, { FullNotice } from '../components/RecentList';
 import { newId } from '../components/sessions';
 import PlanCanvas from '../components/PlanCanvas';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
@@ -349,7 +349,8 @@ export default function ProjectStudio() {
   const base = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}` : 'indus-project';
   const wizardScreen = (
     <div className="blueprint-grid flex min-h-[80vh] flex-1 flex-col gap-4 p-4 md:flex-row lg:min-h-0 lg:p-6">
-      <div className="flex min-h-0 items-start justify-center md:w-[34rem] md:shrink-0">
+      <div className="flex min-h-0 flex-col items-center md:w-[34rem] md:shrink-0">
+        {!editing && <FullNotice rows={recent.filter((r) => r.id !== projectId)} max={projects.max} />}
         <ProjectWizard key={editing ? 'edit' : 'new'} value={setup} onChange={setSetup} onGenerate={() => run('plan', setup.notes)} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} footer={editing ? undefined : (
           <RecentList
             heading="Or open a recent project"

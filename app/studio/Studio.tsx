@@ -21,7 +21,7 @@ import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
 import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
-import RecentList from '../components/RecentList';
+import RecentList, { FullNotice } from '../components/RecentList';
 import SavedName from '../components/SavedName';
 import { cleanName, type RecentRow } from '@/lib/recents';
 import { homes, latestSession, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
@@ -305,7 +305,8 @@ export default function Studio() {
 
   const setupScreen = (
     <div className="blueprint-grid flex min-h-[80vh] flex-1 flex-col gap-4 p-4 md:flex-row lg:min-h-0 lg:p-6">
-      <div className="flex min-h-0 items-start justify-center md:w-[26rem] md:shrink-0">
+      <div className="flex min-h-0 flex-col items-center md:w-[26rem] md:shrink-0">
+        {!editing && <FullNotice rows={others} max={homes.max} />}
         <SetupWizard
           key={editing ? 'edit' : 'new'}
           value={setup}

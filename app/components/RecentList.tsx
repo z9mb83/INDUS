@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Download, Loader2, Pencil, Upload, X } from 'lucide-react';
+import { AlertTriangle, Download, Loader2, Pencil, Upload, X } from 'lucide-react';
 import type { RecentRow } from '@/lib/recents';
 import { NameInput } from './SavedName';
 import { timeAgo } from './sessions';
@@ -19,6 +19,19 @@ interface Props {
   onRestored: () => void;
 }
 
+/** Shown above a new setup when saving it would push out the oldest saved work. */
+export function FullNotice({ rows, max }: { rows: RecentRow[]; max: number }) {
+  if (rows.length < max) return null;
+  return (
+    <p role="status" className="mb-3 flex w-full max-w-xl shrink-0 items-start gap-2 rounded-lg border border-warn/40 bg-card px-3 py-2 text-xs leading-relaxed text-ink-2">
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
+      <span className="min-w-0">
+        All {max} saved places are used. Making a new one removes the oldest, <span className="break-words font-medium text-ink">{rows[rows.length - 1].title}</span>. To keep it, download a backup or delete another one, at the bottom of step 1.
+      </span>
+    </p>
+  );
+}
+
 /** Earlier work, shown on the first setup step. Deleting takes a second tap, because it cannot be undone. */
 export default function RecentList({ heading, rows, max, onOpen, onRename, onDelete, onRestored }: Props) {
   const [asking, setAsking] = useState<string | null>(null);
@@ -28,7 +41,7 @@ export default function RecentList({ heading, rows, max, onOpen, onRename, onDel
       {rows.length > 0 && (
         <>
           <h3 className="kicker">{heading}</h3>
-          <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-lg border border-line">
+          <ul className="mt-1.5 max-h-80 divide-y divide-line overflow-y-auto rounded-lg border border-line">
             {rows.map((r) => (
               <li key={r.id} className="flex items-center">
                 {naming === r.id ? (

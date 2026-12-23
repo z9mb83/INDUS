@@ -42,7 +42,7 @@ type HomeData = Omit<Session, 'id' | 'title' | 'name' | 'updatedAt'>;
 /** Saved homes are stored flat, as they were before the other studios had a list. */
 export const homes = createRecents<HomeData>({
   key: 'indus:sessions',
-  max: 6,
+  max: 20,
   parse: (d) => {
     const s = d as HomeData | null;
     return s?.form && Array.isArray(s.messages) && Array.isArray(s.versions) && s.versions.length ? s : null;
