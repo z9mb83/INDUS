@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { AlertTriangle, Download, Loader2, Pencil, Upload, X } from 'lucide-react';
 import type { RecentRow } from '@/lib/recents';
+import BackupReminder from './BackupReminder';
 import { NameInput } from './SavedName';
 import { timeAgo } from './sessions';
 
@@ -19,9 +20,9 @@ interface Props {
   onRestored: () => void;
 }
 
-/** Shown above a new setup when saving it would push out the oldest saved work. */
-export function FullNotice({ rows, max }: { rows: RecentRow[]; max: number }) {
-  if (rows.length < max) return null;
+/** Above a new setup: that saving it would push out the oldest work, or else that some work has no backup. */
+export function SetupNotice({ rows, max }: { rows: RecentRow[]; max: number }) {
+  if (rows.length < max) return <BackupReminder watch={rows.map((r) => r.id).join()} />;
   return (
     <p role="status" className="mb-3 flex w-full max-w-xl shrink-0 items-start gap-2 rounded-lg border border-warn/40 bg-card px-3 py-2 text-xs leading-relaxed text-ink-2">
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />

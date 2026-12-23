@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeRestore, readBackup, writeBackup, type Sources } from './backup';
+import { SNOOZE, describeRestore, markDownloaded, markRestored, readBackup, reminder, writeBackup, type Sources } from './backup';
 import { createRecents } from './recents';
 
 interface Data {
@@ -99,5 +99,52 @@ describe('backup', () => {
     const b = browser();
     for (const bad of ['', 'null', '[]', '{"a":1}', text.slice(0, -9), text.replace('T p', 'T q'), text.replace('"version":1', '"version":2')]) expect(() => readBackup(bad, b)).toThrow(/INDUS|damaged/);
     expect(b.m.size).toBe(0);
+  });
+});
+
+describe('backup reminder', () => {
+  const T = 1e12;
+  const DAY = 86400e3;
+  const later = T + 2 * DAY;
+
+  it('counts work that no backup holds, and only that', () => {
+    const a = browser();
+    expect(reminder({ signs: [] }, a, T)).toBeNull(); // nothing saved, nothing to say
+    a.homes.save(item('h'));
+    a.venues.save(item('v'));
+    expect(reminder({ signs: [] }, a, T)).toEqual({ count: 2, last: undefined });
+    const m = markDownloaded(a, T);
+    expect(reminder(m, a, later)).toBeNull();
+    a.homes.save(item('h', later)); // opened again: new date, same work
+    a.homes.rename('h', 'Mine');
+    a.venues.remove('v');
+    expect(reminder(m, a, later)).toBeNull();
+    a.homes.save(item('h', later, 'changed'));
+    a.projects.save(item('p'));
+    expect(reminder(m, a, later)).toEqual({ count: 2, last: T });
+  });
+
+  it('stays quiet for a day after a backup, and while snoozed', () => {
+    const a = browser();
+    a.homes.save(item('h'));
+    const m = markDownloaded(a, T);
+    a.homes.save(item('new'));
+    expect(reminder(m, a, T + DAY - 1)).toBeNull();
+    expect(reminder(m, a, T + DAY)?.count).toBe(1);
+    const s = { ...m, snooze: later + SNOOZE };
+    expect(reminder(s, a, later + SNOOZE - 1)).toBeNull();
+    expect(reminder(s, a, later + SNOOZE)?.count).toBe(1);
+  });
+
+  it('knows restored work is already in the file, but not other work here', () => {
+    const a = browser();
+    a.homes.save(item('h'));
+    a.projects.save(item('p'));
+    const text = file(a);
+    const b = browser();
+    b.projects.save(item('p', 5, 'edited here'));
+    readBackup(text, b); // adds h, and p as a copy beside the edited one
+    expect(b.projects.list()).toHaveLength(2);
+    expect(reminder(markRestored({ signs: [] }, text, b), b, T)?.count).toBe(1);
   });
 });

@@ -3,7 +3,7 @@ import { hash, type MergeResult, type Recent } from './recents';
 /** One file holding the saved work of all three studios. */
 export const KINDS = ['homes', 'projects', 'venues'] as const;
 export type Kind = (typeof KINDS)[number];
-type Source = { all: () => Recent<unknown>[]; merge: (items: unknown[]) => MergeResult };
+type Source = { all: () => Recent<unknown>[]; merge: (items: unknown[]) => MergeResult; sign: (data: unknown) => string | null };
 export type Sources = Record<Kind, Source>;
 
 const APP = 'indus-backup';
@@ -31,6 +31,38 @@ export function readBackup(text: string, into: Sources): Record<Kind, MergeResul
   if (f.check !== hash(JSON.stringify(f.items))) throw new Error('This backup is damaged or was edited, so nothing was added.');
   const items = f.items;
   return Object.fromEntries(KINDS.map((k) => [k, into[k].merge(Array.isArray(items[k]) ? (items[k] as unknown[]) : [])])) as Record<Kind, MergeResult>;
+}
+
+/** What is known to be in a backup file. Kept by content, because opening a plan changes its date but not its work. */
+export interface Mark {
+  at?: number; // last download
+  snooze?: number; // no reminder before this
+  signs: string[];
+}
+export interface Reminder {
+  count: number;
+  last?: number;
+}
+export const BACKUP_EVENT = 'indus-backup';
+const DAY = 86400e3;
+export const SNOOZE = 3 * DAY;
+
+const signsOf = (s: Sources, items: Record<Kind, Recent<unknown>[]>) => KINDS.flatMap((k) => (Array.isArray(items[k]) ? items[k] : []).flatMap((x) => s[k].sign(x?.data) ?? []));
+const saved = (s: Sources) => Object.fromEntries(KINDS.map((k) => [k, s[k].all()])) as Record<Kind, Recent<unknown>[]>;
+
+export const markDownloaded = (s: Sources, now: number): Mark => ({ at: now, signs: signsOf(s, saved(s)) });
+
+/** Work that came out of a backup file is already safe in it. */
+export function markRestored(m: Mark, text: string, s: Sources): Mark {
+  return { ...m, signs: [...new Set([...m.signs, ...signsOf(s, JSON.parse(text).items)])] };
+}
+
+/** Saved plans that no backup holds, unless one was made in the last day or the user asked to wait. */
+export function reminder(m: Mark, s: Sources, now: number): Reminder | null {
+  if (now < Math.max(m.snooze ?? 0, (m.at ?? -Infinity) + DAY)) return null;
+  const safe = new Set(m.signs);
+  const count = signsOf(s, saved(s)).filter((x) => !safe.has(x)).length;
+  return count ? { count, last: m.at } : null;
 }
 
 const count = (n: number, k: Kind) => `${n} ${n === 1 ? k.slice(0, -1) : k}`;

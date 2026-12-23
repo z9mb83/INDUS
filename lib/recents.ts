@@ -116,6 +116,11 @@ export function createRecents<T>({ key, max, parse, shrink, pack = (x) => x, unp
     remove(id: string) {
       write(read().filter((x) => x.id !== id));
     },
+    /** A short mark for some content, the same however and wherever it was saved; null when it cannot be read. */
+    sign: (data: unknown): string | null => {
+      const d = parse(data);
+      return d && hash(canonical(d));
+    },
     /** Everything that can be opened, for a backup. */
     all: (): Recent<T>[] => read().flatMap((x) => open(x) ?? []),
     /** Add items from a backup. Nothing here is overwritten or dropped: a copy that differs is added beside the original. */

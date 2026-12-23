@@ -15,7 +15,7 @@ import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
 import { cleanName, type RecentRow } from '@/lib/recents';
 import { loadOpenVenue, saveOpenVenue, venueTitle, venues } from '../components/venue/store';
 import SavedName from '../components/SavedName';
-import RecentList, { FullNotice } from '../components/RecentList';
+import RecentList, { SetupNotice } from '../components/RecentList';
 import { newId } from '../components/sessions';
 import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
 
@@ -212,7 +212,7 @@ export default function VenueStudio() {
       ) : showWizard ? (
         <main className="blueprint-grid flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:p-6">
           <div className="flex flex-col items-center lg:w-[36rem] lg:shrink-0">
-            {!editing && <FullNotice rows={recent.filter((r) => r.id !== venueId)} max={venues.max} />}
+            {!editing && <SetupNotice rows={recent.filter((r) => r.id !== venueId)} max={venues.max} />}
             <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} footer={editing ? undefined : (
               <RecentList
                 heading="Or open a recent venue"
