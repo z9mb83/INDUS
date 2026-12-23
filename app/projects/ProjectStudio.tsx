@@ -6,8 +6,10 @@ import type { Citation } from '@/lib/schema';
 import type { ProjectEvent } from '@/lib/agents/project-graph';
 import { floorsLabel } from '@/lib/project/massing';
 import { fmtInr } from '@/lib/project/regs';
-import { M2_PER_ACRE, type ProjectInput, type ProjectLayout } from '@/lib/project/types';
-import { createRecents, type RecentRow } from '@/lib/recents';
+import type { ProjectInput, ProjectLayout } from '@/lib/project/types';
+import { cleanName, type RecentRow } from '@/lib/recents';
+import { PROJECT_KEY, loadProject, projectTitle, projects, type Msg, type PVersion, type SavedProject } from '../components/project/store';
+import SavedName from '../components/SavedName';
 import RecentList from '../components/RecentList';
 import { newId } from '../components/sessions';
 import PlanCanvas from '../components/PlanCanvas';
@@ -34,44 +36,6 @@ import LiveSearch from '../components/LiveSearch';
 import type { Attempt, Tally } from '@/lib/search';
 import ProjectWizard, { DEFAULT_PROJECT, setupSummary, type ProjectSetup } from '../components/project/ProjectWizard';
 
-interface PVersion {
-  prompt: string;
-  at: number;
-  input: ProjectInput;
-  layouts: ProjectLayout[];
-  citations: Citation[];
-  explanation: string;
-}
-interface Msg {
-  role: 'user' | 'agent' | 'error';
-  text: string;
-  brief?: boolean;
-}
-interface Saved {
-  setup: ProjectSetup;
-  versions: PVersion[];
-  current: number;
-  messages: Msg[];
-}
-
-const KEY = 'indus:project'; // what is open now: a saved project's id, or a setup not planned yet
-const MAX_PROJECTS = 6;
-const projects = createRecents<Saved>({
-  key: 'indus:projects',
-  max: MAX_PROJECTS,
-  parse: (d) => {
-    const s = d as Saved | null;
-    return s?.setup && Array.isArray(s.messages) && Array.isArray(s.versions) && s.versions.length ? s : null;
-  },
-  // Drop the oldest undo step, but never the version on screen.
-  shrink: (s) => (s.versions.length < 2 ? null : s.current > 0 ? { ...s, versions: s.versions.slice(1), current: s.current - 1 } : { ...s, versions: s.versions.slice(0, -1) }),
-});
-
-function projectTitle(v: PVersion): string {
-  const l = v.layouts[0];
-  const acres = (v.input.land.width * v.input.land.depth) / M2_PER_ACRE;
-  return `${l.areas.totalFlats.toLocaleString('en-IN')} flats · ${l.towers.length} tower${l.towers.length === 1 ? '' : 's'} · ${acres.toFixed(2)} acres`;
-}
 /** Change chips; the shops and suites chips offer the opposite of what the option already has. */
 const changesFor = (l?: { shops?: unknown; towers: { suites?: unknown }[] }) => [
   'Add one more tower',
@@ -87,29 +51,6 @@ const STAGES: Stage[] = [
   { key: 'units', nodes: ['units'], title: 'Planning the rooms in each flat', hint: '' },
   { key: 'explain', nodes: ['explain'], title: 'Writing the feasibility summary', hint: '' },
 ];
-
-/** What to open. A project saved before the list existed is moved into it first, so nothing overwrites it. */
-function load(fresh: boolean): { id: string; saved: Saved } | { setup: ProjectSetup } | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    const s = JSON.parse(raw ?? 'null') as (Partial<Saved> & { openId?: string }) | null;
-    let id = s?.openId;
-    if (raw && s?.setup && s.versions?.length) {
-      const v = s.versions[Math.min(s.current ?? 0, s.versions.length - 1)];
-      id = newId();
-      localStorage.removeItem(KEY); // make room before writing the copy
-      if (!projects.save({ id, title: projectTitle(v), updatedAt: v.at, data: s as Saved })) {
-        localStorage.setItem(KEY, raw);
-        return fresh ? null : { id, saved: s as Saved };
-      }
-    }
-    if (fresh) return null;
-    const saved = id ? projects.load(id) : null;
-    return saved ? { id: saved.id, saved: saved.data } : !id && s?.setup ? { setup: s.setup } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Empty land to scale while the agents work, so their cursors have somewhere to work. */
 function LandDraft({ input, steps, svgRef }: { input: ProjectInput; steps: TraceStep[]; svgRef: React.RefObject<SVGSVGElement | null> }) {
@@ -208,6 +149,7 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
 export default function ProjectStudio() {
   useMode('commercial');
   const [projectId, setProjectId] = useState(newId);
+  const [name, setName] = useState(''); // the user's own name for it
   const [recent, setRecent] = useState<RecentRow[]>([]);
   const [setup, setSetup] = useState<ProjectSetup>(DEFAULT_PROJECT);
   const [versions, setVersions] = useState<PVersion[]>([]);
@@ -235,8 +177,8 @@ export default function ProjectStudio() {
   const [ready, setReady] = useState(false); // nothing is shown until a saved plan has been looked for, so the empty setup never flashes
 
   useEffect(() => {
-    const s = load(!!new URLSearchParams(window.location.search).get('new'));
-    if (s && 'saved' in s) restore(s.id, s.saved);
+    const s = loadProject(!!new URLSearchParams(window.location.search).get('new'));
+    if (s && 'saved' in s) restore(s.id, s.saved, s.name);
     else if (s) setSetup(s.setup);
     setRecent(projects.list());
     setReady(true);
@@ -248,7 +190,7 @@ export default function ProjectStudio() {
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(versions.length ? { openId: projectId } : { setup }));
+      localStorage.setItem(PROJECT_KEY, JSON.stringify(versions.length ? { openId: projectId } : { setup }));
     } catch {
       /* storage full */
     }
@@ -375,8 +317,9 @@ export default function ProjectStudio() {
     }
   }
 
-  function restore(id: string, s: Saved) {
+  function restore(id: string, s: SavedProject, called = '') {
     setProjectId(id);
+    setName(called);
     setSetup(s.setup);
     setVersions(s.versions);
     setCurrent(Math.min(s.current, s.versions.length - 1));
@@ -392,6 +335,7 @@ export default function ProjectStudio() {
 
   function newProject() {
     setProjectId(newId());
+    setName('');
     setRecent(projects.list());
     setVersions([]);
     setCurrent(0);
@@ -410,11 +354,16 @@ export default function ProjectStudio() {
           <RecentList
             heading="Or open a recent project"
             rows={recent.filter((r) => r.id !== projectId)}
-            max={MAX_PROJECTS}
+            max={projects.max}
             onOpen={(id) => {
               const s = projects.load(id);
-              if (s) restore(id, s.data);
+              if (s) restore(id, s.data, s.name);
             }}
+            onRename={(id, n) => {
+              projects.rename(id, n);
+              setRecent(projects.list());
+            }}
+            onRestored={() => setRecent(projects.list())}
             onDelete={(id) => {
               projects.remove(id);
               setRecent(projects.list());
@@ -435,6 +384,7 @@ export default function ProjectStudio() {
     <div className="flex min-h-screen flex-col xl:h-screen">
       <StudioHeader
         name="Builder studio"
+        saved={version && <SavedName key={projectId} title={name || projectTitle(version)} onRename={(n) => projects.rename(projectId, n) && setName(cleanName(n))} />}
         provider={provider}
         action={
           hasPlan && (

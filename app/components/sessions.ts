@@ -1,3 +1,4 @@
+import { createRecents } from '@/lib/recents';
 import type { Setup } from './SetupWizard';
 import type { Citation, Constraints, Layout, Requirements } from '@/lib/schema';
 import type { FormState } from './PlotForm';
@@ -26,6 +27,7 @@ export interface ChatMessage {
 export interface Session {
   id: string;
   title: string;
+  name?: string; // the user's own name for it
   createdAt: number;
   updatedAt: number;
   form: FormState;
@@ -34,54 +36,40 @@ export interface Session {
   current: number; // index into versions
 }
 
-const KEY = 'indus:sessions';
-export const MAX_SESSIONS = 6;
 const MAX_VERSIONS = 10;
+type HomeData = Omit<Session, 'id' | 'title' | 'name' | 'updatedAt'>;
 
-function readAll(): Session[] {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as Session[]) : [];
-  } catch {
-    return [];
-  }
-}
+/** Saved homes are stored flat, as they were before the other studios had a list. */
+export const homes = createRecents<HomeData>({
+  key: 'indus:sessions',
+  max: 6,
+  parse: (d) => {
+    const s = d as HomeData | null;
+    return s?.form && Array.isArray(s.messages) && Array.isArray(s.versions) && s.versions.length ? s : null;
+  },
+  shrink: (s) => (s.versions.length < 2 ? null : s.current > 0 ? { ...s, versions: s.versions.slice(1), current: s.current - 1 } : { ...s, versions: s.versions.slice(0, -1) }),
+  pack: ({ data, ...x }) => ({ ...x, ...data }),
+  unpack: (raw) => {
+    const { id, title, name, updatedAt, ...data } = raw as Session;
+    return { id, title, name, updatedAt, data };
+  },
+});
 
-/** Save, newest first. If the browser runs out of space, drop the oldest plans, then the oldest versions. */
-export function saveSession(s: Session) {
-  let all = [{ ...s, versions: s.versions.slice(-MAX_VERSIONS), current: Math.min(s.current, MAX_VERSIONS - 1) }, ...readAll().filter((x) => x.id !== s.id)].slice(0, MAX_SESSIONS);
-  for (let tries = 0; tries < 12; tries++) {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(all));
-      return;
-    } catch {
-      if (all.length > 1) all = all.slice(0, -1);
-      else if (all[0].versions.length > 1) {
-        const v = all[0].versions.slice(1);
-        all = [{ ...all[0], versions: v, current: Math.max(0, all[0].current - 1) }];
-      } else return;
-    }
-  }
+export function saveSession({ id, title, updatedAt, ...s }: Omit<Session, 'name'>) {
+  const cut = Math.max(0, s.versions.length - MAX_VERSIONS);
+  homes.save({ id, title, updatedAt, data: { ...s, versions: s.versions.slice(cut), current: Math.max(0, s.current - cut) } });
 }
 
 export function loadSession(id: string): Session | undefined {
-  return readAll().find((s) => s.id === id);
+  const x = homes.load(id);
+  if (!x) return undefined;
+  const { data, ...row } = x;
+  return { ...row, ...data };
 }
 
 export function latestSession(): Session | undefined {
-  return readAll()[0];
-}
-
-export function listSessions(): Pick<Session, 'id' | 'title' | 'updatedAt' | 'form'>[] {
-  return readAll().map(({ id, title, updatedAt, form }) => ({ id, title, updatedAt, form }));
-}
-
-export function deleteSession(id: string) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(readAll().filter((s) => s.id !== id)));
-  } catch {
-    /* ignore */
-  }
+  const first = homes.list()[0];
+  return first && loadSession(first.id);
 }
 
 export function newId(): string {

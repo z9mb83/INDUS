@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { describeRestore, readBackup, writeBackup, type Sources } from './backup';
+import { createRecents } from './recents';
+
+interface Data {
+  v: string;
+}
+function browser(max = 3, limit = Infinity) {
+  const m = new Map<string, string>();
+  const store = () => ({
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (v.length > limit) throw new Error('QuotaExceededError');
+      m.set(k, v);
+    },
+    removeItem: (k: string) => void m.delete(k),
+  });
+  const parse = (d: unknown) => (typeof (d as Data)?.v === 'string' ? (d as Data) : null);
+  const make = (key: string) => createRecents<Data>({ key, max, parse, store });
+  // Homes are stored flat, like the real ones.
+  const homes = createRecents<Data>({
+    key: 'homes',
+    max,
+    parse,
+    store,
+    pack: ({ data, ...x }) => ({ ...x, ...data }),
+    unpack: (raw) => {
+      const { id, title, name, updatedAt, ...data } = raw as { id: string; title: string; name?: string; updatedAt: number };
+      return { id, title, name, updatedAt, data };
+    },
+  });
+  return { m, homes, projects: make('projects'), venues: make('venues') };
+}
+const item = (id: string, updatedAt = 1, v = id) => ({ id, title: `T ${id}`, updatedAt, data: { v } });
+const file = (s: Sources) => writeBackup(s)!.text;
+
+describe('renaming', () => {
+  it('keeps the name when the work is saved again, and an empty name restores the title', () => {
+    for (const r of [browser().homes, browser().projects]) {
+      r.save(item('a'));
+      expect(r.rename('a', '  My   place ')).toBe(true);
+      r.save({ ...item('a', 2, 'changed'), title: 'New title' });
+      expect(r.list()[0].title).toBe('My place');
+      expect(r.load('a')?.data).toEqual({ v: 'changed' });
+      r.rename('a', ' ');
+      expect(r.list()[0].title).toBe('New title');
+      expect(r.rename('gone', 'x')).toBe(false);
+    }
+  });
+});
+
+describe('backup', () => {
+  it('moves everything, names included, to another browser', () => {
+    const a = browser();
+    a.homes.save(item('h'));
+    a.homes.rename('h', 'Family home');
+    a.projects.save(item('p'));
+    a.venues.save(item('v'));
+    const b = browser();
+    const r = readBackup(file(a), b);
+    expect(describeRestore(r)).toBe('Added 1 home, 1 project, 1 venue.');
+    expect(b.homes.list()[0].title).toBe('Family home');
+    expect(b.homes.load('h')?.data).toEqual({ v: 'h' });
+    expect(writeBackup(browser())).toBeNull();
+  });
+
+  it('changes nothing when restored over the same work, and never overwrites newer work', () => {
+    const a = browser();
+    a.projects.save(item('p'));
+    const text = file(a);
+    expect(readBackup(text, a).projects).toMatchObject({ added: 0, same: 1 });
+    a.projects.save(item('p', 9, 'edited here'));
+    expect(readBackup(text, a).projects.added).toBe(1);
+    expect(a.projects.list().map((x) => x.title)).toEqual(['T p', 'T p (backup)']);
+    expect(a.projects.load('p')?.data.v).toBe('edited here');
+    expect(readBackup(text, a).projects).toMatchObject({ added: 0, same: 1 });
+  });
+
+  it('does not push saved work out when the list or the browser is full', () => {
+    const a = browser();
+    ['x', 'y', 'z'].forEach((i) => a.venues.save(item(i)));
+    const b = browser();
+    b.venues.save(item('mine'));
+    const r = readBackup(file(a), b);
+    expect(r.venues).toMatchObject({ added: 2, full: 1 });
+    expect(b.venues.load('mine')).not.toBeNull();
+    expect(describeRestore(r)).toContain('No room for 1 venue');
+    const small = browser(3, 80);
+    small.venues.save(item('mine'));
+    expect(small.venues.list()).toHaveLength(1);
+    expect(readBackup(file(a), small).venues).toMatchObject({ added: 0, full: 3 });
+    expect(small.venues.list()).toHaveLength(1);
+  });
+
+  it('refuses other files, damaged ones and newer ones without changing anything', () => {
+    const a = browser();
+    a.projects.save(item('p'));
+    const text = file(a);
+    const b = browser();
+    for (const bad of ['', 'null', '[]', '{"a":1}', text.slice(0, -9), text.replace('T p', 'T q'), text.replace('"version":1', '"version":2')]) expect(() => readBackup(bad, b)).toThrow(/INDUS|damaged/);
+    expect(b.m.size).toBe(0);
+  });
+});

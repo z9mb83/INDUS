@@ -93,18 +93,18 @@ export function Prose({ text }: { text: string }) {
 }
 
 /** The bar at the top of all three studios. */
-export function StudioHeader({ name, provider, action }: { name: string; provider?: { label: string; configured: boolean } | null; action?: ReactNode }) {
+export function StudioHeader({ name, saved, provider, action }: { name: string; saved?: ReactNode; provider?: { label: string; configured: boolean } | null; action?: ReactNode }) {
   // "Claude Opus 5.5, falling back to X" is long: show the model in use, and the rest on hover.
   const model = provider?.label.split(', falling back')[0];
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-4 text-on-chrome sm:px-5">
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <Link href="/" aria-label="INDUS home" className="font-display text-2xl">
           INDUS
         </Link>
-        <span className="hidden border-l border-chrome-line pl-3 text-xs text-on-chrome-2 md:inline">{name}</span>
+        {saved ? <div className="hidden min-w-0 max-w-64 border-l border-chrome-line pl-3 md:block">{saved}</div> : <span className="hidden border-l border-chrome-line pl-3 text-xs text-on-chrome-2 md:inline">{name}</span>}
       </div>
-      <div className="flex min-w-0 items-center gap-2 text-xs">
+      <div className="flex shrink-0 items-center gap-2 text-xs">
         {provider && (
           <span
             title={`Model serving the agents: ${provider.label}`}

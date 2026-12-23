@@ -12,30 +12,12 @@ import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjus
 import { explainVenue } from '@/lib/venue/explain';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
-import { createRecents, type RecentRow } from '@/lib/recents';
+import { cleanName, type RecentRow } from '@/lib/recents';
+import { loadOpenVenue, saveOpenVenue, venueTitle, venues } from '../components/venue/store';
+import SavedName from '../components/SavedName';
 import RecentList from '../components/RecentList';
 import { newId } from '../components/sessions';
-import { VENUES, VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
-
-const KEY = 'indus-venue'; // what is open now: the brief, and which saved venue it is
-const MAX_VENUES = 12;
-const venues = createRecents<VenueBrief>({ key: 'indus:venues', max: MAX_VENUES, parse: (d) => VenueBrief.safeParse(d).data ?? null });
-interface Saved {
-  id: string;
-  brief: VenueBrief;
-  planned: boolean;
-}
-
-function load(): Saved | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Saved> | null;
-    if (!s) return null;
-    const brief = VenueBrief.safeParse(s.brief);
-    return brief.success ? { id: s.id ?? newId(), brief: brief.data, planned: !!s.planned } : null;
-  } catch {
-    return null;
-  }
-}
+import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
 
 const EXAMPLES = ['add 20 seats', 'add a bar', 'no parking', 'make it veg only', 'add a mezzanine', 'move the tandoor to the open kitchen'];
 
@@ -58,6 +40,7 @@ export default function VenueStudio() {
   const [brief, setBrief] = useState<VenueBrief>(() => defaultBrief('casual_dining'));
   const [planned, setPlanned] = useState(false);
   const [venueId, setVenueId] = useState(newId);
+  const [name, setName] = useState(''); // the user's own name for it
   const [recent, setRecent] = useState<RecentRow[]>([]);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
@@ -89,12 +72,13 @@ export default function VenueStudio() {
   const [history, setHistory] = useState<VenueBrief[]>([]);
   const askRef = useRef<HTMLInputElement>(null);
 
-  const venueTitle = `${VENUES[brief.concept.venue].label} ${brief.site.width}×${brief.site.depth} ft · ${pr.seats ? `${pr.seats} seats` : 'no dining room'}`;
+  const title = venueTitle(brief, pr.seats);
 
   useEffect(() => {
-    const s = load();
+    const s = loadOpenVenue();
     if (s) {
       setVenueId(s.id);
+      setName(venues.load(s.id)?.name ?? '');
       setBrief(s.brief);
       setPlanned(s.planned);
     }
@@ -104,13 +88,9 @@ export default function VenueStudio() {
 
   useEffect(() => {
     if (!ready) return;
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ id: venueId, brief, planned } satisfies Saved));
-    } catch {
-      /* private mode */
-    }
-    if (planned) venues.save({ id: venueId, title: venueTitle, updatedAt: Date.now(), data: brief });
-  }, [venueId, venueTitle, brief, planned, ready]);
+    saveOpenVenue({ id: venueId, brief, planned });
+    if (planned) venues.save({ id: venueId, title, updatedAt: Date.now(), data: brief });
+  }, [venueId, title, brief, planned, ready]);
 
   const plan = () => {
     setPlanned(true);
@@ -122,6 +102,7 @@ export default function VenueStudio() {
   };
   const fresh = () => {
     setVenueId(newId());
+    setName('');
     setRecent(venues.list());
     setBrief(defaultBrief('casual_dining'));
     setPlanned(false);
@@ -134,6 +115,7 @@ export default function VenueStudio() {
     const s = venues.load(id);
     if (!s) return;
     setVenueId(id);
+    setName(s.name ?? '');
     setBrief(s.data);
     setPlanned(true);
     setFloor(0);
@@ -215,6 +197,7 @@ export default function VenueStudio() {
     <div className="flex min-h-screen flex-col">
       <StudioHeader
         name="Venue studio"
+        saved={planned && <SavedName key={venueId} title={name || title} onRename={(n) => venues.rename(venueId, n) && setName(cleanName(n))} />}
         action={
           planned && !editing && (
             <button onClick={fresh} aria-label="New venue" className="btn-lux tap inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
@@ -233,8 +216,13 @@ export default function VenueStudio() {
               <RecentList
                 heading="Or open a recent venue"
                 rows={recent.filter((r) => r.id !== venueId)}
-                max={MAX_VENUES}
+                max={venues.max}
                 onOpen={openVenue}
+                onRename={(id, n) => {
+                  venues.rename(id, n);
+                  setRecent(venues.list());
+                }}
+                onRestored={() => setRecent(venues.list())}
                 onDelete={(id) => {
                   venues.remove(id);
                   setRecent(venues.list());

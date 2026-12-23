@@ -22,7 +22,9 @@ import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../componen
 import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import RecentList from '../components/RecentList';
-import { MAX_SESSIONS, deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
+import SavedName from '../components/SavedName';
+import { cleanName, type RecentRow } from '@/lib/recents';
+import { homes, latestSession, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
 const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
 
@@ -30,6 +32,7 @@ export default function Studio() {
   useMode('residential');
   const params = useSearchParams();
   const [sessionId, setSessionId] = useState(newId);
+  const [name, setName] = useState(''); // the user's own name for it
   const [createdAt, setCreatedAt] = useState(() => Date.now());
   // Setup answers; the plot part of them is the form the API reads. A prompt from the landing page prefills the steps.
   const [setup, setSetup] = useState<Setup>(() => (params.get('prompt') ? setupFromPrompt(params.get('prompt')!) : DEFAULT_SETUP));
@@ -58,7 +61,7 @@ export default function Studio() {
   // The live search: real candidate plans from the solver, shown until the canvas has caught up with the result.
   const [search, setSearch] = useState<{ attempts: Attempt[]; tallies: Tally[]; finished: boolean; plot: { width: number; depth: number; roadSide: 'N' | 'E' | 'S' | 'W' } } | null>(null);
   const [ready, setReady] = useState(false); // nothing is shown until a saved plan has been looked for, so the empty setup never flashes
-  const [recent, setRecent] = useState<ReturnType<typeof listSessions>>([]);
+  const [recent, setRecent] = useState<RecentRow[]>([]);
   const svgRef = useRef<SVGSVGElement>(null);
   const draftRef = useRef<SVGSVGElement>(null);
 
@@ -72,6 +75,7 @@ export default function Studio() {
   const restore = useCallback((s: Session) => {
     setEditing(false);
     setSessionId(s.id);
+    setName(s.name ?? '');
     setCreatedAt(s.createdAt);
     setForm(s.form);
     setMessages(s.messages);
@@ -88,7 +92,7 @@ export default function Studio() {
     const id = params.get('session');
     const s = id ? loadSession(id) : params.get('prompt') || params.get('new') ? undefined : latestSession();
     if (s) restore(s);
-    setRecent(listSessions());
+    setRecent(homes.list());
     setReady(true);
     fetch('/api/health')
       .then((r) => r.json())
@@ -246,6 +250,7 @@ export default function Studio() {
     setEditing(false);
     setSetup(DEFAULT_SETUP);
     setSessionId(newId());
+    setName('');
     setCreatedAt(Date.now());
     setVersions([]);
     setCurrent(-1);
@@ -253,7 +258,7 @@ export default function Studio() {
     setTrace([]);
     setSelected(null);
     setCompare(false);
-    setRecent(listSessions());
+    setRecent(homes.list());
   }
 
   const goTo = useCallback(
@@ -314,14 +319,19 @@ export default function Studio() {
               <RecentList
                 heading="Or open a recent plan"
                 rows={others}
-                max={MAX_SESSIONS}
+                max={homes.max}
                 onOpen={(id) => {
                   const s = loadSession(id);
                   if (s) restore(s);
                 }}
+                onRename={(id, n) => {
+                  homes.rename(id, n);
+                  setRecent(homes.list());
+                }}
+                onRestored={() => setRecent(homes.list())}
                 onDelete={(id) => {
-                  deleteSession(id);
-                  setRecent(listSessions());
+                  homes.remove(id);
+                  setRecent(homes.list());
                 }}
               />
             )
@@ -343,6 +353,7 @@ export default function Studio() {
     <div className="flex min-h-screen flex-col xl:h-screen">
       <StudioHeader
         name="Family studio"
+        saved={hasPlan && <SavedName key={sessionId} title={name || titleFor(versions[0].prompt)} onRename={(n) => homes.rename(sessionId, n) && setName(cleanName(n))} />}
         provider={provider}
         action={
           hasPlan && (
