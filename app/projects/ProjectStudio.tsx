@@ -6,7 +6,10 @@ import type { Citation } from '@/lib/schema';
 import type { ProjectEvent } from '@/lib/agents/project-graph';
 import { floorsLabel } from '@/lib/project/massing';
 import { fmtInr } from '@/lib/project/regs';
-import type { ProjectInput, ProjectLayout } from '@/lib/project/types';
+import { M2_PER_ACRE, type ProjectInput, type ProjectLayout } from '@/lib/project/types';
+import { createRecents, type RecentRow } from '@/lib/recents';
+import RecentList from '../components/RecentList';
+import { newId } from '../components/sessions';
 import PlanCanvas from '../components/PlanCanvas';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration, type Stage } from '../components/ProgressTimeline';
@@ -51,7 +54,24 @@ interface Saved {
   messages: Msg[];
 }
 
-const KEY = 'indus:project';
+const KEY = 'indus:project'; // what is open now: a saved project's id, or a setup not planned yet
+const MAX_PROJECTS = 6;
+const projects = createRecents<Saved>({
+  key: 'indus:projects',
+  max: MAX_PROJECTS,
+  parse: (d) => {
+    const s = d as Saved | null;
+    return s?.setup && Array.isArray(s.messages) && Array.isArray(s.versions) && s.versions.length ? s : null;
+  },
+  // Drop the oldest undo step, but never the version on screen.
+  shrink: (s) => (s.versions.length < 2 ? null : s.current > 0 ? { ...s, versions: s.versions.slice(1), current: s.current - 1 } : { ...s, versions: s.versions.slice(0, -1) }),
+});
+
+function projectTitle(v: PVersion): string {
+  const l = v.layouts[0];
+  const acres = (v.input.land.width * v.input.land.depth) / M2_PER_ACRE;
+  return `${l.areas.totalFlats.toLocaleString('en-IN')} flats · ${l.towers.length} tower${l.towers.length === 1 ? '' : 's'} · ${acres.toFixed(2)} acres`;
+}
 /** Change chips; the shops and suites chips offer the opposite of what the option already has. */
 const changesFor = (l?: { shops?: unknown; towers: { suites?: unknown }[] }) => [
   'Add one more tower',
@@ -68,10 +88,24 @@ const STAGES: Stage[] = [
   { key: 'explain', nodes: ['explain'], title: 'Writing the feasibility summary', hint: '' },
 ];
 
-function load(): Saved | null {
+/** What to open. A project saved before the list existed is moved into it first, so nothing overwrites it. */
+function load(fresh: boolean): { id: string; saved: Saved } | { setup: ProjectSetup } | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
-    return s && Array.isArray(s.versions) ? s : null;
+    const raw = localStorage.getItem(KEY);
+    const s = JSON.parse(raw ?? 'null') as (Partial<Saved> & { openId?: string }) | null;
+    let id = s?.openId;
+    if (raw && s?.setup && s.versions?.length) {
+      const v = s.versions[Math.min(s.current ?? 0, s.versions.length - 1)];
+      id = newId();
+      localStorage.removeItem(KEY); // make room before writing the copy
+      if (!projects.save({ id, title: projectTitle(v), updatedAt: v.at, data: s as Saved })) {
+        localStorage.setItem(KEY, raw);
+        return fresh ? null : { id, saved: s as Saved };
+      }
+    }
+    if (fresh) return null;
+    const saved = id ? projects.load(id) : null;
+    return saved ? { id: saved.id, saved: saved.data } : !id && s?.setup ? { setup: s.setup } : null;
   } catch {
     return null;
   }
@@ -173,6 +207,8 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
 
 export default function ProjectStudio() {
   useMode('commercial');
+  const [projectId, setProjectId] = useState(newId);
+  const [recent, setRecent] = useState<RecentRow[]>([]);
   const [setup, setSetup] = useState<ProjectSetup>(DEFAULT_PROJECT);
   const [versions, setVersions] = useState<PVersion[]>([]);
   const [current, setCurrent] = useState(0);
@@ -197,17 +233,12 @@ export default function ProjectStudio() {
   const svgRef = useRef<SVGSVGElement>(null);
   const draftRef = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false); // nothing is shown until a saved plan has been looked for, so the empty setup never flashes
-  const loaded = useRef(false);
 
   useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get('new') ? null : load();
-    if (s) {
-      setSetup(s.setup);
-      setVersions(s.versions);
-      setCurrent(Math.min(s.current, s.versions.length - 1));
-      setMessages(s.messages);
-    }
-    loaded.current = true;
+    const s = load(!!new URLSearchParams(window.location.search).get('new'));
+    if (s && 'saved' in s) restore(s.id, s.saved);
+    else if (s) setSetup(s.setup);
+    setRecent(projects.list());
     setReady(true);
     fetch('/api/health')
       .then((r) => r.json())
@@ -215,15 +246,17 @@ export default function ProjectStudio() {
       .catch(() => {});
   }, []);
   useEffect(() => {
-    if (!loaded.current) return;
+    if (!ready) return;
     try {
-      // Unit plans are large and quick to redraw, so they are not stored.
-      const slim = versions.map((v) => ({ ...v, layouts: v.layouts.map(({ units: _u, ...l }) => l) }));
-      localStorage.setItem(KEY, JSON.stringify({ setup, versions: slim, current, messages } satisfies Saved));
+      localStorage.setItem(KEY, JSON.stringify(versions.length ? { openId: projectId } : { setup }));
     } catch {
       /* storage full */
     }
-  }, [setup, versions, current, messages]);
+    if (!versions.length) return;
+    // Unit plans are large and quick to redraw, so they are not stored.
+    const slim = versions.map((v) => ({ ...v, layouts: v.layouts.map(({ units: _u, ...l }) => l) }));
+    projects.save({ id: projectId, title: projectTitle(versions[Math.min(current, versions.length - 1)]), updatedAt: Date.now(), data: { setup, versions: slim, current, messages } });
+  }, [projectId, setup, versions, current, messages, ready]);
   const chat = useChatScroll(messages.length, busy);
 
   const version = versions[current];
@@ -342,7 +375,24 @@ export default function ProjectStudio() {
     }
   }
 
+  function restore(id: string, s: Saved) {
+    setProjectId(id);
+    setSetup(s.setup);
+    setVersions(s.versions);
+    setCurrent(Math.min(s.current, s.versions.length - 1));
+    setMessages(s.messages);
+    setOption(0);
+    setView('site');
+    setSelected(null);
+    setTrace([]);
+    setSearch(null);
+    setBuild(null);
+    setEditing(false);
+  }
+
   function newProject() {
+    setProjectId(newId());
+    setRecent(projects.list());
     setVersions([]);
     setCurrent(0);
     setMessages([]);
@@ -356,7 +406,21 @@ export default function ProjectStudio() {
   const wizardScreen = (
     <div className="blueprint-grid flex min-h-[80vh] flex-1 flex-col gap-4 p-4 md:flex-row lg:min-h-0 lg:p-6">
       <div className="flex min-h-0 items-start justify-center md:w-[34rem] md:shrink-0">
-        <ProjectWizard key={editing ? 'edit' : 'new'} value={setup} onChange={setSetup} onGenerate={() => run('plan', setup.notes)} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
+        <ProjectWizard key={editing ? 'edit' : 'new'} value={setup} onChange={setSetup} onGenerate={() => run('plan', setup.notes)} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} footer={editing ? undefined : (
+          <RecentList
+            heading="Or open a recent project"
+            rows={recent.filter((r) => r.id !== projectId)}
+            max={MAX_PROJECTS}
+            onOpen={(id) => {
+              const s = projects.load(id);
+              if (s) restore(id, s.data);
+            }}
+            onDelete={(id) => {
+              projects.remove(id);
+              setRecent(projects.list());
+            }}
+          />
+        )} />
       </div>
       <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line shadow-sm">
         <div className="absolute inset-0">

@@ -12,20 +12,26 @@ import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjus
 import { explainVenue } from '@/lib/venue/explain';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
-import { VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
+import { createRecents, type RecentRow } from '@/lib/recents';
+import RecentList from '../components/RecentList';
+import { newId } from '../components/sessions';
+import { VENUES, VenueBrief, ZONES, defaultBrief, type ZoneGroup } from '@/lib/venue/types';
 
-const KEY = 'indus-venue';
+const KEY = 'indus-venue'; // what is open now: the brief, and which saved venue it is
+const MAX_VENUES = 12;
+const venues = createRecents<VenueBrief>({ key: 'indus:venues', max: MAX_VENUES, parse: (d) => VenueBrief.safeParse(d).data ?? null });
 interface Saved {
+  id: string;
   brief: VenueBrief;
   planned: boolean;
 }
 
 function load(): Saved | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Saved> | null;
     if (!s) return null;
     const brief = VenueBrief.safeParse(s.brief);
-    return brief.success ? { brief: brief.data, planned: !!s.planned } : null;
+    return brief.success ? { id: s.id ?? newId(), brief: brief.data, planned: !!s.planned } : null;
   } catch {
     return null;
   }
@@ -51,6 +57,8 @@ export default function VenueStudio() {
   const accent = useAccent(); // the drawing's own colour, so the legend matches it
   const [brief, setBrief] = useState<VenueBrief>(() => defaultBrief('casual_dining'));
   const [planned, setPlanned] = useState(false);
+  const [venueId, setVenueId] = useState(newId);
+  const [recent, setRecent] = useState<RecentRow[]>([]);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
   // The brief reader applies the notes; then the whole pipeline runs: program → layout → equipment, seats and parking (the seats are the ones that really fit).
@@ -81,23 +89,28 @@ export default function VenueStudio() {
   const [history, setHistory] = useState<VenueBrief[]>([]);
   const askRef = useRef<HTMLInputElement>(null);
 
+  const venueTitle = `${VENUES[brief.concept.venue].label} ${brief.site.width}×${brief.site.depth} ft · ${pr.seats ? `${pr.seats} seats` : 'no dining room'}`;
+
   useEffect(() => {
     const s = load();
     if (s) {
+      setVenueId(s.id);
       setBrief(s.brief);
       setPlanned(s.planned);
     }
+    setRecent(venues.list());
     setReady(true);
   }, []);
 
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ brief, planned } satisfies Saved));
+      localStorage.setItem(KEY, JSON.stringify({ id: venueId, brief, planned } satisfies Saved));
     } catch {
       /* private mode */
     }
-  }, [brief, planned, ready]);
+    if (planned) venues.save({ id: venueId, title: venueTitle, updatedAt: Date.now(), data: brief });
+  }, [venueId, venueTitle, brief, planned, ready]);
 
   const plan = () => {
     setPlanned(true);
@@ -108,11 +121,25 @@ export default function VenueStudio() {
     window.scrollTo({ top: 0 });
   };
   const fresh = () => {
+    setVenueId(newId());
+    setRecent(venues.list());
     setBrief(defaultBrief('casual_dining'));
     setPlanned(false);
     setEditing(false);
     setHistory([]);
     setSaid(null);
+  };
+
+  const openVenue = (id: string) => {
+    const s = venues.load(id);
+    if (!s) return;
+    setVenueId(id);
+    setBrief(s.data);
+    setPlanned(true);
+    setFloor(0);
+    setHistory([]);
+    setSaid(null);
+    window.scrollTo({ top: 0 });
   };
 
   // Read a change: a free model if the server has one (guarded so it only changes what was asked), else the rules here.
@@ -202,7 +229,18 @@ export default function VenueStudio() {
       ) : showWizard ? (
         <main className="blueprint-grid flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:p-6">
           <div className="flex items-start justify-center lg:w-[36rem] lg:shrink-0">
-            <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
+            <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} footer={editing ? undefined : (
+              <RecentList
+                heading="Or open a recent venue"
+                rows={recent.filter((r) => r.id !== venueId)}
+                max={MAX_VENUES}
+                onOpen={openVenue}
+                onDelete={(id) => {
+                  venues.remove(id);
+                  setRecent(venues.list());
+                }}
+              />
+            )} />
           </div>
           <DraftVenue brief={brief} />
         </main>

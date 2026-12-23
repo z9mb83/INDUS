@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, Undo2 } from 'lucide-react';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
 import RoomDetails from '../components/RoomDetails';
@@ -21,7 +21,8 @@ import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
 import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
-import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
+import RecentList from '../components/RecentList';
+import { MAX_SESSIONS, deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
 const REFINE_EXAMPLES = ['Make the lawn bigger', 'Move the kitchen to the north-west', 'Living room more spacious', 'Add a study'];
 
@@ -309,37 +310,21 @@ export default function Studio() {
           editing={editing}
           startStep={!editing && params.get('prompt') ? 4 : 0}
           footer={
-            !editing && others.length > 0 ? (
-              <div className="border-t border-line pt-3">
-                <h3 className="kicker">Or open a recent plan</h3>
-                <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-lg border border-line">
-                  {others.slice(0, 4).map((r) => (
-                    <li key={r.id} className="group flex items-center">
-                      <button
-                        onClick={() => {
-                          const s = loadSession(r.id);
-                          if (s) restore(s);
-                        }}
-                        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-paper"
-                      >
-                        <span className="truncate text-xs">{r.title}</span>
-                        <span className="shrink-0 font-mono text-[10px] text-ink-3">{timeAgo(r.updatedAt)}</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          deleteSession(r.id);
-                          setRecent(listSessions());
-                        }}
-                        className="tap grid place-items-center px-2 text-ink-3 hover:text-err"
-                        aria-label={`Delete ${r.title}`}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : undefined
+            editing ? undefined : (
+              <RecentList
+                heading="Or open a recent plan"
+                rows={others}
+                max={MAX_SESSIONS}
+                onOpen={(id) => {
+                  const s = loadSession(id);
+                  if (s) restore(s);
+                }}
+                onDelete={(id) => {
+                  deleteSession(id);
+                  setRecent(listSessions());
+                }}
+              />
+            )
           }
         />
       </div>

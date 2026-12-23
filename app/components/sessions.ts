@@ -35,7 +35,7 @@ export interface Session {
 }
 
 const KEY = 'indus:sessions';
-const MAX_SESSIONS = 6;
+export const MAX_SESSIONS = 6;
 const MAX_VERSIONS = 10;
 
 function readAll(): Session[] {

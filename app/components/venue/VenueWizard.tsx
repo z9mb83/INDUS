@@ -82,7 +82,7 @@ export function withVenue(b: VenueBrief, venue: VenueType): VenueBrief {
   return { ...d, site: b.site, rules: b.rules, notes: b.notes };
 }
 
-export default function VenueWizard({ value, onChange, onGenerate, onCancel, editing = false }: { value: VenueBrief; onChange: (b: VenueBrief) => void; onGenerate: () => void; onCancel?: () => void; editing?: boolean }) {
+export default function VenueWizard({ value, onChange, onGenerate, onCancel, editing = false, footer }: { value: VenueBrief; onChange: (b: VenueBrief) => void; onGenerate: () => void; onCancel?: () => void; editing?: boolean; footer?: ReactNode }) {
   const [step, setStep] = useState(0);
   const b = value;
   const pr = useMemo(() => planProgram(b), [b]);
@@ -269,6 +269,7 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
           </>
         )}
 
+        {step === 0 && footer}
         {step === 1 && (
           <>
             <div>
