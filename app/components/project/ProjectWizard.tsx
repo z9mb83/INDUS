@@ -1,5 +1,6 @@
 'use client';
 
+import { NumberInput } from '../ui';
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Check, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, DEFAULT_SUITES, FLAT_PRESETS, GENERIC_INDIA } from '@/lib/project/regs';
@@ -73,20 +74,9 @@ export function Choice({ on, onClick, children, wide = false }: { on: boolean; o
 
 export function Field({ label, suffix, value, onChange, step = 1, min = 0, max, wide }: { label: string; suffix?: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; wide?: boolean }) {
   return (
-    <label className={`flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1.5 ${wide ? 'col-span-2' : ''}`}>
+    <label className={`field flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1.5 ${wide ? 'col-span-2' : ''}`}>
       <span className="shrink-0 text-xs text-ink-3">{label}</span>
-      <input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
-        value={Number.isFinite(value) ? value : 0}
-        onChange={(e) => {
-          const n = Number(e.target.value);
-          onChange(Number.isFinite(n) ? Math.max(min, max !== undefined ? Math.min(max, n) : n) : min);
-        }}
-        className="w-full min-w-0 bg-transparent text-right font-mono text-sm outline-none"
-      />
+      <NumberInput value={value} onChange={onChange} min={min} max={max} step={step} className="w-full min-w-0 bg-transparent text-right font-mono text-sm outline-none" />
       {suffix && <span className="shrink-0 text-xs text-ink-3">{suffix}</span>}
     </label>
   );
@@ -117,17 +107,19 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
             {editing ? 'Edit the project' : 'New project'} · step {step + 1} of {STEPS.length}
           </p>
           {onCancel && (
-            <button onClick={onCancel} className="text-xs text-ink-3 hover:text-ink">
+            <button onClick={onCancel} className="-my-1 -mr-2 rounded-md px-2 py-1.5 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink">
               Cancel
             </button>
           )}
         </div>
-        <div className="mt-2 flex gap-1">
+        <div className="flex gap-1">
           {STEPS.map((s, k) => (
-            <button key={s} onClick={() => setStep(k)} title={s} aria-label={`Go to ${s}`} className={`h-1.5 flex-1 rounded-full transition ${k <= step ? 'bg-accent' : 'bg-paper-2'}`} />
+            <button key={s} onClick={() => setStep(k)} title={s} aria-label={`Go to ${s}`} aria-current={k === step ? 'step' : undefined} className="group flex h-7 flex-1 items-center rounded">
+              <span className={`h-1.5 w-full rounded-full transition ${k <= step ? 'bg-accent' : 'bg-paper-2 group-hover:bg-line'}`} />
+            </button>
           ))}
         </div>
-        <h2 className="mt-3 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
+        <h2 className="mt-1 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -137,7 +129,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
               <p className="text-sm text-ink-2">Frontage runs along the main road, depth goes back from it.</p>
               <div className="flex rounded-md border border-line bg-card p-0.5 text-xs">
                 {(['m', 'ft'] as const).map((k) => (
-                  <button key={k} onClick={() => onChange({ ...value, unit: k })} className={`rounded px-2 py-0.5 ${value.unit === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                  <button key={k} onClick={() => onChange({ ...value, unit: k })} aria-pressed={value.unit === k} className={`rounded px-2.5 py-1.5 ${value.unit === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                     {k === 'm' ? 'metres' : 'feet'}
                   </button>
                 ))}

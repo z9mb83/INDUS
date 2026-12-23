@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, BookOpen, Building2, Check, Compass, FileDown, Hammer, Layers, Sofa, Sparkles, Wand2 } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Compass, FileDown, Hammer, Layers, Sofa, Sparkles, Wand2 } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
 import { HeroHome, RefineDemo } from '../LandingDemo';
 import { Marquee, Odometer, Reveal } from './Motion';
-import ModeToggle, { SwitchMode } from '../mode/ModeToggle';
+import { LandingFooter, LandingHeader } from './Chrome';
 
 const ROOMS = ['Master suite', 'Pooja room', 'Home office', 'Open kitchen', "Children's room", 'Car porch', 'Front lawn', 'Staircase that lines up', 'Utility and store'];
 
@@ -28,25 +28,15 @@ function Label({ children }: { children: React.ReactNode }) {
 /** The residential side: homes for families, in warm ivory and terracotta. */
 export default function ResidentialLanding({ home, before, after, prompt, change }: { home: Layout; before: Layout; after: Layout; prompt: string; change: string }) {
   return (
-    <main className="only-residential min-h-screen overflow-x-hidden bg-paper">
-      <header className="sticky top-0 z-30 border-b border-line/70 bg-paper/80 backdrop-blur">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3.5">
-          <Link href="/" className="font-display text-2xl">
-            INDUS<span className="text-accent">.</span>
-          </Link>
-          <div className="hidden items-center gap-8 text-sm text-ink-2 lg:flex">
-            <a href="#features" className="hover:text-ink">What you get</a>
-            <a href="#how" className="hover:text-ink">How it works</a>
-            <a href="#home-drawings" className="hover:text-ink">Drawings</a>
-          </div>
-          <div className="flex items-center gap-3">
-            <ModeToggle />
-            <Link href="/studio?new=1" className="btn-lux hidden rounded-full px-4 py-2 text-sm font-medium sm:inline-flex">
-              Design my home
-            </Link>
-          </div>
-        </nav>
-      </header>
+    <main className="only-residential min-h-screen overflow-x-clip bg-paper">
+      <LandingHeader
+        links={[
+          ['#features', 'What you get'],
+          ['#how', 'How it works'],
+          ['#home-drawings', 'Drawings'],
+        ]}
+        cta={{ href: '/studio?new=1', label: 'Design my home' }}
+      />
 
       {/* ───────── Hero ───────── */}
       <section className="relative">
@@ -56,23 +46,23 @@ export default function ResidentialLanding({ home, before, after, prompt, change
         </div>
         <div className="relative mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-14 px-6 pb-20 pt-14 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
           <div>
-            <Reveal>
+            <Reveal now>
               <Label>For families building a home</Label>
             </Reveal>
-            <Reveal delay={100}>
+            <Reveal now delay={50}>
               <h1 className="mt-6 font-display text-5xl leading-[1.02] md:text-7xl">
                 Your home,
                 <br />
                 <em className="glow-text pr-1">drawn around your life.</em>
               </h1>
             </Reveal>
-            <Reveal delay={200}>
+            <Reveal now delay={100}>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-2">
                 Answer a few questions about your plot and your family. INDUS lays out every room, checks the rules, furnishes each floor and explains its choices, in under a
                 minute.
               </p>
             </Reveal>
-            <Reveal delay={300}>
+            <Reveal now delay={150}>
               <div className="mt-9 flex flex-wrap gap-3">
                 <Link href="/studio?new=1" className="btn-lux group inline-flex items-center gap-2 rounded-full px-7 py-3.5 font-medium">
                   <Hammer className="h-4 w-4" /> Design my home <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -82,7 +72,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
                 </a>
               </div>
             </Reveal>
-            <Reveal delay={400}>
+            <Reveal now delay={200}>
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
                 {['Free, no sign-up', 'Furnished plans', 'Vastu-aware', 'CAD export'].map((t) => (
                   <li key={t} className="flex items-center gap-1.5">
@@ -93,13 +83,9 @@ export default function ResidentialLanding({ home, before, after, prompt, change
             </Reveal>
           </div>
 
-          <Reveal delay={200} className="relative">
+          <Reveal now delay={100} className="relative">
             <div className="relative rotate-[1.2deg] rounded-[1.75rem] border border-line bg-card p-4 shadow-[0_50px_100px_-40px_rgba(120,60,30,0.45)] transition-transform duration-500 hover:rotate-0">
               <HeroHome layout={home} prompt={prompt} />
-            </div>
-            <div className="absolute -left-6 top-16 hidden rounded-2xl border border-line bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:block">
-              <p className="text-[11px] text-ink-3">Your brief</p>
-              <p className="font-display text-lg">3BHK · 40 × 60 ft</p>
             </div>
             <div className="absolute -right-4 bottom-20 hidden rounded-2xl border border-line bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:block">
               <p className="text-[11px] text-ink-3">Plan score</p>
@@ -237,17 +223,7 @@ export default function ResidentialLanding({ home, before, after, prompt, change
         </Reveal>
       </section>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-ink-3">
-          <span className="font-display text-xl text-ink">
-            INDUS<span className="text-accent">.</span>
-          </span>
-          <SwitchMode to="commercial" className="inline-flex items-center gap-2 text-ink-2 hover:text-accent">
-            <Building2 className="h-4 w-4" /> Planning a development? Switch to Commercial <ArrowUpRight className="h-3.5 w-3.5" />
-          </SwitchMode>
-          <p className="max-w-md text-xs">Concept plans to discuss with an architect. Setbacks and bylaws vary by city; confirm with your local authority before building.</p>
-        </div>
-      </footer>
+      <LandingFooter mode="residential" />
     </main>
   );
 }

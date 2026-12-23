@@ -10,7 +10,7 @@ export interface TraceStep {
 
 const NAMES: Record<string, string> = {
   parse: 'Requirements agent',
-  retrieve: 'Rule retrieval (RAG)',
+  retrieve: 'Rule lookup',
   plan: 'Planning agent',
   solve: 'Layout solver',
   review: 'Rule checker',

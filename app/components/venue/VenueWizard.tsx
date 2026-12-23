@@ -106,17 +106,19 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
             {editing ? 'Edit the venue' : 'New venue'} · step {step + 1} of {STEPS.length}
           </p>
           {onCancel && (
-            <button onClick={onCancel} className="text-xs text-ink-3 hover:text-ink">
+            <button onClick={onCancel} className="-my-1 -mr-2 rounded-md px-2 py-1.5 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink">
               Cancel
             </button>
           )}
         </div>
-        <div className="mt-2 flex gap-1">
+        <div className="flex gap-1">
           {STEPS.map((s, i) => (
-            <button key={s} onClick={() => setStep(i)} title={s} aria-label={`Go to ${s}`} className={`h-1.5 flex-1 rounded-full transition ${i <= step ? 'bg-accent' : 'bg-paper-2'}`} />
+            <button key={s} onClick={() => setStep(i)} title={s} aria-label={`Go to ${s}`} aria-current={i === step ? 'step' : undefined} className="group flex h-7 flex-1 items-center rounded">
+              <span className={`h-1.5 w-full rounded-full transition ${i <= step ? 'bg-accent' : 'bg-paper-2 group-hover:bg-line'}`} />
+            </button>
           ))}
         </div>
-        <h2 className="mt-3 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
+        <h2 className="mt-1 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -129,7 +131,7 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
                   [
                     ['plot', 'Standalone plot', 'Your own building, with room outside'],
                     ['space', 'Space in a building', 'A shop, a floor or a mall unit'],
-                    ['builder_shop', 'Shop in an INDUS project', 'Comes with step 3d'],
+                    ['builder_shop', 'Shop in an INDUS project', 'Coming later'],
                   ] as const
                 ).map(([kind, t, d]) => (
                   <button

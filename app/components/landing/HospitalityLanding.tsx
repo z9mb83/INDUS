@@ -1,8 +1,11 @@
 import Link from 'next/link';
-import { ArrowRight, Building2, Car, ChefHat, ClipboardList, Flame, Home, IndianRupee, Ruler, ShieldCheck, Users, UtensilsCrossed } from 'lucide-react';
+import { ArrowRight, Car, ChefHat, ClipboardList, Flame, IndianRupee, Ruler, ShieldCheck, Users, UtensilsCrossed } from 'lucide-react';
 import { EQUIPMENT } from '@/lib/venue/equipment';
 import { CUISINES, VENUE_TYPES, VENUES, ZONE_TYPES } from '@/lib/venue/types';
-import ModeToggle, { SwitchMode } from '../mode/ModeToggle';
+import type { VenueLayout } from '@/lib/venue/layout';
+import type { Furnished } from '@/lib/venue/furnish';
+import { LandingFooter, LandingHeader } from './Chrome';
+import HeroVenue from './HeroVenue';
 import EquipmentBrowser from '../venue/EquipmentBrowser';
 import { Marquee, Odometer, Reveal } from './Motion';
 
@@ -19,18 +22,26 @@ const STEPS: { icon: typeof Ruler; title: string; asks: string[] }[] = [
   { icon: ShieldCheck, title: 'Rules', asks: ['City and state rules', 'Fire safety, building code and food hygiene, cited', 'Vastu for the kitchen, if wanted', 'Anything specific, in your own words'] },
 ];
 
-const ROADMAP: [string, string, string, boolean][] = [
-  ['3a', 'Food outlets, in 2D', 'Setup, space plan, kitchen flow, equipment, seating and parking for cafés, quick service, casual dining and cloud kitchens.', true],
-  ['3b', '3D and kitchen drawings', 'Agents building the kitchen in 3D, the equipment schedule, the gas, water, drain and power points, and cited rules.', false],
-  ['3c', 'Hotels', 'Room floors, a podium with the lobby, restaurants and banquets, and back-of-house.', false],
-  ['3d', 'Fit out builder shops', 'Turn a shop in an INDUS development into a café, a restaurant or a store.', false],
+const ROADMAP: [title: string, body: string, live: boolean][] = [
+  ['Food outlets in 2D and 3D', 'Setup, space plan, kitchen flow, equipment, seating and parking for restaurants, cafés, bars and cloud kitchens.', true],
+  ['Kitchen service drawings', 'Gas, water, drain and power points for every piece of equipment, with the rules cited.', false],
+  ['Hotels', 'Room floors, a podium with the lobby, restaurants and banquets, and back-of-house.', false],
+  ['Shops in a development', 'Turn a shop in an INDUS development into a café, a restaurant or a store.', false],
 ];
 
 /** The hospitality side: restaurants, cafés and hotels, in deep green and saffron. */
-export default function HospitalityLanding() {
+export default function HospitalityLanding({ venue }: { venue: { layout: VenueLayout; furnished: Furnished } }) {
   const kitchenItems = EQUIPMENT.filter((x) => ['Cooking', 'Refrigeration', 'Prep', 'Washing', 'Exhaust & safety'].includes(x.group)).length;
   return (
-    <main className="only-hospitality min-h-screen overflow-x-hidden bg-paper">
+    <main className="only-hospitality min-h-screen overflow-x-clip bg-paper">
+      <LandingHeader
+        links={[
+          ['#venues', 'Venues'],
+          ['#inventory', 'Equipment'],
+          ['#roadmap', 'What is next'],
+        ]}
+        cta={{ href: '/venue', label: 'Plan a venue' }}
+      />
       {/* ───────── Hero ───────── */}
       <section className="relative overflow-hidden bg-[#10201a] text-[#f3f1e8]">
         <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -38,39 +49,24 @@ export default function HospitalityLanding() {
           <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(240,180,76,0.05)_1px,transparent_1px)] bg-[size:96px_100%]" />
         </div>
 
-        <header className="relative z-10">
-          <nav className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-6">
-            <Link href="/" className="font-display text-2xl tracking-[0.2em] text-[#f3f1e8]">
-              INDUS
-            </Link>
-            <div className="hidden items-center gap-9 text-[11px] uppercase tracking-[0.25em] text-[#9fb0a5] md:flex">
-              <a href="#venues" className="transition-colors hover:text-[#f0b44c]">Venues</a>
-              <a href="#inventory" className="transition-colors hover:text-[#f0b44c]">Equipment</a>
-              <a href="#roadmap" className="transition-colors hover:text-[#f0b44c]">Roadmap</a>
-            </div>
-            <ModeToggle />
-          </nav>
-        </header>
 
         <div className="relative z-10 mx-auto max-w-5xl px-6 pb-16 pt-10 text-center md:pt-16">
-          <Reveal>
+          <Reveal now>
             <p className="inline-flex items-center gap-2 rounded-full border border-[#f0b44c]/30 bg-[#f0b44c]/10 px-3 py-1 text-[11px] uppercase tracking-[0.25em] text-[#f6c565]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f0b44c]" /> Restaurants, cafés and bars · live now · hotels next
+              <span className="h-1.5 w-1.5 rounded-full bg-[#f0b44c]" /> Restaurants, cafés and bars
             </p>
           </Reveal>
-          <Reveal delay={120}>
-            <h1 className="mx-auto mt-8 max-w-4xl font-display text-[3.2rem] leading-[0.98] md:text-[5.6rem]">
-              Every seat, every burner,
-              <br />
-              <em className="glow-text pr-2">planned.</em>
+          <Reveal now delay={60}>
+            <h1 className="mx-auto mt-8 max-w-4xl font-display text-[2.9rem] leading-[1] text-balance sm:text-[3.2rem] md:text-[5.2rem]">
+              Every seat and burner, <em className="glow-text pr-2">planned.</em>
             </h1>
           </Reveal>
-          <Reveal delay={240}>
+          <Reveal now delay={120}>
             <p className="mx-auto mt-8 max-w-2xl text-lg leading-relaxed text-[#b8c4bb]">
-              Tell INDUS the space, the menu and how many guests. Its agents will lay out the dining room, the kitchen line and the stores, keep the food moving one way, check the rules and price every piece of equipment.
+              Tell INDUS the space, the menu and how many guests. It lays out the dining room, the kitchen line and the stores, keeps the food moving one way, checks the plan and prices every piece of equipment.
             </p>
           </Reveal>
-          <Reveal delay={360}>
+          <Reveal now delay={180}>
             <div className="mt-10 flex flex-wrap justify-center gap-4">
               <Link href="/venue" className="btn-lux group inline-flex items-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-semibold">
                 <Flame className="h-4 w-4" /> Plan a venue
@@ -82,6 +78,12 @@ export default function HospitalityLanding() {
             </div>
           </Reveal>
         </div>
+
+        <Reveal now delay={100} className="relative z-10 mx-auto max-w-4xl px-4 pb-16 sm:px-6">
+          <div className="rounded-3xl border border-line bg-card/70 p-4 shadow-[0_50px_120px_-50px_rgba(0,0,0,0.9)] sm:p-6">
+            <HeroVenue layout={venue.layout} furnished={venue.furnished} />
+          </div>
+        </Reveal>
 
         <div className="relative z-10 border-y border-[#f0b44c]/15 py-6">
           <Marquee>
@@ -112,13 +114,13 @@ export default function HospitalityLanding() {
       </section>
 
       {/* ───────── Venues ───────── */}
-      <section id="venues" className="scroll-mt-4">
+      <section id="venues" className="scroll-mt-16">
         <div className="mx-auto max-w-7xl px-6 py-24">
           <Reveal>
             <p className="kicker">Venues</p>
             <h2 className="mt-3 max-w-3xl font-display text-4xl leading-tight md:text-5xl">From a coffee counter to a 200-seat banquet.</h2>
             <p className="mt-4 max-w-2xl text-ink-2">
-              Each kind of venue starts from its own space per seat and kitchen size. These are common rules of thumb, used as starting values you can change; legal minimums come from the cited codes.
+              Each kind of venue starts from its own space per seat and kitchen size. These are common rules of thumb, used as starting values you can change; check legal minimums with your local authority.
             </p>
           </Reveal>
           <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -129,7 +131,6 @@ export default function HospitalityLanding() {
                   <div className="glow-hover h-full rounded-2xl border border-line bg-card p-5">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-display text-xl leading-tight">{info.label}</h3>
-                      {info.first && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-2">First</span>}
                     </div>
                     <p className="mt-2 text-sm text-ink-2">{info.blurb}</p>
                     <dl className="mt-4 space-y-1 text-xs text-ink-3">
@@ -189,8 +190,8 @@ export default function HospitalityLanding() {
                 <ClipboardList className="h-6 w-6 text-[#f0b44c]" />
                 <div>
                   <h3 className="mt-6 font-display text-xl">What comes out</h3>
-                  <p className="mt-2 text-sm text-[#b8c4bb]">The plan and 3D view, seats by type, the equipment schedule, gas, water, drain and power points, parking against the rules, cited checks, and the setup cost with break-even.</p>
-                  <Link href="/venue" className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#f0b44c] hover:text-[#f6c565]">
+                  <p className="mt-2 text-sm text-[#b8c4bb]">The plan and a 3D view, seats by type, the equipment schedule, parking, a list of checks, and the setup cost with break-even.</p>
+                  <Link href="/venue" className="mt-3 inline-flex items-center gap-1.5 py-1 text-sm font-medium text-[#f0b44c] hover:text-[#f6c565]">
                     Start the setup <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
@@ -201,7 +202,7 @@ export default function HospitalityLanding() {
       </section>
 
       {/* ───────── Inventory ───────── */}
-      <section id="inventory" className="scroll-mt-4">
+      <section id="inventory" className="scroll-mt-16">
         <div className="mx-auto max-w-7xl px-6 py-24">
           <Reveal>
             <p className="kicker">The inventory</p>
@@ -217,37 +218,26 @@ export default function HospitalityLanding() {
       </section>
 
       {/* ───────── Roadmap ───────── */}
-      <section id="roadmap" className="scroll-mt-4 border-t border-line bg-paper-2/60">
+      <section id="roadmap" className="scroll-mt-16 border-t border-line bg-paper-2/60">
         <div className="mx-auto max-w-7xl px-6 py-24">
           <Reveal>
-            <p className="kicker">Roadmap</p>
-            <h2 className="mt-3 max-w-3xl font-display text-4xl leading-tight md:text-5xl">Being built in four steps.</h2>
+            <p className="kicker">What is next</p>
+            <h2 className="mt-3 max-w-3xl font-display text-4xl leading-tight md:text-5xl">Restaurants today, hotels to come.</h2>
           </Reveal>
           <ol className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:grid-cols-4">
-            {ROADMAP.map(([k, title, body, now], i) => (
-              <Reveal key={k} delay={i * 80}>
+            {ROADMAP.map(([title, body, now], i) => (
+              <Reveal key={title} delay={i * 80}>
                 <li className={`h-full rounded-2xl border p-5 ${now ? 'border-accent bg-card shadow-[0_20px_60px_-40px_rgba(47,107,79,0.8)]' : 'border-line bg-card'}`}>
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-sm text-accent">{k}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${now ? 'bg-accent text-on-accent' : 'bg-paper-2 text-ink-3'}`}>{now ? 'In progress' : 'Next'}</span>
-                  </div>
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${now ? 'bg-accent text-on-accent' : 'bg-paper-2 text-ink-2'}`}>{now ? 'Live now' : 'Planned'}</span>
                   <h3 className="mt-3 font-display text-xl">{title}</h3>
                   <p className="mt-2 text-sm text-ink-2">{body}</p>
                 </li>
               </Reveal>
             ))}
           </ol>
-          <div className="mt-14 flex flex-wrap items-center gap-3 text-sm text-ink-2">
-            <span>Meanwhile:</span>
-            <SwitchMode to="residential" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-4 py-2 hover:border-ink/30">
-              <Home className="h-4 w-4" /> Design a home
-            </SwitchMode>
-            <SwitchMode to="commercial" className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-4 py-2 hover:border-ink/30">
-              <Building2 className="h-4 w-4" /> Plan a development
-            </SwitchMode>
-          </div>
         </div>
       </section>
+      <LandingFooter mode="hospitality" />
     </main>
   );
 }

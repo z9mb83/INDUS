@@ -209,12 +209,16 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         layout.open.map((o, i) => (!placed || placed.has(`o${i}`)) && (
           <g key={i}>
             <rect x={o.x} y={o.y} width={o.w} height={o.h} fill={o.kind === 'lawn' ? 'url(#lawn)' : 'url(#paving)'} stroke="#8d927f" strokeWidth={0.05} />
-            <text x={o.x + 0.5} y={o.y + 1.1} fontSize={0.7} fontWeight={700} letterSpacing={0.05} fill="#3e4a35" style={{ fontFamily: 'var(--font-sans)' }}>
-              {o.kind === 'lawn' ? 'LAWN' : 'PARKING'}
-            </text>
           </g>
         ))}
       {ground && layout.site.map((s, i) => (!placed || placed.has(`s${i}`)) && <FurnitureSymbol key={i} f={s} />)}
+      {/* Outdoor names go over the plants and cars, with a pale edge so they stay readable. */}
+      {ground &&
+        layout.open.map((o, i) => (!placed || placed.has(`o${i}`)) && (
+          <text key={`on${i}`} x={o.x + 0.5} y={o.y + 1.1} fontSize={0.7} fontWeight={700} letterSpacing={0.05} fill="#3e4a35" pointerEvents="none" style={{ fontFamily: 'var(--font-sans)', paintOrder: 'stroke', stroke: o.kind === 'lawn' ? '#e4efdb' : '#ecebe6', strokeWidth: 0.4, strokeLinejoin: 'round' }}>
+            {o.kind === 'lawn' ? 'LAWN' : 'PARKING'}
+          </text>
+        ))}
 
       {/* walls as solid poche: the building is filled, then each room's clear floor is cut out */}
       {placed ? (
@@ -288,7 +292,8 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
               fontSize={0.65}
               fontWeight={700}
               fill={ACCENT}
-              style={{ fontFamily: 'var(--font-sans)' }}
+              pointerEvents="none"
+              style={{ fontFamily: 'var(--font-sans)', paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 0.35, strokeLinejoin: 'round' }}
             >
               ENTRY
             </text>
@@ -326,7 +331,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       </g>
 
       {/* scale bar */}
-      <g transform={`translate(${dimLeft ? W + pad - 2.6 - scaleLen : -pad + 1}, ${dimTop ? D + pad - 0.9 : -pad + 0.9})`} style={{ fontFamily: 'var(--font-mono)' }}>
+      <g transform={`translate(${dimLeft ? W + pad - 5 - scaleLen : -pad + 5}, ${dimTop ? D + pad - 0.9 : -pad + 0.9})`} style={{ fontFamily: 'var(--font-mono)' }}>
         <rect width={scaleLen} height={0.3} fill={INK} />
         <rect width={scaleLen / 2} height={0.3} fill={PAPER} stroke={INK} strokeWidth={0.05} />
         <text x={0} y={-0.25} fontSize={0.6} fill="#4a5160">

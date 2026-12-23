@@ -7,7 +7,7 @@ import type { TraceStep } from './AgentTrace';
 /** One cursor per pipeline agent; it works on the canvas while its step runs and shows what it is doing. */
 const AGENTS: Record<string, { name: string; color: string; zone: 'edge' | 'setback' | 'inside' | 'rooms' }> = {
   parse: { name: 'Requirements agent', color: '#2f5d8a', zone: 'edge' },
-  retrieve: { name: 'Rules agent (RAG)', color: '#7c4dbd', zone: 'setback' },
+  retrieve: { name: 'Rules agent', color: '#7c4dbd', zone: 'setback' },
   plan: { name: 'Planning agent', color: '#0e7c86', zone: 'inside' },
   solve: { name: 'Layout solver', color: '#c2552d', zone: 'rooms' },
   review: { name: 'Rule checker', color: '#3f7d4e', zone: 'rooms' },

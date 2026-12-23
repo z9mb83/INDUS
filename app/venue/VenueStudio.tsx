@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { StudioHeader } from '../components/ui';
 import { AlertTriangle, Armchair, Car, Check, Layers, Loader2, MessageSquareText, Pencil, Plus, RotateCw, Route, Undo2, Users, X } from 'lucide-react';
-import ModeToggle, { useMode } from '../components/mode/ModeToggle';
+import { useAccent, useMode } from '../components/mode/ModeToggle';
 import VenueWizard from '../components/venue/VenueWizard';
 import VenuePlan from '../components/venue/VenuePlan';
 import Venue3D from '../components/venue/Venue3D';
@@ -48,6 +48,7 @@ const GROUP_TONE: Record<ZoneGroup, string> = {
 
 export default function VenueStudio() {
   useMode('hospitality');
+  const accent = useAccent(); // the drawing's own colour, so the legend matches it
   const [brief, setBrief] = useState<VenueBrief>(() => defaultBrief('casual_dining'));
   const [planned, setPlanned] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -185,35 +186,32 @@ export default function VenueStudio() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
-          </Link>
-          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">Venue studio</span>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          <ModeToggle />
-          {planned && !editing && (
-            <button onClick={fresh} aria-label="New venue" className="btn-lux inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
+      <StudioHeader
+        name="Venue studio"
+        action={
+          planned && !editing && (
+            <button onClick={fresh} aria-label="New venue" className="btn-lux tap inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold">
               <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New venue</span>
             </button>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
       {!ready ? (
         <div className="flex-1" />
       ) : showWizard ? (
-        <main className="flex flex-1 items-start justify-center bg-paper px-3 py-6 md:items-center">
-          <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
+        <main className="blueprint-grid flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:p-6">
+          <div className="flex items-start justify-center lg:w-[36rem] lg:shrink-0">
+            <VenueWizard value={brief} onChange={setBrief} onGenerate={plan} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
+          </div>
+          <DraftVenue brief={brief} />
         </main>
       ) : (
-        <main className="min-w-0 flex-1 bg-paper px-4 py-6 md:px-8">
-          <div className="mx-auto max-w-5xl space-y-5">
+        <main className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-6">
+          <div className="mx-auto max-w-7xl space-y-5">
             <section className="rounded-xl border border-line bg-card p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
+              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+                <div className="min-w-0 max-w-4xl">
                   <p className="kicker">Your brief</p>
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{briefSummary(brief, pr)}</p>
                 </div>
@@ -245,7 +243,7 @@ export default function VenueStudio() {
                     ref={askRef}
                     value={ask}
                     onChange={(e) => setAsk(e.target.value)}
-                    placeholder="e.g. add 20 seats, no parking, make it veg only"
+                    placeholder="e.g. add 20 seats, no parking"
                     maxLength={500}
                     className="min-w-0 flex-1 rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none"
                   />
@@ -270,9 +268,9 @@ export default function VenueStudio() {
                     )}
                   </p>
                 ) : null}
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="scroll-row mt-2 gap-1.5">
                   {EXAMPLES.map((x) => (
-                    <button key={x} type="button" onClick={() => void change(x)} disabled={busy} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:text-ink disabled:opacity-50">
+                    <button key={x} type="button" onClick={() => void change(x)} disabled={busy} className="tap shrink-0 rounded-full border border-line px-3 py-1 text-xs text-ink-2 hover:border-accent hover:text-ink disabled:opacity-50">
                       {x}
                     </button>
                   ))}
@@ -280,40 +278,11 @@ export default function VenueStudio() {
               </form>
             </section>
 
-            {explanation && (
-              <section className="rounded-xl border border-line bg-card p-5">
-                <h2 className="font-display text-2xl">What INDUS planned</h2>
-                <p className="mt-2 text-sm leading-relaxed text-ink-2">{explanation.summary}</p>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  {explanation.tradeoffs.length > 0 && (
-                    <div>
-                      <p className="kicker mb-1.5">Trade-offs</p>
-                      <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2">
-                        {explanation.tradeoffs.map((x) => (
-                          <li key={x}>{x}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <div className="rounded-lg border border-warn/40 bg-warn/10 p-3">
-                    <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warn">
-                      <AlertTriangle className="h-4 w-4" /> To check
-                    </p>
-                    <ul className="list-disc space-y-1 pl-5 text-sm text-warn">
-                      {explanation.risks.map((x) => (
-                        <li key={x}>{x}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </section>
-            )}
-
             {layout && (
               <section className="rounded-xl border border-line bg-card p-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <h2 className="font-display text-2xl">Floor plan</h2>
-                  <div className="flex items-center gap-3 text-xs text-ink-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3 sm:gap-3">
                     <span className="hidden font-mono sm:inline">
                       {layout.plot.W} × {layout.plot.D} ft · building {layout.building.w} × {layout.building.h} ft
                     </span>
@@ -325,7 +294,7 @@ export default function VenueStudio() {
                             [1, upper.kind === 'mezzanine' ? 'Mezzanine' : 'First floor'],
                           ] as const
                         ).map(([f, l]) => (
-                          <button key={f} onClick={() => setFloor(f)} aria-pressed={shownFloor === f} className={`inline-flex items-center gap-1 px-2 py-1 ${shownFloor === f ? 'bg-accent-soft text-ink' : 'text-ink-2'}`}>
+                          <button key={f} onClick={() => setFloor(f)} aria-pressed={shownFloor === f} className={`tap inline-flex items-center gap-1 px-2 py-1 ${shownFloor === f ? 'bg-accent-soft text-ink' : 'text-ink-2'}`}>
                             {f === 1 && <Layers className="h-3.5 w-3.5" />} {l}
                           </button>
                         ))}
@@ -338,13 +307,13 @@ export default function VenueStudio() {
                           ['plan', 'Plan'],
                         ] as const
                       ).map(([k, l]) => (
-                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`px-2 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`tap px-3 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           {l}
                         </button>
                       ))}
                     </span>
                     {dim === '3d' && (
-                      <button onClick={() => setTurn((x) => (x + 1) % 4)} title="Walk round to the next side" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
+                      <button onClick={() => setTurn((x) => (x + 1) % 4)} title="Walk round to the next side" className="tap inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-ink-2 hover:text-ink">
                         <RotateCw className="h-3.5 w-3.5" /> Turn
                       </button>
                     )}
@@ -353,11 +322,11 @@ export default function VenueStudio() {
                         <button
                           onClick={() => setShowItems((f) => !f)}
                           aria-pressed={showItems}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showItems ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}
+                          className={`tap inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showItems ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}
                         >
                           <Armchair className="h-3.5 w-3.5" /> Furniture
                         </button>
-                        <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
+                        <button onClick={() => setShowFlow((f) => !f)} aria-pressed={showFlow} className={`tap inline-flex items-center gap-1 rounded-md border px-2 py-1 ${showFlow ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-2'}`}>
                           <Route className="h-3.5 w-3.5" /> Flow
                         </button>
                       </>
@@ -365,7 +334,7 @@ export default function VenueStudio() {
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                  <div className="min-w-0">
+                  <div className="min-w-0 lg:sticky lg:top-20 lg:self-start">
                     {dim === '3d' ? (
                       <div className="rounded-lg border border-line bg-paper p-2">
                         <Venue3D layout={layout} furnished={furnished} floor={shownFloor} turn={turn} runKey={runKey} roadLabel={`ROAD · ${{ N: 'NORTH', E: 'EAST', S: 'SOUTH', W: 'WEST' }[brief.site.guestSide]}`} />
@@ -412,7 +381,7 @@ export default function VenueStudio() {
                           {showFlow && (
                             <>
                               <span className="inline-flex items-center gap-1.5">
-                                <span className="h-0.5 w-4 bg-accent" /> Food: receiving → {pr.seats ? 'dining' : 'pickup'}
+                                <span className="h-0.5 w-4" style={{ background: accent }} /> Food: receiving → {pr.seats ? 'dining' : 'pickup'}
                               </span>
                               {layout.dishRoute.length > 0 && (
                                 <span className="inline-flex items-center gap-1.5">
@@ -439,7 +408,7 @@ export default function VenueStudio() {
                                 .map(([t, n]) => (
                                   <li key={t} className="flex justify-between gap-2">
                                     <span className="truncate">{t}</span>
-                                    <span className="font-mono">{n}</span>
+                                    <span className="shrink-0 font-mono">{n} seats</span>
                                   </li>
                                 ))}
                               {furnished.seats.upstairs > 0 && (
@@ -499,6 +468,35 @@ export default function VenueStudio() {
                       {shownFloor === 1 && upper ? `The ${upper.kind === 'mezzanine' ? 'mezzanine (dashed edge: railing)' : 'first floor'}, over a faint ground floor; the stair comes up by the entrance.` : 'The ground floor.'} Kitchen rooms are sized
                       from their equipment; the hood (dashed) hangs over the cooking line. Hover an item for its name and size.
                     </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {explanation && (
+              <section className="rounded-xl border border-line bg-card p-5">
+                <h2 className="font-display text-2xl">What INDUS planned</h2>
+                <p className="mt-2 text-sm leading-relaxed text-ink-2">{explanation.summary}</p>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  {explanation.tradeoffs.length > 0 && (
+                    <div>
+                      <p className="kicker mb-1.5">Trade-offs</p>
+                      <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2">
+                        {explanation.tradeoffs.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <div className="rounded-lg border border-warn/30 bg-warn/5 p-4">
+                    <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warn">
+                      <AlertTriangle className="h-4 w-4" /> To check
+                    </p>
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2 marker:text-warn">
+                      {explanation.risks.map((x) => (
+                        <li key={x}>{x}</li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               </section>
@@ -627,5 +625,33 @@ export default function VenueStudio() {
         </main>
       )}
     </div>
+  );
+}
+
+/** The venue as answered so far, drawn to scale beside the questions. */
+function DraftVenue({ brief }: { brief: VenueBrief }) {
+  // Follows a moment behind, so typing in the setup stays quick.
+  const later = useDeferredValue(brief);
+  const draft = useMemo(() => {
+    try {
+      const b = readBrief(later).brief;
+      return { b, ...planVenue(b) };
+    } catch {
+      return null;
+    }
+  }, [later]);
+  return (
+    <figure className="paper flex min-h-[45vh] flex-1 flex-col rounded-lg border border-line p-3 shadow-sm lg:sticky lg:top-20 lg:h-[calc(100vh-6.5rem)] lg:self-start">
+      <div className="min-h-0 flex-1 [&>svg]:h-full [&>svg]:w-full">
+        {draft?.layout ? (
+          <VenuePlan layout={draft.layout} furnished={draft.furnished} guestSide={draft.b.site.guestSide} showFlow={false} />
+        ) : (
+          <p className="grid h-full place-items-center p-6 text-center text-sm text-ink-3">No layout fits these answers yet. Try a larger size or fewer seats.</p>
+        )}
+      </div>
+      <figcaption className="pt-2 text-xs text-ink-3">
+        A live draft from your answers so far · {later.site.width} × {later.site.depth} ft
+      </figcaption>
+    </figure>
   );
 }

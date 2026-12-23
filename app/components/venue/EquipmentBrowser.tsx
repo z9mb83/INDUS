@@ -52,17 +52,17 @@ export default function EquipmentBrowser() {
   return (
     <div className="rounded-2xl border border-line bg-card shadow-[0_30px_80px_-50px_rgba(16,32,26,0.5)]">
       <div className="space-y-3 border-b border-line p-4">
-        <label className="flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm">
+        <label className="field flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm">
           <Search className="h-4 w-4 text-ink-3" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. tandoor, 3-phase, dosa, freezer" className="w-full bg-transparent outline-none placeholder:text-ink-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the equipment" placeholder="Search, e.g. tandoor, 3-phase, dosa, freezer" className="w-full bg-transparent outline-none placeholder:text-ink-3" />
         </label>
-        <div className="scrollbar-thin flex gap-1.5 overflow-x-auto pb-1">
+        <div className="scroll-row gap-1.5 py-0.5">
           {(['All', ...EQUIP_GROUPS] as const).map((g) => {
             const n = g === 'All' ? EQUIPMENT.length : EQUIPMENT.filter((x) => x.group === g).length;
             const on = !q && group === g;
             return (
-              <button key={g} onClick={() => { setGroup(g); setQ(''); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${on ? 'border-accent bg-accent text-on-accent' : 'border-line text-ink-2 hover:border-ink/30'}`}>
-                {g} <span className={on ? 'text-white/75' : 'text-ink-3'}>{n}</span>
+              <button key={g} onClick={() => { setGroup(g); setQ(''); }} className={`tap shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${on ? 'border-accent bg-accent text-on-accent' : 'border-line text-ink-2 hover:border-ink/30'}`}>
+                {g} <span className={on ? 'opacity-75' : 'text-ink-3'}>{n}</span>
               </button>
             );
           })}

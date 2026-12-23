@@ -1,14 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
-import type { FormState } from '../components/PlotForm';
 import PlanView from '../components/PlanView';
 import PlanCanvas from '../components/PlanCanvas';
 import RoomDetails from '../components/RoomDetails';
-import PlotForm from '../components/PlotForm';
+import PlotSummary, { type FormState } from '../components/PlotForm';
+import { Prose, StudioHeader, useChatScroll, useDismiss } from '../components/ui';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
 import ReviewPanel from '../components/ReviewPanel';
@@ -20,7 +19,7 @@ import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
-import ModeToggle, { useMode } from '../components/mode/ModeToggle';
+import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import { deleteSession, latestSession, listSessions, loadSession, newId, saveSession, timeAgo, titleFor, type ChatMessage, type Session, type Version } from '../components/sessions';
 
@@ -57,10 +56,10 @@ export default function Studio() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   // The live search: real candidate plans from the solver, shown until the canvas has caught up with the result.
   const [search, setSearch] = useState<{ attempts: Attempt[]; tallies: Tally[]; finished: boolean; plot: { width: number; depth: number; roadSide: 'N' | 'E' | 'S' | 'W' } } | null>(null);
+  const [ready, setReady] = useState(false); // nothing is shown until a saved plan has been looked for, so the empty setup never flashes
   const [recent, setRecent] = useState<ReturnType<typeof listSessions>>([]);
   const svgRef = useRef<SVGSVGElement>(null);
   const draftRef = useRef<SVGSVGElement>(null);
-  const chatEnd = useRef<HTMLDivElement>(null);
 
   const version = versions[current];
   const layouts = version?.layouts ?? [];
@@ -89,6 +88,7 @@ export default function Studio() {
     const s = id ? loadSession(id) : params.get('prompt') || params.get('new') ? undefined : latestSession();
     if (s) restore(s);
     setRecent(listSessions());
+    setReady(true);
     fetch('/api/health')
       .then((r) => r.json())
       .then(setProvider)
@@ -102,11 +102,7 @@ export default function Studio() {
     saveSession({ id: sessionId, title: titleFor(versions[0].prompt), createdAt, updatedAt: Date.now(), form, messages, versions, current });
   }, [sessionId, createdAt, form, messages, versions, current]);
 
-  useEffect(() => {
-    // Only where the conversation has its own scroll box (wide screens); on phones it flows with the
-    // page, and scrolling to it would pull the reader away from the plan.
-    if (window.matchMedia('(min-width: 1024px)').matches) chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, busy]);
+  const chat = useChatScroll(messages.length, busy);
 
   // ---- running the agents ----
   async function run(text: string, mode: 'plan' | 'refine', opts: { edited?: boolean; setup?: Setup } = {}) {
@@ -334,7 +330,7 @@ export default function Studio() {
                           deleteSession(r.id);
                           setRecent(listSessions());
                         }}
-                        className="px-2 text-ink-3 opacity-0 hover:text-err group-hover:opacity-100"
+                        className="tap grid place-items-center px-2 text-ink-3 hover:text-err"
                         aria-label={`Delete ${r.title}`}
                       >
                         <X className="h-3 w-3" />
@@ -347,7 +343,7 @@ export default function Studio() {
           }
         />
       </div>
-      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
+      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line shadow-sm">
         <div className="absolute inset-0">
           <DraftBoard plot={form} steps={[]} svgRef={draftRef} />
         </div>
@@ -360,47 +356,33 @@ export default function Studio() {
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
-          </Link>
-          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">
-            Family studio
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          <ModeToggle />
-          {provider && (
-            <span className={`hidden rounded-full border px-3 py-1 sm:inline ${provider.configured ? 'border-chrome-line text-on-chrome-2' : 'border-[#e0a25a]/50 text-[#c77a2a]'}`} title="Model serving the agents">
-              {provider.label}
-              {!provider.configured && ' · key missing, using rules'}
-            </span>
-          )}
-          {hasPlan && (
-            <button onClick={newPlan} aria-label="New plan" className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50" disabled={busy}>
+      <StudioHeader
+        name="Family studio"
+        provider={provider}
+        action={
+          hasPlan && (
+            <button onClick={newPlan} aria-label="New plan" className="btn-lux tap inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50" disabled={busy}>
               <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New plan</span>
             </button>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
-      <div className={focus ? 'grid flex-1 lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]'}>
+      <div className={`${ready ? '' : 'invisible '}${focus ? 'grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[320px_minmax(0,1fr)_320px]'}`}>
         {/* Left: plot, conversation, refinements. Hidden while the agents build, so only the build shows. */}
         {!focus && (
         <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
           <div className="panel m-3 mb-0 shrink-0">
-            <PlotForm value={form} onChange={setForm} disabled={busy || (hasPlan && !editing)} />
-            {hasPlan && !editing && <p className="mt-2 text-xs text-ink-3">The plot comes from your brief. Use “Edit brief” below to change it.</p>}
+            <PlotSummary value={form} />
           </div>
-          <div className="scrollbar-thin mt-3 flex-1 space-y-3 border-t border-line p-3 lg:min-h-0 lg:overflow-y-auto">
+          <div ref={chat} className="mt-3 flex-1 space-y-3 border-t border-line p-3 lg:min-h-0 lg:overflow-y-auto">
             {messages.length > 0 && <p className="kicker px-1 pt-1">Conversation</p>}
             {messages.length === 0 && !busy && (
-              <p className="text-sm leading-relaxed text-ink-2">Answer the questions in the middle; the plot appears to scale as you go. The agents then design the home floor by floor.</p>
+              <p className="text-sm leading-relaxed text-ink-2">Answer the questions; the plot appears to scale as you go. The agents then design the home floor by floor.</p>
             )}
             {messages.map((m, i) =>
               i === briefIdx && hasPlan ? (
-                <div key={i} className="ml-8">
+                <div key={i} data-msg className="ml-8">
                   <div className={`rounded-lg px-3.5 py-2.5 text-sm ${editing ? 'border border-accent bg-card text-ink ring-2 ring-accent/20' : 'border border-accent/25 bg-accent-soft text-ink'}`}>
                     <span className="kicker mb-1 block">Your brief</span>
                     {m.text}
@@ -409,7 +391,7 @@ export default function Studio() {
                     <button
                       onClick={() => (editing ? cancelEdit() : editBrief(m))}
                       disabled={busy}
-                      className="flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40"
+                      className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40"
                     >
                       <Pencil className="h-3 w-3" /> {editing ? 'Editing… cancel' : 'Edit brief'}
                     </button>
@@ -422,6 +404,7 @@ export default function Studio() {
               ) : (
                 <div
                   key={i}
+                  data-msg
                   className={
                     m.role === 'user'
                       ? 'ml-8 rounded-lg border border-accent/25 bg-accent-soft px-3.5 py-2.5 text-sm text-ink'
@@ -430,7 +413,7 @@ export default function Studio() {
                         : 'panel mr-4 px-3.5 py-2.5 text-sm leading-relaxed text-ink'
                   }
                 >
-                  {m.text}
+                  {m.role === 'user' ? m.text : <Prose text={m.text} />}
                 </div>
               ),
             )}
@@ -439,13 +422,12 @@ export default function Studio() {
                 <Loader2 className="h-4 w-4 animate-spin text-accent" /> Updating the plan…
               </div>
             )}
-            <div ref={chatEnd} />
           </div>
         </aside>
         )}
 
         {/* Centre: start, progress, plan or compare */}
-        <main className={`flex min-h-[75vh] flex-col lg:min-h-0 ${hasPlan ? 'order-first lg:order-none' : ''}`}>
+        <main className={`flex min-h-[75vh] min-w-0 flex-col lg:min-h-0 ${hasPlan ? 'order-first lg:order-none' : ''}`}>
           {search ? (
             <div className="paper blueprint-grid relative min-h-[60vh] flex-1 lg:min-h-0">
               <div className="absolute inset-0">
@@ -454,7 +436,7 @@ export default function Studio() {
                   return <LiveSearch W={W} D={D} unit="ft" road={search.plot.roadSide} attempts={search.attempts} tallies={search.tallies} status={status} finished={search.finished} onCaughtUp={handOver} />;
                 })()}
               </div>
-              <div className="absolute right-3 top-3">
+              <div className="absolute inset-x-3 bottom-3 md:inset-x-auto md:bottom-auto md:right-3 md:top-3">
                 <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact title={hasPlan ? 'Updating your plan' : 'Drafting your home'} />
               </div>
             </div>
@@ -463,8 +445,9 @@ export default function Studio() {
           ) : hasPlan && layout ? (
             <>
               {!building && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-3 py-2">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line bg-paper px-3 py-2">
+                <div className="flex items-center gap-1" role="group" aria-label="Plan variants">
+                  <span className="mr-1 hidden text-xs text-ink-3 sm:inline">Variant</span>
                   {layouts.map((l, i) => (
                     <button
                       key={l.id}
@@ -473,17 +456,21 @@ export default function Studio() {
                         setSelected(null);
                         setCompare(false);
                       }}
-                      className={`rounded-md px-3 py-1.5 text-sm ${i === variant && !compare ? 'border border-line bg-card font-medium text-ink shadow-sm' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
+                      aria-pressed={i === variant && !compare}
+                      aria-label={`${l.name}, score ${l.scores.overall}`}
+                      className={`tap rounded-md px-3 py-1.5 text-sm ${i === variant && !compare ? 'border border-accent/50 bg-accent-soft font-medium text-ink' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
                     >
-                      {l.name} <span className={`ml-1 font-mono text-xs ${i === variant && !compare ? 'text-accent-2' : 'text-ink-3'}`}>{l.scores.overall}</span>
+                      {l.name.replace(/^Variant /, '')} <span className={`ml-1 font-mono text-xs ${i === variant && !compare ? 'text-accent-2' : 'text-ink-3'}`}>{l.scores.overall}</span>
                     </button>
                   ))}
                   <button
                     onClick={() => setCompare((c) => !c)}
-                    className={`ml-1 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
+                    aria-pressed={compare}
+                    aria-label="Compare"
+                    className={`tap ml-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${compare ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="See the three variants side by side"
                   >
-                    <Columns3 className="h-3.5 w-3.5" /> Compare
+                    <Columns3 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Compare</span>
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -496,24 +483,27 @@ export default function Studio() {
                             setFloor(f.level);
                             setSelected(null);
                           }}
-                          className={`rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                          aria-pressed={floorIdx === f.level}
+                          className={`tap rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                         >
                           {f.level === 0 ? 'Ground' : `Floor ${f.level}`}
                         </button>
                       ))}
                     </div>
                   )}
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
+                  <label className="tap flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
                     <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[var(--c-accent)]" />
                     Furniture
                   </label>
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
                     disabled={building}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
+                    aria-pressed={catalogOpen}
+                    aria-label="Furniture catalog"
+                    className={`tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs disabled:opacity-40 ${catalogOpen ? 'bg-accent text-on-accent' : 'border border-line bg-card text-ink-2 hover:border-ink/30'}`}
                     title="Everything the agents can place"
                   >
-                    <Library className="h-3.5 w-3.5" /> Catalog
+                    <Library className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Catalog</span>
                   </button>
                   <Versions versions={versions} current={current} onGo={goTo} disabled={busy} />
                   <ExportMenu
@@ -558,11 +548,11 @@ export default function Studio() {
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
                         {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
-                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</p>}
+                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">Tap a room · pinch to zoom</span><span className="hidden sm:inline">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</span></p>}
                       </>
                     }
                   >
-                    <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pt-40 sm:pl-64 sm:pt-3' : catalogOpen ? 'pl-60' : ''}`}>
+                    <div className={`h-full w-full p-3 pb-14 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pt-40 sm:pl-64 sm:pt-3' : catalogOpen ? 'sm:pl-60' : ''}`}>
                       <PlanView
                         ref={svgRef}
                         layout={layout}
@@ -582,16 +572,16 @@ export default function Studio() {
                 <div className="rise border-t border-line bg-paper px-3 py-3">
                   <div className="mx-auto max-w-3xl">
                     {!busy && (
-                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                        <span className="kicker mr-1">Want changes?</span>
+                      <div className="scroll-row mb-2 items-center gap-1.5">
+                        <span className="kicker mr-1 shrink-0">Try</span>
                         {REFINE_EXAMPLES.filter((e) => !/lawn/i.test(e) || layout?.open.some((o) => o.kind === 'lawn')).map((e) => (
-                          <button key={e} onClick={() => run(e, 'refine')} className="rounded-md border border-line bg-card px-2.5 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
+                          <button key={e} onClick={() => run(e, 'refine')} className="tap shrink-0 rounded-full border border-line bg-card px-3 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
                             {e}
                           </button>
                         ))}
                       </div>
                     )}
-                    <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="Describe a change, e.g. “bigger lawn, kitchen next to dining, add a balcony”" label="Refine plan" />
+                    <Composer value={input} onChange={setInput} onSubmit={submit} busy={busy} placeholder="Describe a change, e.g. “bigger lawn, add a balcony”" label="Refine plan" />
                   </div>
                 </div>
               )}
@@ -601,7 +591,7 @@ export default function Studio() {
               <div className="absolute inset-0">
                 <DraftBoard plot={form} steps={trace} svgRef={draftRef} />
               </div>
-              <div className="absolute right-3 top-3">
+              <div className="absolute inset-x-3 bottom-3 md:inset-x-auto md:bottom-auto md:right-3 md:top-3">
                 <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider?.label} compact title="Drafting your home" />
               </div>
             </div>
@@ -612,7 +602,7 @@ export default function Studio() {
 
         {/* Right: review and agent trace (after the build) */}
         {!focus && (
-        <aside className="scrollbar-thin space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
+        <aside className="space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
           {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
                 const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
                 if (lv >= 0) setFloor(lv);
@@ -666,7 +656,7 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
               ))}
             </div>
             <p className="mt-2 text-xs text-ink-2">{issues.length ? `${issues.length} thing${issues.length > 1 ? 's' : ''} to review: ${issues[0].message}` : 'All rule checks pass.'}</p>
-            <span className="mt-2 text-xs font-medium text-accent opacity-0 group-hover:opacity-100">Open this variant →</span>
+            <span className="mt-2 text-xs font-medium text-accent">Open this variant →</span>
           </button>
         );
       })}
@@ -676,20 +666,21 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
 
 function Versions({ versions, current, onGo, disabled }: { versions: Version[]; current: number; onGo: (i: number) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   if (versions.length === 0) return null;
   return (
-    <div className="relative flex items-center rounded-lg border border-line">
-      <button onClick={() => onGo(current - 1)} disabled={disabled || current <= 0} className="grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Undo last change (Ctrl+Z)" aria-label="Undo">
+    <div ref={box} className="relative flex items-center rounded-lg border border-line">
+      <button onClick={() => onGo(current - 1)} disabled={disabled || current <= 0} className="tap grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Undo last change (Ctrl+Z)" aria-label="Undo">
         <Undo2 className="h-3.5 w-3.5" />
       </button>
-      <button onClick={() => setOpen((o) => !o)} className="inline-flex h-7 items-center gap-1 border-x border-line px-2 text-xs text-ink-2 hover:bg-paper-2" title="Version history">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`Version ${current + 1} of ${versions.length}, show history`} className="tap inline-flex h-7 items-center gap-1 border-x border-line px-2 text-xs text-ink-2 hover:bg-paper-2" title="Version history">
         <History className="h-3.5 w-3.5" /> v{current + 1}/{versions.length}
       </button>
-      <button onClick={() => onGo(current + 1)} disabled={disabled || current >= versions.length - 1} className="grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+      <button onClick={() => onGo(current + 1)} disabled={disabled || current >= versions.length - 1} className="tap grid h-7 w-7 place-items-center text-ink-2 hover:bg-paper-2 disabled:text-ink-3/50" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
         <Redo2 className="h-3.5 w-3.5" />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-72 overflow-hidden rounded-lg border border-line bg-card shadow-lg" onMouseLeave={() => setOpen(false)}>
+        <div className="absolute right-0 top-full z-20 mt-1 max-h-[60vh] w-72 max-w-[80vw] overflow-y-auto rounded-lg border border-line bg-popover shadow-2xl">
           <p className="border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Versions</p>
           {versions.map((v, i) => (
             <button

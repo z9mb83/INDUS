@@ -3,6 +3,8 @@ import { applyAdjustments, requirementsToConstraints } from '@/lib/solver/constr
 import { solve } from '@/lib/solver/layout';
 import { solveProject } from '@/lib/project/massing';
 import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, GENERIC_INDIA } from '@/lib/project/regs';
+import { planVenue } from '@/lib/venue/furnish';
+import { defaultBrief } from '@/lib/venue/types';
 import ResidentialLanding from './components/landing/ResidentialLanding';
 import CommercialLanding from './components/landing/CommercialLanding';
 import HospitalityLanding from './components/landing/HospitalityLanding';
@@ -27,7 +29,8 @@ function demo() {
     suites: { perTower: 2, carpet: 4000, bhk: 4, premiumPct: 20 },
     shops: { ...DEFAULT_SHOPS, on: true },
   });
-  return { home, before: solve(before)[0], after: solve(after)[0], project };
+  const { layout, furnished } = planVenue(defaultBrief('casual_dining'));
+  return { venue: { layout, furnished }, home, before: solve(before)[0], after: solve(after)[0], project };
 }
 
 /**
@@ -35,12 +38,12 @@ function demo() {
  * (through <html data-mode>), so switching is instant and the page stays static.
  */
 export default function Page() {
-  const { home, before, after, project } = demo();
+  const { venue, home, before, after, project } = demo();
   return (
     <>
       <ResidentialLanding home={home} before={before} after={after} prompt={HERO_PROMPT} change={DEMO_CHANGE} />
       <CommercialLanding project={project} />
-      <HospitalityLanding />
+      <HospitalityLanding venue={venue} />
     </>
   );
 }

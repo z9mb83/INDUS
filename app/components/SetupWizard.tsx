@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { NumberInput } from './ui';
+import { useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-react';
 import type { Requirements } from '@/lib/schema';
 import { parseHeuristic } from '@/lib/agents/heuristic';
@@ -121,6 +122,7 @@ export default function SetupWizard({
   footer?: ReactNode;
 }) {
   const [step, setStep] = useState(startStep);
+  const widthRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<Setup>) => onChange({ ...value, ...patch });
   const last = step === STEPS.length - 1;
   const customSize = !SIZES.some(([w, d]) => w === value.width && d === value.depth);
@@ -133,17 +135,19 @@ export default function SetupWizard({
             {editing ? 'Edit your brief' : 'New plan'} · step {step + 1} of {STEPS.length}
           </p>
           {onCancel && (
-            <button onClick={onCancel} className="text-xs text-ink-3 hover:text-ink">
+            <button onClick={onCancel} className="-my-1 -mr-2 rounded-md px-2 py-1.5 text-xs text-ink-3 hover:bg-paper-2 hover:text-ink">
               Cancel
             </button>
           )}
         </div>
-        <div className="mt-2 flex gap-1">
+        <div className="flex gap-1">
           {STEPS.map((s, i) => (
-            <button key={s} onClick={() => setStep(i)} title={s} aria-label={`Go to ${s}`} className={`h-1.5 flex-1 rounded-full transition ${i <= step ? 'bg-accent' : 'bg-paper-2'}`} />
+            <button key={s} onClick={() => setStep(i)} title={s} aria-label={`Go to ${s}`} aria-current={i === step ? 'step' : undefined} className="group flex h-7 flex-1 items-center rounded">
+              <span className={`h-1.5 w-full rounded-full transition ${i <= step ? 'bg-accent' : 'bg-paper-2 group-hover:bg-line'}`} />
+            </button>
           ))}
         </div>
-        <h2 className="mt-3 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
+        <h2 className="mt-1 font-display text-3xl tracking-tight">{STEPS[step]}</h2>
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -159,23 +163,16 @@ export default function SetupWizard({
                   <span className="block text-[11px] text-ink-3">{w * d} sq ft</span>
                 </Choice>
               ))}
-              <Choice on={customSize} onClick={() => !customSize && set({ width: value.width + 1 })}>
+              <Choice on={customSize} onClick={() => widthRef.current?.select()}>
                 Custom
                 <span className="block text-[11px] text-ink-3">any size</span>
               </Choice>
             </div>
             <div className="flex items-center gap-2">
               {(['width', 'depth'] as const).map((k) => (
-                <label key={k} className="flex flex-1 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1.5">
+                <label key={k} className="field flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1.5">
                   <span className="text-xs text-ink-3">{k === 'width' ? 'Width' : 'Depth'}</span>
-                  <input
-                    type="number"
-                    min={15}
-                    max={300}
-                    value={value[k]}
-                    onChange={(e) => set({ [k]: Math.max(15, Math.min(300, Number(e.target.value) || 15)) })}
-                    className="w-full bg-transparent text-right font-mono text-sm outline-none"
-                  />
+                  <NumberInput inputRef={k === 'width' ? widthRef : undefined} value={value[k]} onChange={(n) => set({ [k]: n })} min={15} max={300} className="w-full min-w-0 bg-transparent text-right font-mono text-sm outline-none" />
                   <span className="text-xs text-ink-3">ft</span>
                 </label>
               ))}

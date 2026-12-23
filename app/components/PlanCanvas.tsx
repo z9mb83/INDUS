@@ -14,14 +14,16 @@ const MAX = 8;
 const FIT: View = { k: 1, x: 0, y: 0 };
 
 /**
- * Pan and zoom for the drawing: wheel or pinch to zoom toward the cursor, drag to pan,
+ * Pan and zoom for the drawing: wheel or pinch to zoom toward the pointer, drag to pan,
  * double-click or the fit button to reset. A drag never counts as a click on a room.
+ * With a finger, the page scrolls as usual until the drawing is zoomed in; then the finger pans it.
  */
 export default function PlanCanvas({ children, resetKey, overlay }: { children: ReactNode; resetKey: string; overlay?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>(FIT);
   const drag = useRef<{ px: number; py: number; vx: number; vy: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
 
   useEffect(() => setView(FIT), [resetKey]);
 
@@ -55,13 +57,30 @@ export default function PlanCanvas({ children, resetKey, overlay }: { children: 
     <div className="relative h-full w-full overflow-hidden">
       <div
         ref={box}
-        className="h-full w-full touch-none select-none"
-        style={{ cursor: drag.current?.moved ? 'grabbing' : 'grab' }}
+        className="h-full w-full select-none"
+        style={{ cursor: drag.current?.moved ? 'grabbing' : 'grab', touchAction: view.k > 1 ? 'none' : 'pan-y' }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
+          if (e.pointerType === 'touch') {
+            fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (fingers.current.size > 1 || view.k <= 1) {
+              drag.current = null;
+              return;
+            }
+          }
           drag.current = { px: e.clientX, py: e.clientY, vx: view.x, vy: view.y, moved: false };
         }}
         onPointerMove={(e) => {
+          const was = fingers.current.get(e.pointerId);
+          if (was && fingers.current.size === 2) {
+            const other = [...fingers.current].find(([id]) => id !== e.pointerId)![1];
+            const before = Math.hypot(was.x - other.x, was.y - other.y);
+            const now = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+            const r = e.currentTarget.getBoundingClientRect();
+            if (before > 0) zoomAt(now / before, (e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top);
+            suppressClick.current = true;
+          }
+          if (was) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
           const d = drag.current;
           if (!d) return;
           const dx = e.clientX - d.px;
@@ -71,8 +90,14 @@ export default function PlanCanvas({ children, resetKey, overlay }: { children: 
           d.moved = true;
           setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
         }}
-        onPointerUp={() => {
-          suppressClick.current = !!drag.current?.moved;
+        onPointerUp={(e) => {
+          const pinched = fingers.current.size > 1;
+          fingers.current.delete(e.pointerId);
+          suppressClick.current = !!drag.current?.moved || pinched;
+          drag.current = null;
+        }}
+        onPointerCancel={(e) => {
+          fingers.current.delete(e.pointerId);
           drag.current = null;
         }}
         onClickCapture={(e) => {
@@ -89,16 +114,16 @@ export default function PlanCanvas({ children, resetKey, overlay }: { children: 
       </div>
       {overlay}
       <div className="absolute bottom-3 right-3 flex items-center overflow-hidden rounded-lg border border-line bg-card/95 text-ink-2 shadow-sm backdrop-blur">
-        <button onClick={() => zoomAt(1 / 1.25)} className="grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom out" title="Zoom out">
+        <button onClick={() => zoomAt(1 / 1.25)} className="tap grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom out" title="Zoom out">
           <Minus className="h-3.5 w-3.5" />
         </button>
         <button onClick={() => setView(FIT)} className="h-8 min-w-12 border-x border-line px-1.5 font-mono text-[11px] hover:bg-paper-2" title="Fit to screen (double-click the plan)">
           {Math.round(view.k * 100)}%
         </button>
-        <button onClick={() => zoomAt(1.25)} className="grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom in" title="Zoom in">
+        <button onClick={() => zoomAt(1.25)} className="tap grid h-8 w-8 place-items-center hover:bg-paper-2" aria-label="Zoom in" title="Zoom in">
           <Plus className="h-3.5 w-3.5" />
         </button>
-        <button onClick={() => setView(FIT)} className="grid h-8 w-8 place-items-center border-l border-line hover:bg-paper-2" aria-label="Fit to screen" title="Fit to screen">
+        <button onClick={() => setView(FIT)} className="tap grid h-8 w-8 place-items-center border-l border-line hover:bg-paper-2" aria-label="Fit to screen" title="Fit to screen">
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
       </div>

@@ -4,7 +4,7 @@
  * Three themes, switched by <html data-mode>, all dark and glowing:
  *   residential  homes for families: warm charcoal, ember orange and a soft serif (the default)
  *   commercial   developments: noir, molten gold and a high-contrast serif
- *   hospitality  restaurants, cafés and hotels: midnight green, saffron and the soft serif
+ *   hospitality  restaurants, cafÃ©s and hotels: midnight green, saffron and the soft serif
  * Plan drawings keep a light sheet: anything inside .paper gets the light tokens back.
  * The shadcn/ui variable names are kept so 21st.dev components drop in unchanged; the
  * INDUS tokens map onto them, so every screen re-skins when the mode changes.
@@ -266,6 +266,22 @@ html[data-mode='hospitality'] .only-residential {
   display: none !important;
 }
 
+/* The mode switch follows <html data-mode>, so it is right from the first paint. */
+.mode-thumb {
+  transform: translateX(0);
+}
+[data-mode='commercial'] .mode-thumb {
+  transform: translateX(100%);
+}
+[data-mode='hospitality'] .mode-thumb {
+  transform: translateX(200%);
+}
+html:not([data-mode='commercial']):not([data-mode='hospitality']) .mode-opt-residential,
+[data-mode='commercial'] .mode-opt-commercial,
+[data-mode='hospitality'] .mode-opt-hospitality {
+  color: var(--lux-text);
+}
+
 /* A short colour cross-fade while the mode changes. */
 html.mode-switching,
 html.mode-switching * {
@@ -296,6 +312,11 @@ html.mode-switching * {
     0 14px 44px -6px var(--lux-glow);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
 html,
 body {
   background: var(--background);
@@ -335,12 +356,54 @@ body {
   background-size: 24px 24px;
 }
 
-.scrollbar-thin::-webkit-scrollbar {
-  width: 6px;
+/* Slim scrollbars in the theme's colours, everywhere. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
 }
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: var(--c-line);
-  border-radius: 3px;
+/* A row that scrolls sideways, fading at its end instead of showing a bar. */
+.scroll-row {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, black calc(100% - 1.75rem), transparent);
+  padding-right: 1.75rem;
+}
+
+/* Keyboard focus: one clear ring on every control. */
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--c-accent-2);
+  outline-offset: 2px;
+}
+/* Text boxes that light up their frame instead. */
+.field:focus-within {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 18%, transparent);
+}
+.field :where(input, textarea):focus-visible {
+  outline: none;
+}
+input[type='number'] {
+  appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+/* Fingers: bigger targets, and text large enough that phones do not zoom into the box. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  .tap {
+    min-height: 40px;
+    min-width: 40px;
+  }
 }
 
 @keyframes pulse-dot {
@@ -382,13 +445,15 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .rise,
+  .reveal-now,
   .fade-in {
     animation: none;
   }
 }
 
-/* Headlines: the mode's serif. */
+/* Headlines: the mode's serif, with full-height figures. */
 .font-display {
+  font-variant-numeric: lining-nums;
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
 }
@@ -440,8 +505,12 @@ body {
   opacity: 0;
   transform: translateY(24px);
   transition:
-    opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
-    transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+    opacity 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* The top of a page: plays from the first paint, without waiting for scripts. */
+.reveal-now {
+  animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .reveal.in {
   opacity: 1;

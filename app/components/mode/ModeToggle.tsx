@@ -101,16 +101,17 @@ export default function ModeToggle({ className = '' }: { className?: string }) {
       {/* Sliding thumb */}
       <span
         aria-hidden
-        className="btn-lux absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full transition-transform duration-300 ease-out"
-        style={{ transform: `translateX(${MODES.indexOf(mode) * 100}%)` }}
+        className="mode-thumb btn-lux pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full transition-transform duration-300 ease-out"
       />
       {opts.map(([m, label, Icon]) => (
         <button
           key={m}
           role="radio"
           aria-checked={mode === m}
+          aria-label={label}
+          title={label}
           onClick={() => pick(m)}
-          className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors duration-300 ${mode === m ? 'text-[var(--lux-text)]' : 'text-on-chrome-2 hover:text-on-chrome'}`}
+          className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 font-medium text-on-chrome-2 transition-colors duration-300 sm:py-1.5 ${mode === m ? '' : 'hover:text-on-chrome'} mode-opt-${m}`}
         >
           <Icon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{label}</span>

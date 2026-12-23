@@ -9,7 +9,7 @@ export type Stage = { key: string; nodes: string[]; title: string; hint: string 
 
 const STAGES: Stage[] = [
   { key: 'read', nodes: ['parse'], title: 'Reading your request', hint: 'Plot, rooms, directions, lawn and parking' },
-  { key: 'rules', nodes: ['retrieve'], title: 'Looking up building rules', hint: 'Room sizes, setbacks and planning norms (RAG)' },
+  { key: 'rules', nodes: ['retrieve'], title: 'Looking up building rules', hint: 'Room sizes, setbacks and planning norms' },
   { key: 'plan', nodes: ['plan'], title: 'Planning the layout', hint: 'Which rooms go where and what sits next to what' },
   { key: 'draw', nodes: ['solve', 'review', 'critic'], title: 'Drawing and checking 300 options', hint: 'Walls, doors, windows, furniture, then rule checks' },
   { key: 'explain', nodes: ['explain'], title: 'Writing the explanation', hint: 'Why the best plan looks the way it does' },
@@ -58,13 +58,15 @@ export default function ProgressTimeline({ steps, startedAt, provider, compact =
     const err = mine.some((x) => x.status === 'error');
     return { ...s, status: err ? ('error' as const) : running ? ('running' as const) : ('done' as const), detail: mine.at(-1)?.detail };
   });
+  // Phones have room for one step: the one being worked on.
+  const nowKey = (stageState.find((s) => s.status === 'running') ?? stageState.find((s) => s.status === 'pending') ?? stageState[stageState.length - 1])?.key;
   const doneCount = stageState.filter((s) => s.status === 'done').length;
   // Blend stage progress with elapsed time so the bar keeps moving during long LLM calls, but never claims 100%.
   const pct = Math.min(96, Math.max((doneCount / stages.length) * 100, (elapsed / expected) * 90));
   const remaining = expected - elapsed;
 
   return (
-    <div className={compact ? 'w-80 rounded-xl border border-line bg-card/95 p-4 shadow-lg backdrop-blur' : 'w-full max-w-md'}>
+    <div className={compact ? 'w-full md:w-80 rounded-xl border border-line bg-card/95 p-4 shadow-lg backdrop-blur' : 'w-full max-w-md'}>
       {!compact && <h2 className="font-display text-3xl tracking-tight">Drafting your home…</h2>}
       <div className={`${compact ? '' : 'mt-4'} flex items-baseline justify-between text-xs text-ink-2`}>
         <span className="font-medium text-ink">{compact ? title : `${doneCount} of ${stages.length} steps`}</span>
@@ -76,9 +78,9 @@ export default function ProgressTimeline({ steps, startedAt, provider, compact =
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-2">
         <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
       </div>
-      <ol className="mt-4 space-y-2.5">
+      <ol className={compact ? 'mt-3 md:mt-4 md:space-y-2.5' : 'mt-4 space-y-2.5'}>
         {stageState.map((s) => (
-          <li key={s.key} className="flex gap-2.5">
+          <li key={s.key} className={`gap-2.5 ${compact && s.key !== nowKey ? 'hidden md:flex' : 'flex'}`}>
             <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center">
               {s.status === 'running' ? (
                 <Loader2 className="h-4 w-4 animate-spin text-accent" />

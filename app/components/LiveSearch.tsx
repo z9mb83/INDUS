@@ -147,14 +147,14 @@ export default function LiveSearch({ W, D, unit, road, attempts, tallies, status
       </div>
 
       {finished && !caughtUp && onCaughtUp && (
-        <button onClick={() => { called.current = true; onCaughtUp(); }} className="absolute bottom-16 left-1/2 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-xs font-medium text-paper shadow-lg hover:bg-ink/90">
+        <button onClick={() => { called.current = true; onCaughtUp(); }} className="absolute bottom-60 left-1/2 whitespace-nowrap md:bottom-16 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-xs font-medium text-paper shadow-lg hover:bg-ink/90">
           Show the result
         </button>
       )}
 
       {/* Real numbers for the finished round */}
       {(roundDone || (caughtUp && cur && !finished && status)) && (
-        <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex justify-center">
+        <div className="pointer-events-none absolute bottom-32 left-3 right-3 flex justify-center md:bottom-3">
           <p className="panel fade-in max-w-2xl px-3.5 py-2 text-center text-xs text-ink-2">
             {tally ? (
               <>

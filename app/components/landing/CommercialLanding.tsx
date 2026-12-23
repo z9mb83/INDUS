@@ -1,17 +1,17 @@
 import Link from 'next/link';
-import { ArrowRight, Building2, Home } from 'lucide-react';
+import { ArrowRight, Building2 } from 'lucide-react';
 import type { ProjectLayout } from '@/lib/project/types';
 import SitePlanView from '../project/SitePlanView';
 import Skyline from './Skyline';
 import { Marquee, Odometer, Reveal } from './Motion';
-import ModeToggle, { SwitchMode } from '../mode/ModeToggle';
+import { LandingFooter, LandingHeader } from './Chrome';
 
 const CAPABILITIES = ['Tower massing', 'Flat plans for every type', 'FSI and setback checks', 'Duplex penthouse suites', 'Shopping blocks', 'Basement and stilt parking', 'Feasibility in rupees', 'Break-even and margins', 'True-scale CAD drawings'];
 
 function Label({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
   return (
     <p className={`flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.32em] ${dark ? 'text-gold' : 'text-accent'}`}>
-      <span className={`h-px w-8 ${dark ? 'bg-gold/60' : 'bg-accent/50'}`} />
+      <span className={`hidden h-px w-8 sm:block ${dark ? 'bg-gold/60' : 'bg-accent/50'}`} />
       {children}
     </p>
   );
@@ -59,7 +59,15 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
   const passed = project.checks.filter((c) => c.ok).length;
 
   return (
-    <main className="only-commercial min-h-screen bg-paper">
+    <main className="only-commercial min-h-screen overflow-x-clip bg-paper">
+      <LandingHeader
+        links={[
+          ['#projects', 'Projects'],
+          ['#process', 'Process'],
+          ['#drawings', 'Drawings'],
+        ]}
+        cta={{ href: '/projects?new=1', label: 'Plan a development' }}
+      />
       {/* ───────── Hero ───────── */}
       <section className="relative overflow-hidden bg-noir text-[#f4efe6]">
         <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -67,39 +75,26 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
           <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(212,176,106,0.05)_1px,transparent_1px)] bg-[size:120px_100%]" />
         </div>
 
-        <header className="relative z-10">
-          <nav className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-6">
-            <Link href="/" className="font-display text-2xl tracking-[0.2em] text-[#f4efe6]">
-              INDUS
-            </Link>
-            <div className="hidden items-center gap-9 text-[11px] uppercase tracking-[0.25em] text-[#a39a88] md:flex">
-              <a href="#projects" className="transition-colors hover:text-gold">Projects</a>
-              <a href="#process" className="transition-colors hover:text-gold">Process</a>
-              <a href="#drawings" className="transition-colors hover:text-gold">Drawings</a>
-            </div>
-            <ModeToggle />
-          </nav>
-        </header>
 
         <div className="relative z-10 mx-auto max-w-7xl px-6 pt-10 text-center md:pt-16">
-          <Reveal>
+          <Reveal now>
             <div className="flex justify-center">
               <Label dark>Residential-commercial developments</Label>
             </div>
           </Reveal>
-          <Reveal delay={120}>
-            <h1 className="mx-auto mt-8 max-w-5xl font-display text-[3.4rem] leading-[0.95] md:text-[6.5rem]">
+          <Reveal now delay={60}>
+            <h1 className="mx-auto mt-8 max-w-5xl font-display text-[3rem] leading-[0.95] sm:text-[3.4rem] md:text-[6.5rem]">
               Describe it.
               <br />
               <em className="glow-text pr-2">Watch it rise.</em>
             </h1>
           </Reveal>
-          <Reveal delay={240}>
+          <Reveal now delay={120}>
             <p className="mx-auto mt-8 max-w-2xl text-lg leading-relaxed text-[#b9b0a0]">
               Five acres of towers, penthouse suites and a shopping block. INDUS lays it out, checks every bylaw and prices it, in seconds.
             </p>
           </Reveal>
-          <Reveal delay={360}>
+          <Reveal now delay={180}>
             <div className="mt-10 flex flex-wrap justify-center gap-4">
               <GoldButton href="/projects?new=1">
                 <Building2 className="h-4 w-4" /> Plan a development
@@ -157,7 +152,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
       </section>
 
       {/* ───────── Projects ───────── */}
-      <section id="projects" className="relative scroll-mt-4 overflow-hidden bg-noir text-[#f4efe6]">
+      <section id="projects" className="relative scroll-mt-16 overflow-hidden bg-noir text-[#f4efe6]">
         <div aria-hidden className="pointer-events-none absolute -left-40 top-20 h-[600px] w-[800px] rounded-full bg-[radial-gradient(closest-side,rgba(212,176,106,0.12),transparent)]" />
         <div className="relative mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-16 px-6 py-28 lg:grid-cols-[1.1fr_1fr]">
           <Reveal className="order-2 lg:order-1">
@@ -209,7 +204,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
       </section>
 
       {/* ───────── Process ───────── */}
-      <section id="process" className="scroll-mt-4">
+      <section id="process" className="scroll-mt-16">
         <div className="mx-auto max-w-7xl px-6 py-28">
           <Reveal className="mx-auto max-w-3xl text-center">
             <div className="flex justify-center">
@@ -240,7 +235,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
       </section>
 
       {/* ───────── Drawings ───────── */}
-      <section id="drawings" className="scroll-mt-4 border-t border-line bg-card">
+      <section id="drawings" className="scroll-mt-16 border-t border-line bg-card">
         <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] gap-12 px-6 py-24 lg:grid-cols-[1fr_1.3fr]">
           <Reveal>
             <Label>Drawings</Label>
@@ -281,15 +276,7 @@ export default function CommercialLanding({ project }: { project: ProjectLayout 
         </Reveal>
       </section>
 
-      <footer className="border-t border-gold/15 bg-noir text-[#8a8170]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6 px-6 py-10 text-xs">
-          <span className="font-display text-xl tracking-[0.2em] text-[#f4efe6]">INDUS</span>
-          <SwitchMode to="residential" className="inline-flex items-center gap-2 text-[#cbbfa8] hover:text-gold">
-            <Home className="h-3.5 w-3.5" /> Building a single home? Switch to Residential
-          </SwitchMode>
-          <p className="max-w-xl leading-relaxed">Concept plans to discuss with an architect. Setbacks and bylaws vary by city; confirm with your local authority before building.</p>
-        </div>
-      </footer>
+      <LandingFooter mode="commercial" />
     </main>
   );
 }

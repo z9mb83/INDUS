@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Plus, Redo2, RotateCw, Undo2 } from 'lucide-react';
 import type { Citation } from '@/lib/schema';
@@ -12,7 +11,8 @@ import PlanCanvas from '../components/PlanCanvas';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration, type Stage } from '../components/ProgressTimeline';
 import { LiveCursors } from '../components/LiveAgents';
-import ModeToggle, { useMode } from '../components/mode/ModeToggle';
+import { Prose, StudioHeader, useChatScroll } from '../components/ui';
+import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import { downloadJson, downloadPng, downloadSvg, downloadText } from '../components/exporters';
 import SitePlanView from '../components/project/SitePlanView';
@@ -83,14 +83,30 @@ function LandDraft({ input, steps, svgRef }: { input: ProjectInput; steps: Trace
   const [W, D] = main === 'N' || main === 'S' ? [input.land.width, input.land.depth] : [input.land.depth, input.land.width];
   const pad = Math.max(10, Math.max(W, D) * 0.07);
   const fs = Math.max(1.6, Math.max(W, D) / 70);
+  // Every road, on its side, between the plot and the edge of the drawing.
+  const band = pad * 0.5;
+  const gap = pad * 0.2;
+  const roads = input.land.roads.map((r) => {
+    const across = r.side === 'N' || r.side === 'S';
+    const b = across ? { x: -pad, y: r.side === 'N' ? -gap - band : D + gap, w: W + 2 * pad, h: band } : { x: r.side === 'W' ? -gap - band : W + gap, y: -pad, w: band, h: D + 2 * pad };
+    return { ...r, across, b, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
+  });
   return (
     <div className="relative h-full w-full">
       <svg ref={svgRef} viewBox={`${-pad} ${-pad} ${W + 2 * pad} ${D + 2 * pad}`} className="h-full w-full p-4">
         <rect x={0} y={0} width={W} height={D} fill="#fbfaf6" stroke="#1a1f2e" strokeWidth={0.35} strokeDasharray="3 1 0.6 1" />
-        <text x={W / 2} y={-fs} textAnchor="middle" fontSize={fs} fill="#4a5160" style={{ fontFamily: 'var(--font-mono)' }}>
+        {roads.map((r) => (
+          <g key={r.side}>
+            <rect x={r.b.x} y={r.b.y} width={r.b.w} height={r.b.h} fill="#dedbd4" />
+            <text x={r.cx} y={r.cy} textAnchor="middle" dominantBaseline="middle" fontSize={fs} letterSpacing={fs * 0.2} fill="#5b6070" transform={r.across ? undefined : `rotate(-90 ${r.cx} ${r.cy})`} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600 }}>
+              {r.width} M ROAD
+            </text>
+          </g>
+        ))}
+        <text x={W / 2} y={fs * 1.8} textAnchor="middle" fontSize={fs} fill="#4a5160" style={{ fontFamily: 'var(--font-mono)' }}>
           {W} m
         </text>
-        <text x={-fs} y={D / 2} textAnchor="middle" fontSize={fs} fill="#4a5160" transform={`rotate(-90 ${-fs} ${D / 2})`} style={{ fontFamily: 'var(--font-mono)' }}>
+        <text x={fs * 1.8} y={D / 2} textAnchor="middle" fontSize={fs} fill="#4a5160" transform={`rotate(-90 ${fs * 1.8} ${D / 2})`} style={{ fontFamily: 'var(--font-mono)' }}>
           {D} m
         </text>
         {steps.some((s) => s.node === 'solve') && <rect x={W * 0.1} y={D * 0.1} width={W * 0.8} height={D * 0.8} fill="none" stroke="#9aa0ab" strokeWidth={0.25} strokeDasharray="2 1.4" className="pulse-dot" />}
@@ -110,7 +126,7 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
     groups.set(k, [...(groups.get(k) ?? []), u]);
   }
   return (
-    <div className="paper blueprint-grid scrollbar-thin flex-1 overflow-y-auto p-4 lg:min-h-0">
+    <div className="paper blueprint-grid flex-1 overflow-y-auto p-4 lg:min-h-0">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="font-display text-xl">Flat plans</h2>
         <p className="text-xs text-ink-3">Rooms drawn inside each flat&apos;s real footprint · click a plan to open it</p>
@@ -180,7 +196,7 @@ export default function ProjectStudio() {
   const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const draftRef = useRef<SVGSVGElement>(null);
-  const chatEnd = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false); // nothing is shown until a saved plan has been looked for, so the empty setup never flashes
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -192,6 +208,7 @@ export default function ProjectStudio() {
       setMessages(s.messages);
     }
     loaded.current = true;
+    setReady(true);
     fetch('/api/health')
       .then((r) => r.json())
       .then((h) => setProvider({ label: h.label ?? 'model', configured: !!h.configured }))
@@ -207,11 +224,7 @@ export default function ProjectStudio() {
       /* storage full */
     }
   }, [setup, versions, current, messages]);
-  useEffect(() => {
-    // Only where the conversation has its own scroll box (wide screens); on phones it flows with the
-    // page, and scrolling to it would pull the reader away from the plan.
-    if (window.matchMedia('(min-width: 1024px)').matches) chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages]);
+  const chat = useChatScroll(messages.length, busy);
 
   const version = versions[current];
   const layout = version?.layouts[Math.min(option, version.layouts.length - 1)];
@@ -345,7 +358,7 @@ export default function ProjectStudio() {
       <div className="flex min-h-0 items-start justify-center md:w-[34rem] md:shrink-0">
         <ProjectWizard key={editing ? 'edit' : 'new'} value={setup} onChange={setSetup} onGenerate={() => run('plan', setup.notes)} onCancel={editing ? () => setEditing(false) : undefined} editing={editing} />
       </div>
-      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line bg-card/50 shadow-sm">
+      <div className="paper relative min-h-[45vh] flex-1 overflow-hidden rounded-lg border border-line shadow-sm">
         <div className="absolute inset-0">
           <LandDraft input={setup.input} steps={[]} svgRef={draftRef} />
         </div>
@@ -356,32 +369,19 @@ export default function ProjectStudio() {
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-chrome-line bg-chrome px-5 text-on-chrome">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="font-display text-2xl tracking-[0.2em]">INDUS</span>
-          </Link>
-          <span className="hidden items-center gap-2 border-l border-chrome-line pl-3 text-[10px] uppercase tracking-[0.28em] text-chrome-accent sm:inline-flex">
-            Builder studio
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          <ModeToggle />
-          {provider && (
-            <span className={`hidden rounded-full border px-3 py-1 lg:inline ${provider.configured ? 'border-chrome-line text-on-chrome-2' : 'border-[#e0a25a]/50 text-[#c77a2a]'}`}>
-              {provider.label}
-              {!provider.configured && ' · key missing, using rules'}
-            </span>
-          )}
-          {hasPlan && (
-            <button onClick={newProject} aria-label="New project" disabled={busy} className="inline-flex items-center gap-1.5 btn-lux rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50">
+      <StudioHeader
+        name="Builder studio"
+        provider={provider}
+        action={
+          hasPlan && (
+            <button onClick={newProject} aria-label="New project" disabled={busy} className="btn-lux tap inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold disabled:opacity-50">
               <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New project</span>
             </button>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
-      <div className={focus ? 'grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[280px_minmax(0,1fr)_320px]'}>
+      <div className={`${ready ? '' : 'invisible '}${focus ? 'grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)] xl:min-h-0' : 'grid flex-1 grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[calc(100vh-3.5rem)_auto] xl:min-h-0 xl:grid-rows-1 xl:grid-cols-[280px_minmax(0,1fr)_320px]'}`}>
         {!focus && (
           <aside className="flex flex-col border-line bg-paper lg:min-h-0 lg:border-r">
             {hasPlan && (
@@ -403,31 +403,30 @@ export default function ProjectStudio() {
                 </div>
               </div>
             )}
-            <div className="scrollbar-thin mt-3 flex-1 space-y-3 border-t border-line p-3 lg:min-h-0 lg:overflow-y-auto">
+            <div ref={chat} className="mt-3 flex-1 space-y-3 border-t border-line p-3 lg:min-h-0 lg:overflow-y-auto">
               {messages.length === 0 && !busy && <p className="text-sm leading-relaxed text-ink-2">Describe the land and the flats you want. The agents work out how many towers fit, how tall, where the park and parking go, and whether it makes money.</p>}
               {messages.length > 0 && <p className="kicker px-1 pt-1">Conversation</p>}
               {messages.map((m, k) =>
                 m.role === 'user' ? (
-                  <div key={k} className="ml-6">
+                  <div key={k} data-msg className="ml-6">
                     <div className="rounded-lg border border-accent/25 bg-accent-soft px-3.5 py-2.5 text-sm text-ink">
                       {m.brief && <span className="kicker mb-1 block">Your brief</span>}
                       {m.text}
                     </div>
                     {m.brief && hasPlan && k === messages.map((x) => !!x.brief).lastIndexOf(true) && (
                       <div className="mt-1 flex justify-end">
-                        <button onClick={() => setEditing(true)} disabled={busy} className="flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40">
+                        <button onClick={() => setEditing(true)} disabled={busy} className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-3 hover:bg-paper-2 hover:text-ink disabled:opacity-40">
                           <Pencil className="h-3 w-3" /> Edit project
                         </button>
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div key={k} className={m.role === 'error' ? 'mr-4 rounded-lg border border-err/30 bg-err/5 px-3.5 py-2.5 text-sm text-err' : 'panel mr-4 px-3.5 py-2.5 text-sm leading-relaxed text-ink'}>
-                    {m.text}
+                  <div key={k} data-msg className={m.role === 'error' ? 'mr-4 rounded-lg border border-err/30 bg-err/5 px-3.5 py-2.5 text-sm text-err' : 'panel mr-4 px-3.5 py-2.5 text-sm leading-relaxed text-ink'}>
+                    <Prose text={m.text} />
                   </div>
                 ),
               )}
-              <div ref={chatEnd} />
             </div>
           </aside>
         )}
@@ -442,7 +441,7 @@ export default function ProjectStudio() {
                   return <LiveSearch W={W} D={D} unit="m" road={main} attempts={search.attempts} tallies={search.tallies} status={status} finished={search.finished} onCaughtUp={() => setSearch(null)} />;
                 })()}
               </div>
-              <div className="absolute right-3 top-3">
+              <div className="absolute inset-x-3 bottom-3 md:inset-x-auto md:bottom-auto md:right-3 md:top-3">
                 <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider ? `project:${provider.label}` : undefined} compact title={versions.length > 1 || hasPlan ? 'Updating the project' : 'Planning your project'} stages={STAGES} />
               </div>
             </div>
@@ -453,7 +452,8 @@ export default function ProjectStudio() {
               {!building && (
                 <div className="space-y-1.5 border-b border-line bg-paper px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="scrollbar-thin flex min-w-0 items-center gap-1 overflow-x-auto">
+                    <div className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="Project options">
+                    <span className="mr-1 hidden text-xs text-ink-3 sm:inline">Option</span>
                     {version.layouts.map((l, k) => (
                       <button
                         key={l.id}
@@ -462,21 +462,23 @@ export default function ProjectStudio() {
                           setSelected(null);
                           if (view !== 'site') setView('site');
                         }}
-                        className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm ${k === option ? 'border border-line bg-card font-medium text-ink shadow-sm' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
+                        aria-pressed={k === option}
+                        aria-label={`${l.name}, score ${Math.max(0, l.scores.overall)}`}
+                        className={`tap whitespace-nowrap rounded-md px-2.5 py-1 text-sm ${k === option ? 'border border-accent/50 bg-accent-soft font-medium text-ink' : 'border border-transparent text-ink-2 hover:bg-paper-2'}`}
                       >
-                        {l.name} <span className={`ml-1 font-mono text-xs ${k === option ? 'text-accent-2' : 'text-ink-3'}`}>{Math.max(0, l.scores.overall)}</span>
+                        {l.name.replace(/^Option /, '')} <span className={`ml-1 font-mono text-xs ${k === option ? 'text-accent-2' : 'text-ink-3'}`}>{Math.max(0, l.scores.overall)}</span>
                       </button>
                     ))}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                     <div className="flex items-center rounded-md border border-line bg-card text-xs">
-                      <button onClick={() => setCurrent((c) => Math.max(0, c - 1))} disabled={busy || current === 0} className="px-2 py-1.5 text-ink-2 disabled:opacity-30" aria-label="Undo">
+                      <button onClick={() => setCurrent((c) => Math.max(0, c - 1))} disabled={busy || current === 0} className="tap grid place-items-center px-2 py-1.5 text-ink-2 disabled:opacity-30" aria-label="Undo">
                         <Undo2 className="h-3.5 w-3.5" />
                       </button>
                       <span className="px-1 font-mono text-ink-3">
                         v{current + 1}/{versions.length}
                       </span>
-                      <button onClick={() => setCurrent((c) => Math.min(versions.length - 1, c + 1))} disabled={busy || current >= versions.length - 1} className="px-2 py-1.5 text-ink-2 disabled:opacity-30" aria-label="Redo">
+                      <button onClick={() => setCurrent((c) => Math.min(versions.length - 1, c + 1))} disabled={busy || current >= versions.length - 1} className="tap grid place-items-center px-2 py-1.5 text-ink-2 disabled:opacity-30" aria-label="Redo">
                         <Redo2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -513,28 +515,28 @@ export default function ProjectStudio() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                    <div className="scrollbar-thin flex min-w-0 max-w-full shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
-                      <button onClick={() => setView('site')} className={`rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                    <div className="flex min-w-0 max-w-full shrink overflow-x-auto rounded-md border border-line bg-card p-0.5 text-xs whitespace-nowrap">
+                      <button onClick={() => setView('site')} className={`tap rounded px-2.5 py-1 ${view === 'site' ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                         Site plan
                       </button>
                       {plates.map((id) => (
-                        <button key={id} onClick={() => setView(id)} className={`rounded px-2.5 py-1 ${view === id ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                        <button key={id} onClick={() => setView(id)} className={`tap rounded px-2.5 py-1 ${view === id ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           {layout.towers.find((t) => t.id === id)?.label} floor
                         </button>
                       ))}
                       {suiteTower && (
-                        <button onClick={() => setView(`${suiteTower.id}:lower`)} className={`rounded px-2.5 py-1 ${view.startsWith(`${suiteTower.id}:`) ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                        <button onClick={() => setView(`${suiteTower.id}:lower`)} className={`tap rounded px-2.5 py-1 ${view.startsWith(`${suiteTower.id}:`) ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           Suite floors
                         </button>
                       )}
                       {layout.shops && (
-                        <button onClick={() => setView('shops:ground')} className={`rounded px-2.5 py-1 ${view.startsWith('shops') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                        <button onClick={() => setView('shops:ground')} className={`tap rounded px-2.5 py-1 ${view.startsWith('shops') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                           Shops
                         </button>
                       )}
                       <button
                         onClick={() => setView('units')}
-                        className={`rounded px-2.5 py-1 ${view === 'units' || view.startsWith('unit:') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                        className={`tap rounded px-2.5 py-1 ${view === 'units' || view.startsWith('unit:') ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                       >
                         Flat plans
                       </button>
@@ -547,7 +549,7 @@ export default function ProjectStudio() {
                             ['plan', 'Plan'],
                           ] as const
                         ).map(([k, label]) => (
-                          <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`rounded px-2.5 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                          <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`tap rounded px-2.5 py-1 ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                             {label}
                           </button>
                         ))}
@@ -570,7 +572,7 @@ export default function ProjectStudio() {
                   overlay={
                     <>
                       {building && dim === 'plan' && <ProjectBuild key={build!.key} svg={svgRef} layout={layout} onPlaced={(k) => setPlaced((p) => new Set(p).add(k))} onDone={() => setBuild(null)} />}
-                      {!building && view === 'site' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">{layout.strategy} · click a tower or the shops to see a floor</p>}
+                      {!building && view === 'site' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">Tap a tower to see a floor</span><span className="hidden sm:inline">{layout.strategy} · click a tower or the shops to see a floor</span></p>}
                       {(plateLevel !== 'typical' || view.startsWith('shops') || unit) && (
                         <div className="absolute left-3 top-3 flex items-center gap-2">
                           {unit && (
@@ -589,7 +591,7 @@ export default function ProjectStudio() {
                             ).map(([label, v]) => {
                               const on = unit ? unitFloor === v : view === v;
                               return (
-                                <button key={String(v)} onClick={() => (unit ? setUnitFloor(v as number) : setView(v as string))} className={`rounded px-2.5 py-1 ${on ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                                <button key={String(v)} onClick={() => (unit ? setUnitFloor(v as number) : setView(v as string))} className={`tap rounded px-2.5 py-1 ${on ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
                                   {label}
                                 </button>
                               );
@@ -597,11 +599,11 @@ export default function ProjectStudio() {
                           </div>
                         </div>
                       )}
-                      {tower && !unit && plateLevel === 'typical' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3">Click a flat to open its plan · scroll to zoom</p>}
+                      {tower && !unit && plateLevel === 'typical' && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">Tap a flat to open it</span><span className="hidden sm:inline">Click a flat to open its plan · scroll to zoom</span></p>}
                     </>
                   }
                 >
-                  <div className={`h-full w-full p-3 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building && dim === 'plan' ? 'pl-64' : ''}`}>
+                  <div className={`h-full w-full p-3 pb-14 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building && dim === 'plan' ? 'pt-40 sm:pl-64 sm:pt-3' : ''}`}>
                     {unit && dim === '3d' ? (
                       <House3D key={`${unit.key}-${unitFloor}`} ref={svgRef} layout={unit.plan} floor={unitFloor} turn={turn} roadLabel="CORRIDOR" start="now" className="h-full w-full" />
                     ) : unit ? (
@@ -664,16 +666,16 @@ export default function ProjectStudio() {
                 <div className="rise border-t border-line bg-paper px-3 py-2">
                   <div className="mx-auto max-w-3xl space-y-1.5">
                     {!busy && (
-                      <div className="scrollbar-thin flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5">
+                      <div className="scroll-row items-center gap-1.5 py-0.5">
                         <span className="kicker mr-0.5 shrink-0">Try</span>
                         {changesFor(layout).map((c) => (
-                          <button key={c} onClick={() => run('refine', c)} className="shrink-0 rounded-full border border-line bg-card px-2.5 py-0.5 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
+                          <button key={c} onClick={() => run('refine', c)} className="tap shrink-0 rounded-full border border-line bg-card px-3 py-1 text-xs text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink">
                             {c}
                           </button>
                         ))}
                       </div>
                     )}
-                    <Composer compact value={text} onChange={setText} onSubmit={() => text.trim() && run('refine', text.trim())} busy={busy} placeholder="Describe a change, e.g. “two more floors, no pool, sale rate 8,500”" label="Change project" />
+                    <Composer compact value={text} onChange={setText} onSubmit={() => text.trim() && run('refine', text.trim())} busy={busy} placeholder="e.g. “two more floors, no pool”" label="Change project" />
                   </div>
                 </div>
               )}
@@ -683,7 +685,7 @@ export default function ProjectStudio() {
               <div className="absolute inset-0">
                 <LandDraft input={setup.input} steps={trace} svgRef={draftRef} />
               </div>
-              <div className="absolute right-3 top-3">
+              <div className="absolute inset-x-3 bottom-3 md:inset-x-auto md:bottom-auto md:right-3 md:top-3">
                 <ProgressTimeline steps={trace} startedAt={startedAt} provider={provider ? `project:${provider.label}` : undefined} compact title="Planning your project" stages={STAGES} />
               </div>
             </div>
@@ -693,7 +695,7 @@ export default function ProjectStudio() {
         </main>
 
         {!focus && (
-          <aside className="scrollbar-thin space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
+          <aside className="space-y-3 border-t border-line bg-paper p-3 lg:col-span-2 xl:col-span-1 xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
             {layout && (
               <FeasibilityPanel
                 layout={layout}

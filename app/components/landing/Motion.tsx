@@ -24,11 +24,11 @@ function useInView<T extends Element>(threshold = 0.2) {
   return [ref, seen] as const;
 }
 
-/** Fades and lifts its children in when they scroll into view. */
-export function Reveal({ children, delay = 0, className = '' }: { children: ReactNode; delay?: number; className?: string }) {
-  const [ref, seen] = useInView<HTMLDivElement>(0.15);
+/** Fades and lifts its children in when they scroll into view; `now` plays at once, for the top of the page. */
+export function Reveal({ children, delay = 0, className = '', now = false }: { children: ReactNode; delay?: number; className?: string; now?: boolean }) {
+  const [ref, seen] = useInView<HTMLDivElement>(0.08);
   return (
-    <div ref={ref} className={`reveal ${seen ? 'in' : ''} ${className}`} style={{ transitionDelay: `${delay}ms` }}>
+    <div ref={ref} className={`${now ? 'reveal-now' : `reveal ${seen ? 'in' : ''}`} ${className}`} style={now ? { animationDelay: `${delay}ms` } : { transitionDelay: `${delay}ms` }}>
       {children}
     </div>
   );

@@ -71,6 +71,8 @@ function Label({ z, fontScale, sqft, things = [] }: { z: VenueZone; fontScale: n
     }
   }
   spot ??= mid;
+  // Never wider than its room, so neighbouring names do not run together.
+  fs = Math.min(fs, Math.max(5, ((vertical ? h : w) - 4) / (text.length * 0.56)));
   const showArea = withArea && !!spotArea;
   const cx = spot.x * S;
   const cy = spot.y * S;
