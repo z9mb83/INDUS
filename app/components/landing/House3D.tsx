@@ -32,8 +32,8 @@ export default function House3D({
   floor?: number;
   turn?: number;
   roadLabel?: string;
-  /** 'view': build when scrolled into view (landing page); 'now': build at once (studio). */
-  start?: 'view' | 'now';
+  /** 'view': build when scrolled into view (landing page); 'now': build at once (studio); 'done': already built (print). */
+  start?: 'view' | 'now' | 'done';
   stacked?: boolean;
   outside?: boolean;
   furniture?: boolean;
@@ -44,16 +44,16 @@ export default function House3D({
   ref?: Ref<SVGSVGElement>;
 }) {
   const own = useRef<SVGSVGElement>(null);
-  const [seen, setSeen] = useState(start === 'now');
+  const [seen, setSeen] = useState(start !== 'view');
   useEffect(() => {
-    if (start === 'now' || !own.current) return;
+    if (start !== 'view' || !own.current) return;
     const io = new IntersectionObserver(([e]) => e.isIntersecting && (setSeen(true), io.disconnect()), { threshold: 0.3 });
     io.observe(own.current);
     return () => io.disconnect();
   }, [start]);
   // A floor planned as an open terrace is the roof, too.
   const roof = outside || (stacked && isTerrace(l, floor));
-  const t = useClock(seen, `${l.id}-${outside ? 'outside' : floor}`, 4.5);
+  const t = useClock(seen && start !== 'done', `${l.id}-${outside ? 'outside' : floor}`, 4.5);
   // Before it starts, draw nothing above the floor (the server renders this state too).
   const now = seen ? t : 0;
 

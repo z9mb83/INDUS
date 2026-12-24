@@ -40,32 +40,52 @@ export interface ExportItem {
   group?: string;
   label: string;
   hint: string;
-  fn: () => void;
+  fn: () => unknown;
 }
 
 export function ExportMenu({ items }: { items: ExportItem[] }) {
   const [open, setOpen] = useState(false);
-  const [rightward, setRightward] = useState(false); // on a phone the button can wrap to the left edge
+  const [left, setLeft] = useState(0); // where the menu starts, from the button's left edge
+  const [making, setMaking] = useState(false); // a file that takes a moment
+  const [failed, setFailed] = useState(false);
+  const run = async (it: ExportItem) => {
+    setOpen(false);
+    setFailed(false);
+    setMaking(true);
+    try {
+      await it.fn();
+    } catch (e) {
+      console.error(e);
+      setFailed(true);
+    } finally {
+      setMaking(false);
+    }
+  };
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   const toggle = () => {
-    setRightward((box.current?.getBoundingClientRect().right ?? 999) < 268); // the menu is 256 px wide
+    // Under the button's right end, moved as far as needed to stay on the screen: on a phone the button can be anywhere in the row.
+    const b = box.current?.getBoundingClientRect();
+    const width = 256;
+    if (b) setLeft(Math.max(8, Math.min(b.right - width, document.documentElement.clientWidth - width - 8)) - b.left);
     setOpen((o) => !o);
   };
   return (
     <div ref={box} className="relative shrink-0">
-      <button onClick={toggle} aria-expanded={open} aria-label="Export" className="tap inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
-        <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Export</span>
+      <button onClick={toggle} disabled={making} aria-busy={making} aria-expanded={open} aria-label="Export" className="tap inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
+        {making ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} <span className="hidden sm:inline">{making ? 'Saving…' : 'Export'}</span>
       </button>
+      {failed && !open && (
+        <p role="alert" style={{ left }} className="absolute z-20 mt-1 w-64 rounded-lg border border-line bg-popover px-3 py-2 text-xs text-ink shadow-2xl">
+          The file could not be made. Please try again.
+        </p>
+      )}
       {open && (
-        <div className={`absolute z-20 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-popover py-1 shadow-2xl ${rightward ? 'left-0' : 'right-0'}`}>
+        <div style={{ left }} className="absolute z-20 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-popover py-1 shadow-2xl">
           {items.map((it) => (
             <div key={it.label}>
               {it.group && <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-3">{it.group}</p>}
               <button
-                onClick={() => {
-                  it.fn();
-                  setOpen(false);
-                }}
+                onClick={() => run(it)}
                 className="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-paper-2"
               >
                 <span>{it.label}</span>

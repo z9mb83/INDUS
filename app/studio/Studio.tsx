@@ -549,6 +549,12 @@ export default function Studio() {
                   <Versions versions={versions} current={current} onGo={goTo} disabled={busy} />
                   <ExportMenu
                     items={[
+                      {
+                        group: 'Whole set',
+                        label: 'PDF, all drawings',
+                        hint: 'A3, to scale',
+                        fn: async () => (await import('../components/drawingSet')).downloadSet(layout, { name, brief: messages[briefIdx]?.text.replace(/^Edited brief: /, ''), furniture: showFurniture }, `${planName}-drawings.pdf`),
+                      },
                       { group: `CAD drawing (DXF)${onTop ? ', roof plan' : ''}`, label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, planFloor, 'in', `${fileBase}.dxf`) },
                       { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, planFloor, 'mm', `${fileBase}-mm.dxf`) },
                       { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${imageBase}.png`) },

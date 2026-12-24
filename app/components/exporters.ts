@@ -1,4 +1,4 @@
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -26,12 +26,12 @@ function toBlueprint(svgText: string): string {
   return svgText.replace(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g, (m) => blueprintColor(m)).replace(/(fill|stroke)="white"/g, '$1="#103a6e"');
 }
 
-function serialize(svg: SVGSVGElement): string {
+/** The drawing as a file of its own, `w` x `h` pixels (24 to the foot unless given). */
+export function svgText(svg: SVGSVGElement, w = svg.viewBox.baseVal.width * 24, h = svg.viewBox.baseVal.height * 24): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  const vb = svg.viewBox.baseVal;
-  clone.setAttribute('width', String(Math.round(vb.width * 24)));
-  clone.setAttribute('height', String(Math.round(vb.height * 24)));
+  clone.setAttribute('width', String(Math.round(w)));
+  clone.setAttribute('height', String(Math.round(h)));
   return new XMLSerializer()
     .serializeToString(clone)
     .replace(/var\(--font-mono\)/g, 'Menlo, Consolas, monospace')
@@ -39,12 +39,12 @@ function serialize(svg: SVGSVGElement): string {
 }
 
 export function downloadSvg(svg: SVGSVGElement, name: string, blueprint = false) {
-  const text = serialize(svg);
+  const text = svgText(svg);
   save(new Blob([blueprint ? toBlueprint(text) : text], { type: 'image/svg+xml' }), name);
 }
 
 export function downloadPng(svg: SVGSVGElement, name: string, blueprint = false) {
-  const text = blueprint ? toBlueprint(serialize(svg)) : serialize(svg);
+  const text = blueprint ? toBlueprint(svgText(svg)) : svgText(svg);
   const img = new Image();
   const vb = svg.viewBox.baseVal;
   img.onload = () => {
