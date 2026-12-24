@@ -303,12 +303,16 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
 
   // Balconies: slab edge and railing, open towards the building.
   for (const x of f.balconies ?? []) {
-    const wall = x.side === 'N' ? x.y + x.h : x.y;
     for (const k of [0, 0.3]) {
-      const edge = x.side === 'N' ? x.y + k : x.y + x.h - k;
-      w.line('A-WALL', x.x + k, wall, x.x + k, edge);
-      w.line('A-WALL', x.x + k, edge, x.x + x.w - k, edge);
-      w.line('A-WALL', x.x + x.w - k, edge, x.x + x.w - k, wall);
+      // Set in by k on the open sides only; the side on the wall has no line.
+      const x0 = x.x + (x.side === 'E' ? 0 : k);
+      const x1 = x.x + x.w - (x.side === 'W' ? 0 : k);
+      const y0 = x.y + (x.side === 'S' ? 0 : k);
+      const y1 = x.y + x.h - (x.side === 'N' ? 0 : k);
+      if (x.side !== 'S') w.line('A-WALL', x0, y0, x1, y0);
+      if (x.side !== 'N') w.line('A-WALL', x0, y1, x1, y1);
+      if (x.side !== 'E') w.line('A-WALL', x0, y0, x0, y1);
+      if (x.side !== 'W') w.line('A-WALL', x1, y0, x1, y1);
     }
     w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 - 0.45, 0.55, 'BALCONY');
     w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 + 0.55, 0.45, units === 'in' ? `${ftIn(x.w)} x ${ftIn(x.h)}` : `${mm(x.w)} x ${mm(x.h)}`);
@@ -377,7 +381,7 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
   const top = rs !== 'N';
   const left = rs !== 'W';
   // Past the balconies on that side.
-  const out = Math.max(0, ...(f.balconies ?? []).filter((x) => x.side === (top ? 'N' : 'S')).map((x) => x.h));
+  const out = Math.max(0, ...(f.balconies ?? []).map((x) => (top ? -x.y : x.y + x.h - D)));
   dimension(w, b.x, top ? b.y : b.y + b.h, b.x + b.w, top ? b.y : b.y + b.h, top ? -(b.y + 2.5 + out) : D - b.y - b.h + 2.5 + out, label(b.w));
   dimension(w, left ? b.x : b.x + b.w, b.y, left ? b.x : b.x + b.w, b.y + b.h, left ? -(b.x + 2.5) : W - b.x - b.w + 2.5, label(b.h));
   dimension(w, 0, top ? 0 : D, W, top ? 0 : D, top ? -5 - out : 5 + out, `PLOT ${label(W)}`);

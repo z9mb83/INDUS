@@ -113,13 +113,14 @@ export function explainUser(request: string, layout: Layout, citations: Citation
   const rooms = layout.floors
     .flatMap((f) => f.rooms.filter((r) => !r.id.includes('@')).map((r) => `${r.label} ${Math.round(r.area)} sq ft in ${r.actualDirection}${f.level ? ` (floor ${f.level})` : ''}`))
     .join('; ');
+  const balconies = layout.floors.flatMap((f) => (f.balconies ?? []).map((b) => `${b.label} ${b.w.toFixed(1)}x${b.h.toFixed(1)} ft on floor ${f.level}, ${b.side} side`)).join('; ');
   const open = layout.open.map((o) => `${o.kind} ${Math.round(o.area)} sq ft`).join(', ');
   const issues = layout.issues.filter((i) => i.severity !== 'info').slice(0, 4).map((i) => i.message).join(' ');
   return `Request: "${request}"
 Plot ${layout.plot.width}x${layout.plot.depth} ft, road on ${layout.plot.roadSide}, ${layout.floors.length} floor(s).
 Rooms: ${rooms}.
 Open space: ${open || 'none'}.
-Scores: ${JSON.stringify(layout.scores)}.
+${balconies ? `Balconies (over the plot's own open ground, inside the setbacks): ${balconies}.\n` : ''}Scores: ${JSON.stringify(layout.scores)}.
 Changes made by the agents: ${changes.join(' ') || 'none'}.
 Open problems: ${issues || 'none'}.
 

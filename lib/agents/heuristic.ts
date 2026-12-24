@@ -1,3 +1,4 @@
+import { applyBalcony, readBalcony } from './balcony-wish';
 import type { Adjustments, Direction, Requirements, RoomRequest, RoomType, Side } from '../schema';
 
 /**
@@ -134,6 +135,11 @@ export function extraEntrances(prompt: string, roadSide: Side): Side[] {
  */
 export function applyHouseWishes(prompt: string, req: Requirements): Requirements {
   let out = req;
+  const { read } = readBalcony(prompt);
+  if (read) {
+    const { balcony, notes } = applyBalcony(read, undefined, req.plot.roadSide);
+    out = { ...out, balcony, ...(notes.length ? { balconyNotes: notes } : {}) };
+  }
   const entrances = extraEntrances(prompt, req.plot.roadSide);
   if (entrances.length) out = { ...out, entrances };
   const ground = (req.plot.floors ?? 1) > 1 ? groundFloorOnly(prompt) : null;
@@ -154,7 +160,8 @@ export function applyHouseWishes(prompt: string, req: Requirements): Requirement
 }
 
 export function parseHeuristic(prompt: string, base: Pick<Requirements, 'plot' | 'vastu'>): Requirements {
-  const text = digits(prompt);
+  // Balconies are read on their own, so their rooms and sides are not taken for wishes about the rooms themselves.
+  const text = digits(readBalcony(prompt).rest);
   const plot = { ...base.plot, ...explicitPlot(prompt) };
   const rooms: RoomRequest[] = [];
   const nBed = explicitBedrooms(prompt) ?? 2;
@@ -232,7 +239,7 @@ export function keepMentioned(adj: Adjustments, wishes: string): Adjustments {
 }
 /** Rule-based refinement: "bigger lawn", "kitchen east", "smaller parking", "add study". */
 export function refineHeuristic(message: string): Adjustments {
-  const text = message.toLowerCase();
+  const text = readBalcony(message).rest.toLowerCase();
   const adj: Adjustments = {
     weightMultipliers: [],
     directions: [],

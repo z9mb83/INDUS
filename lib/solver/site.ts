@@ -67,6 +67,10 @@ export function computeSite(c: Constraints): Site {
       });
   }
 
+  // Balconies stay behind the setback line: where the open ground in front is too shallow, the house moves back for them.
+  const over = (side: 'front' | 'rear') => (c.balcony && (c.plot.floors ?? 1) > 1 && (c.balcony.sides?.length ? c.balcony.sides : ['front']).includes(side) ? c.balcony.depth : 0);
+  if (over('front')) band = Math.max(band, s.front + over('front'));
+
   const open: OpenSpace[] = [];
   // Put parking at the band end that sits in NW or SE (Vastu-preferred for vehicles).
   const leftEndWorld = toWorld(roadSide, W, D, 0, 0, 1, 1);
@@ -94,7 +98,7 @@ export function computeSite(c: Constraints): Site {
   const bu0 = s.left;
   const bu1 = F - s.right;
   const bv0 = band;
-  const bv1 = depthAxis - s.rear;
+  const bv1 = depthAxis - s.rear - over('rear');
   if (bu1 - bu0 < 10 || bv1 - bv0 < 10) {
     issues.push({ severity: 'error', code: 'plot-too-small', message: 'After setbacks and open space the buildable area is under 10 ft on one side.' });
   }

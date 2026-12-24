@@ -253,6 +253,7 @@ export function requirementsToConstraints(req: Requirements): Constraints {
   const notes: string[] = [];
   if (!req.setbacks) notes.push('Setbacks use typical small-plot values; confirm with your local development authority.');
   if (floors > 1) notes.push(`Rooms split across ${floors} floors; staircase position is shared by all floors.`);
+  notes.push(...(req.balconyNotes ?? []));
   return {
     plot: req.plot,
     setbacks,
@@ -265,6 +266,7 @@ export function requirementsToConstraints(req: Requirements): Constraints {
     vastu: req.vastu,
     notes,
     ...(req.entrances?.length ? { entrances: req.entrances } : {}),
+    ...(req.balcony ? { balcony: req.balcony } : {}),
   };
 }
 

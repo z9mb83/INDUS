@@ -133,9 +133,9 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
   const ground = f.level === 0;
   const pad = 8;
   const { W, D } = plotSize(plot);
-  // Balconies hang outside the plot: the sheet, the measurements and the north arrow move out by their depth.
+  // A flat's balconies hang outside its own box, a home's over the plot: past the plot's edge the sheet, the measurements and the north arrow move out by their depth.
   const balconies = f.balconies ?? [];
-  const out = (side: 'N' | 'S') => Math.max(0, ...layout.floors.flatMap((fl) => fl.balconies ?? []).filter((x) => x.side === side).map((x) => x.h));
+  const out = (side: 'N' | 'S') => Math.max(0, ...layout.floors.flatMap((fl) => fl.balconies ?? []).map((x) => (side === 'N' ? -x.y : x.y + x.h - D)));
   const top = out('N');
   const bottom = out('S');
   const vb = `${-pad} ${-pad - top} ${W + pad * 2} ${D + pad * 2 + top + bottom}`;
@@ -228,19 +228,28 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       {/* balconies: tiled floor, railing on the three open sides */}
       {balconies.map((x) => {
         const rail = 0.3;
-        const y = x.side === 'N' ? x.y : x.y + x.h;
-        const wall = x.side === 'N' ? x.y + x.h : x.y;
-        const inY = x.side === 'N' ? y + rail : y - rail;
-        const font = Math.min(0.75, x.h / 4.5);
+        if (placed && !placed.has(`r:${x.roomId}`)) return null;
+        const lying = x.side === 'N' || x.side === 'S';
+        const font = Math.min(0.75, (lying ? x.h : x.w) / 4.5);
+        const cx = x.x + x.w / 2;
+        const cy = x.y + x.h / 2;
+        // The railing, set in by k, from the wall round the three open sides.
+        const railing = (k: number) => {
+          const [x0, y0, x1, y1] = [x.x + k, x.y + k, x.x + x.w - k, x.y + x.h - k];
+          if (x.side === 'N') return `M${x0} ${x.y + x.h} V${y0} H${x1} V${x.y + x.h}`;
+          if (x.side === 'S') return `M${x0} ${x.y} V${y1} H${x1} V${x.y}`;
+          if (x.side === 'W') return `M${x.x + x.w} ${y0} H${x0} V${y1} H${x.x + x.w}`;
+          return `M${x.x} ${y0} H${x1} V${y1} H${x.x}`;
+        };
         return (
           <g key={`b-${x.roomId}`}>
             <rect x={x.x} y={x.y} width={x.w} height={x.h} fill="#eef0ea" />
-            <path d={`M${x.x} ${wall} V${y} H${x.x + x.w} V${wall}`} fill="none" stroke={INK} strokeWidth={0.1} />
-            <path d={`M${x.x + rail} ${wall} V${inY} H${x.x + x.w - rail} V${wall}`} fill="none" stroke={INK} strokeWidth={0.05} />
-            <text x={x.x + x.w / 2} y={x.y + x.h / 2} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={0.05} fill={INK} pointerEvents="none" style={{ fontFamily: 'var(--font-sans)' }}>
+            <path d={railing(0)} fill="none" stroke={INK} strokeWidth={0.1} />
+            <path d={railing(rail)} fill="none" stroke={INK} strokeWidth={0.05} />
+            <text x={cx} y={cy} transform={lying ? undefined : `rotate(-90 ${cx} ${cy})`} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={0.05} fill={INK} pointerEvents="none" style={{ fontFamily: 'var(--font-sans)' }}>
               BALCONY
-              <tspan x={x.x + x.w / 2} dy={font * 1.2} fontSize={font * 0.85} fontWeight={400} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
-                {ftIn(x.w)} × {ftIn(x.h)}
+              <tspan x={cx} dy={font * 1.2} fontSize={font * 0.85} fontWeight={400} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
+                {ftIn(lying ? x.w : x.h)} × {ftIn(lying ? x.h : x.w)}
               </tspan>
             </text>
           </g>

@@ -1,5 +1,6 @@
 import type { Watch } from '../search';
 import type { Constraints, FloorPlan, Furniture, Issue, Layout, PlacedRoom, Rect, RoomSpec, Side } from '../schema';
+import { homeBalconies } from './balcony';
 import { computeWindows, furnishFloor, furnishSite } from './furniture';
 import { ROOM_DEFAULTS, dirVector } from './rules';
 import { area, center, directionOf, mulberry32, plotSize, round, subtract } from './geometry';
@@ -148,6 +149,7 @@ export interface Arrangement {
 interface Candidate {
   layout: Layout;
   rank: number;
+  short: number; // balconies asked for that this one cannot have
   signature: string;
 }
 
@@ -278,6 +280,14 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
 
   const openArea = site.open.reduce((s, o) => s + o.area, 0);
   const ev = evaluate(floors, c, { building, plotArea: c.plot.width * c.plot.depth, openArea }, extraIssues, unreachableCount);
+  // Hung after scoring, so asking for a balcony does not change how the rooms themselves are judged.
+  const hung = c.balcony ? homeBalconies(floors, building, c) : { floors, made: 0, short: 0, issues: [] as Issue[] };
+  if (hung.made) {
+    const full = computeSite({ ...c, balcony: undefined }).building;
+    const lost = Math.max(full.w - building.w, full.h - building.h);
+    if (lost > 0.2)
+      hung.issues.push({ severity: 'info', code: 'balcony-room', message: `The house is ${Math.round(lost * 10) / 10} ft shorter on every floor, so the balcony stays behind the setback line.` });
+  }
   const layout: Layout = {
     id: `L${seed}`,
     name: '',
@@ -285,11 +295,11 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
     plot: c.plot,
     setbacks: c.setbacks,
     building: { x: round(building.x), y: round(building.y), w: round(building.w), h: round(building.h) },
-    floors,
+    floors: hung.floors,
     open: site.open.map((o) => ({ ...o, x: round(o.x), y: round(o.y), w: round(o.w), h: round(o.h), area: round(o.area, 1) })),
     site: furnishSite(site.open, c.parkingCars, floors[0]?.doors.find((d) => d.main), building, plotSize(c.plot)),
     scores: ev.scores,
-    issues: dedupeIssues(ev.issues),
+    issues: dedupeIssues([...ev.issues, ...hung.issues]),
     builtArea: round(area(building), 1),
   };
   const signature = floors
@@ -317,7 +327,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
       // more, so one of the other candidates wins.
       if (r.type !== 'hallway' && asp > d.maxAspect) thin += (asp - d.maxAspect) * 5 + (asp > d.maxAspect + 0.5 ? 8 + (asp - d.maxAspect - 0.5) * 10 : 0);
     }
-  return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 16 - sealed * 30, signature };
+  return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 16 - sealed * 30 - hung.short * 40 + (c.balcony?.every ? 3 * hung.made : 0), short: hung.short, signature };
 }
 
 const ISSUE_WORDS: Record<string, string> = {
@@ -348,6 +358,21 @@ function dedupeIssues(issues: Issue[]): Issue[] {
  * desired positions), score them, and return the best distinct `count`.
  */
 export function solve(c: Constraints, count = 3, candidates = 300, watch?: Watch, given: Arrangement[] = []): Layout[] {
+  // A balcony off a named room, with no side given: at the front where that makes a good plan, else at the back,
+  // rather than forcing a quiet bedroom onto the road.
+  if (c.balcony?.rooms?.length && !c.balcony.sides?.length && (c.plot.floors ?? 1) > 1 && !given.length) {
+    const at = (side: 'front' | 'rear') => search({ ...c, balcony: { ...c.balcony!, sides: [side] } }, count, candidates, watch, given);
+    const [front, rear] = [at('front'), at('rear')];
+    return worth(rear[0], c) > worth(front[0], c) + 3 ? rear : front;
+  }
+  return search(c, count, candidates, watch, given);
+}
+
+/** Overall score, less a lot for each balcony asked for and missing; "each bedroom" prefers the plan that gives more of them one. */
+const worth = (l: Layout, c: Constraints) =>
+  l.scores.overall - 40 * l.issues.filter((i) => i.code === 'balcony' && i.severity === 'warning').length + (c.balcony?.every ? 3 * l.floors.reduce((n, f) => n + (f.balconies?.length ?? 0), 0) : 0);
+
+function search(c: Constraints, count: number, candidates: number, watch: Watch | undefined, given: Arrangement[]): Layout[] {
   const all: Candidate[] = [];
   for (let seed = 0; seed < given.length + candidates; seed++) {
     const g = given[seed];
@@ -376,6 +401,6 @@ export function solve(c: Constraints, count = 3, candidates = 300, watch?: Watch
     if (picked.length === count) break;
   }
   return picked
-    .sort((a, b) => b.layout.scores.overall - a.layout.scores.overall)
+    .sort((a, b) => a.short - b.short || worth(b.layout, c) - worth(a.layout, c))
     .map((p, i) => ({ ...p.layout, id: `variant-${i + 1}`, name: `Variant ${String.fromCharCode(65 + i)}` }));
 }

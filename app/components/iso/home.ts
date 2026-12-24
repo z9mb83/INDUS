@@ -144,10 +144,9 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   const balconies = floor.balconies ?? [];
   balconies.forEach((b, i) => {
     const th = 0.2;
-    const edge = b.side === 'N' ? b.y : b.y + b.h - th;
     const rail = (r: Rect, n: string) => blocks.push({ key: `${key}b${i}${n}`, r: R(r), z0: 0, z1: Z(2.8), colors: GLASS, start: t0 + 0.9, grow: 0.5, opacity: 0.6 });
-    for (let s = 0; s < b.w - 0.05; s += 1) rail({ x: b.x + s, y: edge, w: Math.min(1, b.w - s), h: th }, `f${s}`);
-    for (let s = 0; s < b.h - 0.05; s += 1) for (const [x, n] of [[b.x, 'l'], [b.x + b.w - th, 'r']] as const) rail({ x, y: b.y + s, w: th, h: Math.min(1, b.h - s) }, `${n}${s}`);
+    for (let s = 0; s < b.w - 0.05; s += 1) for (const [y, n, wall] of [[b.y, 't', 'S'], [b.y + b.h - th, 'b', 'N']] as const) if (b.side !== wall) rail({ x: b.x + s, y, w: Math.min(1, b.w - s), h: th }, `${n}${s}`);
+    for (let s = 0; s < b.h - 0.05; s += 1) for (const [x, n, wall] of [[b.x, 'l', 'E'], [b.x + b.w - th, 'r', 'W']] as const) if (b.side !== wall) rail({ x, y: b.y + s, w: th, h: Math.min(1, b.h - s) }, `${n}${s}`);
   });
 
   const rugs: HomeScene['floors'] = [];

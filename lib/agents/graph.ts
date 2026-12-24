@@ -5,6 +5,7 @@ import { solve } from '../solver/layout';
 import { watcher } from '../search';
 import { retrieve } from '../rag/retrieve';
 import { invokeJson, invokeText, providerLabel } from '../llm/provider';
+import { applyBalcony, describeBalcony, readBalcony } from './balcony-wish';
 import { applyRuleGuards, keepMentioned, parseHeuristic, refineHeuristic } from './heuristic';
 import { ParsedLoose, normalizeParsed } from './normalize';
 import {
@@ -111,8 +112,22 @@ async function planNode(state: S, config: LangGraphRunnableConfig): Promise<Part
   const { input } = state;
   const refine = input.mode === 'refine' && input.constraints;
   step(config, 'plan', 'start', refine ? 'Turning your change into constraints' : 'Building the room graph and constraints');
-  const base = refine ? input.constraints! : requirementsToConstraints(state.requirements!);
-  const wishes = refine ? input.prompt : state.requirements!.wishes.join('. ');
+  let base = refine ? input.constraints! : requirementsToConstraints(state.requirements!);
+  // Balconies are read with rules, first time and on every change, and cut from the text the model sees.
+  const said = readBalcony(refine ? input.prompt : state.requirements!.wishes.join('. '));
+  const wishes = refine && said.read && ONLY_ROOMS.test(said.rest) ? '' : said.rest;
+  const extra: string[] = [];
+  let requirements = state.requirements;
+  if (refine && said.read) {
+    const { balcony, notes } = applyBalcony(said.read, base.balcony, base.plot.roadSide);
+    base = { ...base, balcony, notes: [...base.notes, ...notes] };
+    if (requirements) requirements = { ...requirements, balcony };
+    extra.push(balcony ? `Balcony: ${describeBalcony(balcony)}.` : 'No balconies.', ...notes);
+  } else if (base.balcony) extra.push(`Balcony: ${describeBalcony(base.balcony)}.`, ...(state.requirements?.balconyNotes ?? []));
+  if (!wishes.trim() && extra.length) {
+    step(config, 'plan', 'done', extra.join(' '));
+    return { constraints: base, requirements, changes: extra };
+  }
   if (!wishes.trim()) {
     step(config, 'plan', 'done', `${base.rooms.length} rooms, ${base.required.length} required and ${base.forbidden.length} forbidden adjacencies`);
     return { constraints: base };
@@ -130,10 +145,13 @@ async function planNode(state: S, config: LangGraphRunnableConfig): Promise<Part
     source = `rules (LLM unavailable: ${shortErr(e)})`;
   }
   const constraints = applyAdjustments(base, adj);
-  const changes = describeAdjustments(adj);
+  const changes = [...describeAdjustments(adj), ...extra];
   step(config, 'plan', 'done', changes.length ? `${source}: ${changes.join(' ')}` : `${constraints.rooms.length} rooms, ${constraints.required.length} required adjacencies`);
-  return { constraints, changes };
+  return { constraints, requirements, changes };
 }
+
+/** What is left of "master bedroom with a balcony" once the balcony is read: nothing to ask a model about. */
+const ONLY_ROOMS = /^\s*(?:(?:the|all|each|every|both|my|our)\s+)*(?:master\s+)?(?:bed ?rooms?|living room|drawing room|hall|lounge|kitchen|study)?\s*[.!]*\s*$/i;
 
 function describeAdjustments(a: Adjustments): string[] {
   const out: string[] = [];
@@ -205,9 +223,15 @@ async function explainNode(state: S, config: LangGraphRunnableConfig): Promise<P
       explanation: `${top.name} fits ${top.floors.reduce((s, f) => s + f.rooms.length, 0)} rooms on a ${top.plot.width}x${top.plot.depth} ft plot with an overall score of ${top.scores.overall}/100.` +
         (living ? ` The living room sits in the ${living.actualDirection} part of the house.` : '') +
         (kitchen ? ` The kitchen is in the ${kitchen.actualDirection} zone.` : '') +
+        balconyLine(top) +
         ` ${top.issues.filter((i) => i.severity !== 'info').length} issue(s) are listed in the review panel.`,
     };
   }
+}
+
+function balconyLine(l: Layout): string {
+  const rooms = l.floors.flatMap((f) => (f.balconies ?? []).map((b) => f.rooms.find((r) => r.id === b.roomId)?.label ?? 'an upstairs room'));
+  return rooms.length ? ` There ${rooms.length > 1 ? 'are balconies' : 'is a balcony'} off ${rooms.join(' and ')}, inside the setback line.` : '';
 }
 
 export function buildGraph() {

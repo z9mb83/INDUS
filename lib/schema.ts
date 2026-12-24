@@ -54,6 +54,16 @@ export const Setbacks = z.object({
 });
 export type Setbacks = z.infer<typeof Setbacks>;
 
+/** Balconies on the upper floors of a house. */
+export const BalconyWish = z.object({
+  depth: z.number().min(3).max(6), // ft
+  rooms: z.array(RoomType).max(6).optional(), // off these rooms; left out = any that suit
+  count: z.number().int().min(1).max(6).optional(), // how many; left out = one per named room, else every room that suits
+  every: z.boolean().optional(), // every room of the named kinds ("each bedroom")
+  sides: z.array(z.enum(['front', 'rear'])).optional(), // front = road side, the default
+});
+export type BalconyWish = z.infer<typeof BalconyWish>;
+
 /** What the user asked for, after the parse step. */
 export const RoomRequest = z.object({
   type: RoomType,
@@ -75,6 +85,8 @@ export const Requirements = z.object({
   vastu: VastuLevel.default('off'), // Phase 1 plans without Vastu; kept for Phase 2
   wishes: z.array(z.string()).default([]),
   entrances: z.array(Side).optional(), // extra entrance sides asked for, besides the main door on the road side
+  balcony: BalconyWish.optional(),
+  balconyNotes: z.array(z.string()).optional(), // parts of the balcony request that could not be followed
 });
 export type Requirements = z.infer<typeof Requirements>;
 
@@ -106,6 +118,7 @@ export const Constraints = z.object({
   vastu: VastuLevel,
   notes: z.array(z.string()),
   entrances: z.array(Side).optional(),
+  balcony: BalconyWish.optional(),
   openSides: z.array(Side).optional(), // flats: which sides are outside walls; houses work it out from the open ground
 });
 export type Constraints = z.infer<typeof Constraints>;
@@ -233,11 +246,11 @@ export interface Scores {
   daylight?: number; // living rooms, bedrooms and kitchens with a window to the outside; missing on older saved plans
 }
 
-/** Hangs outside the building's rectangle, on its north or south wall. */
+/** Hangs outside the building's rectangle, on one of its walls. */
 export interface Balcony extends Rect {
   roomId: string;
   label: string;
-  side: 'N' | 'S';
+  side: Side;
 }
 
 export interface FloorPlan {
