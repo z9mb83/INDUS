@@ -47,6 +47,7 @@ export default function Plate3D({
 
   const floors: { key: string; r: Rect; fill: string; open?: () => void }[] = [];
   const blocks: Block[] = [];
+  const outside: Rect[] = [];
   const tags: { key: string; x: number; y: number; text: string; color: string }[] = [];
 
   // Slab, corridor and shafts.
@@ -76,6 +77,7 @@ export default function Plate3D({
     if (u) {
       const { W, D } = plotSize(u.plan.plot);
       scene = homeScene(u.plan, level === 'upper' ? 1 : 0, { place: { ox: f.box.x, oy: f.box.y, sx: f.box.w / W, sy: f.box.h / D, sz: FT }, wallH: 4.5, t0, site: false, key: `u${i}` });
+      outside.push(...scene.outside);
       floors.push(...scene.floors.map((fl) => ({ ...fl, open })));
       blocks.push(...scene.blocks.map((bl) => ({ ...bl, onClick: open, title: `${f.label} · ${f.carpet.toLocaleString('en-IN')} sq ft · click to open` })));
     } else {
@@ -93,7 +95,7 @@ export default function Plate3D({
   });
 
   const sorted = sortBlocks(view, blocks);
-  const vb = fit(view, [], 5, 0.08);
+  const vb = fit(view, outside, 5, 0.08);
 
   return (
     <svg ref={ref} viewBox={vb.join(' ')} className="h-full w-full" role="img" aria-label={`${tower.label}, ${level} floor in 3D: ${p.flats.length} homes`} style={{ fontFamily: 'var(--font-sans)' }}>

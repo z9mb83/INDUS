@@ -395,7 +395,15 @@ export function DoorSymbol({ d, floorFill }: { d: Door; floorFill: string }) {
     const [x2, y2] = P(a, b1);
     els.push(<line key={`j${a}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={LINE} />);
   }
-  if (d.kind === 'opening') {
+  if (d.kind === 'sliding') {
+    // Two glass panels, each on its own track, overlapping in the middle.
+    const third = (b1 - b0) / 3;
+    for (const [from, to, at] of [[a0, a0 + half + 0.2, b0 + third], [a1 - half - 0.2, a1, b0 + 2 * third]]) {
+      const [x1, y1] = P(from, at);
+      const [x2, y2] = P(to, at);
+      els.push(<line key={`p${at}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={LINE * 1.6} />);
+    }
+  } else if (d.kind === 'opening') {
     const [x1, y1] = P(a0, c);
     const [x2, y2] = P(a1, c);
     els.push(<line key="arch" x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={FINE} strokeDasharray="0.3 0.2" />);

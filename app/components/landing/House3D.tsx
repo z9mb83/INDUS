@@ -47,7 +47,7 @@ export default function House3D({
   const scene = homeScene(l, floor, { site: true });
   const blocks = sortBlocks(view, scene.blocks);
   const road = { N: { x: -6, y: -9, w: W + 12, h: 8.5 }, S: { x: -6, y: D + 0.5, w: W + 12, h: 8.5 }, E: { x: W + 0.5, y: -6, w: 8.5, h: D + 12 }, W: { x: -9, y: -6, w: 8.5, h: D + 12 } }[l.plot.roadSide];
-  const vb = fit(view, [road], 8);
+  const vb = fit(view, [road, ...scene.outside], 8);
   const fs = Math.max(W, D) / 46;
   const [lx, ly] = view.at(road.x + road.w / 2, road.y + road.h / 2);
   // Is the road running across the picture (x across when looking from north or south)?

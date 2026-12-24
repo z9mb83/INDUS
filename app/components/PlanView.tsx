@@ -133,7 +133,12 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
   const ground = f.level === 0;
   const pad = 8;
   const { W, D } = plotSize(plot);
-  const vb = `${-pad} ${-pad} ${W + pad * 2} ${D + pad * 2}`;
+  // Balconies hang outside the plot: the sheet, the measurements and the north arrow move out by their depth.
+  const balconies = f.balconies ?? [];
+  const out = (side: 'N' | 'S') => Math.max(0, ...layout.floors.flatMap((fl) => fl.balconies ?? []).filter((x) => x.side === side).map((x) => x.h));
+  const top = out('N');
+  const bottom = out('S');
+  const vb = `${-pad} ${-pad - top} ${W + pad * 2} ${D + pad * 2 + top + bottom}`;
   const road =
     plot.roadSide === 'N'
       ? { x: -pad, y: -pad + 0.5, w: W + pad * 2, h: pad - 3 }
@@ -171,7 +176,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
           <line x1="0" y1="0" x2="0" y2="0.8" stroke="#d8d3c7" strokeWidth="0.05" />
         </pattern>
       </defs>
-      {!embed && <rect x={-pad} y={-pad} width={W + pad * 2} height={D + pad * 2} fill={PAPER} />}
+      {!embed && <rect x={-pad} y={-pad - top} width={W + pad * 2} height={D + pad * 2 + top + bottom} fill={PAPER} />}
 
       {!embed && (
       <>
@@ -219,6 +224,28 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             {o.kind === 'lawn' ? 'LAWN' : 'PARKING'}
           </text>
         ))}
+
+      {/* balconies: tiled floor, railing on the three open sides */}
+      {balconies.map((x) => {
+        const rail = 0.3;
+        const y = x.side === 'N' ? x.y : x.y + x.h;
+        const wall = x.side === 'N' ? x.y + x.h : x.y;
+        const inY = x.side === 'N' ? y + rail : y - rail;
+        const font = Math.min(0.75, x.h / 4.5);
+        return (
+          <g key={`b-${x.roomId}`}>
+            <rect x={x.x} y={x.y} width={x.w} height={x.h} fill="#eef0ea" />
+            <path d={`M${x.x} ${wall} V${y} H${x.x + x.w} V${wall}`} fill="none" stroke={INK} strokeWidth={0.1} />
+            <path d={`M${x.x + rail} ${wall} V${inY} H${x.x + x.w - rail} V${wall}`} fill="none" stroke={INK} strokeWidth={0.05} />
+            <text x={x.x + x.w / 2} y={x.y + x.h / 2} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={0.05} fill={INK} pointerEvents="none" style={{ fontFamily: 'var(--font-sans)' }}>
+              BALCONY
+              <tspan x={x.x + x.w / 2} dy={font * 1.2} fontSize={font * 0.85} fontWeight={400} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
+                {ftIn(x.w)} × {ftIn(x.h)}
+              </tspan>
+            </text>
+          </g>
+        );
+      })}
 
       {/* walls as solid poche: the building is filled, then each room's clear floor is cut out */}
       {placed ? (
@@ -307,7 +334,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         y1={dimTop ? building.y : building.y + building.h}
         x2={building.x + building.w}
         y2={dimTop ? building.y : building.y + building.h}
-        offset={[0, dimTop ? -(building.y + 2.2) : D - building.y - building.h + 2.2]}
+        offset={[0, dimTop ? -(building.y + 2.2 + top) : D - building.y - building.h + 2.2 + bottom]}
         label={ftIn(building.w)}
       />
       <Dim
@@ -318,11 +345,11 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         offset={[dimLeft ? -(building.x + 2.2) : W - building.x - building.w + 2.2, 0]}
         label={ftIn(building.h)}
       />
-      <Dim x1={0} y1={dimTop ? 0 : D} x2={W} y2={dimTop ? 0 : D} offset={[0, dimTop ? -4.2 : 4.2]} label={`PLOT ${ftIn(W)}`} />
+      <Dim x1={0} y1={dimTop ? 0 : D} x2={W} y2={dimTop ? 0 : D} offset={[0, dimTop ? -4.2 - top : 4.2 + bottom]} label={`PLOT ${ftIn(W)}`} />
       <Dim x1={dimLeft ? 0 : W} y1={0} x2={dimLeft ? 0 : W} y2={D} offset={[dimLeft ? -4.2 : 4.2, 0]} label={`PLOT ${ftIn(D)}`} />
 
       {/* north arrow */}
-      <g transform={`translate(${dimLeft ? W + pad - 2.6 : -pad + 2.6} ${dimTop ? D + pad - 3.2 : -pad + 3.2})`}>
+      <g transform={`translate(${dimLeft ? W + pad - 2.6 : -pad + 2.6} ${dimTop ? D + pad + bottom - 3.2 : -pad - top + 3.2})`}>
         <circle r={1.6} fill={PAPER} stroke={INK} strokeWidth={0.08} />
         <path d="M0 -1.35 L0.6 0.6 L0 0.15 L-0.6 0.6 Z" fill={INK} />
         <text y={-1.85} textAnchor="middle" fontSize={0.8} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
@@ -331,7 +358,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       </g>
 
       {/* scale bar */}
-      <g transform={`translate(${dimLeft ? W + pad - 5 - scaleLen : -pad + 5}, ${dimTop ? D + pad - 0.9 : -pad + 0.9})`} style={{ fontFamily: 'var(--font-mono)' }}>
+      <g transform={`translate(${dimLeft ? W + pad - 5 - scaleLen : -pad + 5}, ${dimTop ? D + pad + bottom - 0.9 : -pad - top + 0.9})`} style={{ fontFamily: 'var(--font-mono)' }}>
         <rect width={scaleLen} height={0.3} fill={INK} />
         <rect width={scaleLen / 2} height={0.3} fill={PAPER} stroke={INK} strokeWidth={0.05} />
         <text x={0} y={-0.25} fontSize={0.6} fill="#4a5160">

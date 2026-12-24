@@ -81,6 +81,7 @@ export default function FeasibilityPanel({ layout: l, citations, onSelectTower }
             <tr className="text-left text-[11px] text-ink-3">
               <th className="pb-1 font-normal">Type</th>
               <th className="pb-1 text-right font-normal">Carpet</th>
+              {!!a.balconySqft && <th className="pb-1 text-right font-normal">Balcony</th>}
               <th className="pb-1 text-right font-normal">Wanted</th>
               <th className="pb-1 text-right font-normal">Built</th>
             </tr>
@@ -90,6 +91,7 @@ export default function FeasibilityPanel({ layout: l, citations, onSelectTower }
               <tr key={f.typeId} className="border-t border-line/60">
                 <td className="py-1">{f.label}</td>
                 <td className="py-1 text-right font-mono text-ink-2">{f.carpet.toLocaleString('en-IN')}</td>
+                {!!a.balconySqft && <td className="py-1 text-right font-mono text-ink-2">{f.balcony ?? 0}</td>}
                 <td className="py-1 text-right font-mono text-ink-2">{f.wanted}</td>
                 <td className={`py-1 text-right font-mono ${f.built < f.wanted ? 'text-err' : ''}`}>{f.built}</td>
               </tr>
@@ -124,6 +126,7 @@ export default function FeasibilityPanel({ layout: l, citations, onSelectTower }
             <Row k="Ground coverage" v={pct(a.coveragePct)} />
             <Row k="Open space (park)" v={`${sqft(a.openSpaceM2)} sq ft`} />
             <Row k="Carpet area (all flats)" v={`${Math.round(a.carpetSqft).toLocaleString('en-IN')} sq ft`} />
+            {!!a.balconySqft && <Row k="Balconies (outside carpet and FSI)" v={`${Math.round(a.balconySqft).toLocaleString('en-IN')} sq ft`} />}
             <Row k="Saleable (super built-up)" v={`${Math.round(a.saleableSqft).toLocaleString('en-IN')} sq ft`} strong />
             <Row k="Parking needed" v={`${a.ecsRequired} cars`} />
             <Row k="Parking provided" v={`${a.ecsSurface} open · ${a.ecsStilt} stilt · ${a.ecsBasement} basement`} />

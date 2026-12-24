@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { Rect } from '../schema';
+import { plateToDxf, projectCsv } from '../export/project-dxf';
+import { layoutToDxf } from '../export/dxf';
+import { interior } from '../solver/furniture';
+import { applyAdjust, describeAdjust, heuristicAdjust, keepAsked } from './adjust';
+import { balconySqft } from './balcony';
+import { solveProject } from './massing';
+import { DEFAULT_AMENITIES, DEFAULT_BALCONY, DEFAULT_FLATS, DEFAULT_MONEY, GENERIC_INDIA } from './regs';
+import { M_PER_FT, type Box, type ProjectInput } from './types';
+import { flatRooms, planUnit, planUnits, suiteRooms, type Job } from './units';
+
+const base = (over: Partial<ProjectInput> = {}): ProjectInput => ({
+  land: { width: 150, depth: 135, roads: [{ side: 'N', width: 18 }] },
+  flats: DEFAULT_FLATS,
+  amenities: DEFAULT_AMENITIES,
+  parking: 'stilt+basement',
+  rules: GENERIC_INDIA,
+  money: DEFAULT_MONEY,
+  balcony: DEFAULT_BALCONY,
+  ...over,
+});
+const hits = (a: Rect, b: Rect) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.02 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.02;
+
+describe('balconies on a flat', () => {
+  const sizes: [number, number, number, number][] = [
+    [0, 4.45, 9.5, 1],
+    [1, 7.2, 7.7, 1],
+    [2, 9.3, 10.5, 1],
+    [3, 12.74, 10.5, 2],
+    [4, 22.3, 10.5, 2],
+    [9, 17, 10.5, 2], // duplex suite
+  ];
+  it.each(sizes)('%i bedrooms, %f x %f m', (n, w, h, count) => {
+    for (const [entry, side] of [['S', 'N'], ['N', 'S']] as const) {
+      const suite = n === 9;
+      const job: Job = { key: '', label: 'f', carpet: 0, box: { x: 0, y: 0, w, h }, entry, levels: suite ? 2 : 1, open: [side], rooms: suite ? suiteRooms(4) : flatRooms(n), balcony: { depth: 5, bhk: suite ? 4 : n } };
+      const { plan } = planUnit(job);
+      const all = plan.floors.flatMap((f) => (f.balconies ?? []).map((b) => ({ f, b })));
+      expect(all.length).toBe(count);
+      // What is drawn is what the area statement counts.
+      expect(Math.abs(all.reduce((s, { b }) => s + b.w * b.h, 0) - balconySqft(suite ? 4 : n, base()))).toBeLessThan(2);
+      for (const { f, b } of all) {
+        const room = f.rooms.find((r) => r.id === b.roomId)!;
+        expect(['living', 'master_bedroom']).toContain(room.type);
+        // Outside the flat, on the side away from the corridor, in front of its own room.
+        expect(side === 'N' ? b.y + b.h : b.y).toBeCloseTo(side === 'N' ? plan.building.y : plan.building.y + plan.building.h, 1);
+        expect(b.x).toBeGreaterThanOrEqual(room.x - 0.02);
+        expect(b.x + b.w).toBeLessThanOrEqual(room.x + room.w + 0.02);
+        const door = f.doors.find((d) => d.kind === 'sliding' && d.into === room.id)!;
+        expect(door.width).toBeGreaterThanOrEqual(3);
+        expect(door.x - door.width / 2).toBeGreaterThanOrEqual(b.x - 0.02);
+        expect(door.x + door.width / 2).toBeLessThanOrEqual(b.x + b.w + 0.02);
+        // Nothing stands in the way of the door, and no window shares its place.
+        const inner = interior(room, plan.building);
+        const way = { x: door.x - door.width / 2, y: side === 'N' ? inner.y : inner.y + inner.h - 2.4, w: door.width, h: 2.4 };
+        for (const it of f.furniture.filter((x) => x.roomId === room.id && x.kind !== 'decor')) expect(hits(it, way), `${n} ${it.kind}`).toBe(false);
+        for (const win of f.windows.filter((x) => x.roomId === room.id && x.orientation === 'h')) expect(Math.abs(win.x - door.x)).toBeGreaterThanOrEqual((win.width + door.width) / 2);
+        const kinds = f.furniture.filter((x) => x.roomId === room.id).map((x) => x.kind);
+        expect(kinds.some((k) => (room.type === 'living' ? k.startsWith('sofa') : k.startsWith('bed_')))).toBe(true);
+      }
+    }
+  });
+});
+
+describe('balconies in a project', () => {
+  const input = base({ suites: { perTower: 2, carpet: 4000, bhk: 4, premiumPct: 20 } });
+  const layouts = solveProject(input);
+  /** The tower with its balconies on both long sides. */
+  const reach = (t: (typeof layouts)[0]['towers'][0], d: number): Box => (t.rotated ? { x: t.box.x - d, y: t.box.y, w: t.box.w + 2 * d, h: t.box.h } : { x: t.box.x, y: t.box.y - d, w: t.box.w, h: t.box.h + 2 * d });
+
+  it('keeps them off the fire road, the park and the gaps between towers', () => {
+    const d = 5 * M_PER_FT;
+    for (const l of layouts) {
+      const boxes = l.towers.map((t) => reach(t, d));
+      for (const b of boxes) for (const o of [...l.fireRoad, ...l.park]) expect(hits(b, o)).toBe(false);
+      const gap = Math.max(GENERIC_INDIA.minTowerGap, l.setback);
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b) => {
+          const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+          const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+          expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(gap - 0.05);
+        }),
+      );
+    }
+  });
+
+  it('counts them apart from carpet and FSI, with their own cost', () => {
+    const a = layouts[0].areas;
+    expect(a.balconySqft).toBe(a.flats.reduce((s, f) => s + f.built * f.balcony!, 0));
+    expect(a.saleableSqft).toBeCloseTo(a.carpetSqft * GENERIC_INDIA.superFactor, 3);
+    expect(layouts[0].money.breakdown.find((b) => b.label === 'Balconies')!.amount).toBeCloseTo(a.balconySqft! * DEFAULT_MONEY.buildRate, 3);
+    expect(layouts[0].checks.find((c) => c.label === 'Balconies')!.ok).toBe(true);
+    const plain = solveProject({ ...input, balcony: undefined })[0];
+    expect(plain.areas.balconySqft).toBeUndefined();
+    expect(plain.checks.some((c) => c.label === 'Balconies')).toBe(false);
+  });
+
+  it('puts them in the downloads', () => {
+    const l = layouts[0];
+    const units = planUnits(l, input);
+    const map = new Map(units.map((u) => [u.key, u]));
+    expect(projectCsv({ ...l, units })).toContain('Balcony (Master)');
+    expect(plateToDxf(l.towers[0], 'typical', map).split('P-BALCONY').length).toBeGreaterThan(8);
+    expect(plateToDxf(l.towers[0], 'lower', map).split('P-BALCONY').length).toBeGreaterThan(8);
+    expect(layoutToDxf(units[0].plan, 0, 'mm')).toContain('BALCONY');
+  });
+
+  it('still plans a site too tight for them, and says so', () => {
+    const amenities = { clubhouse: false, pool: false, park: false, play: false, jogging: false };
+    const [l] = solveProject(base({ land: { width: 42, depth: 77, roads: [{ side: 'N', width: 12 }] }, amenities, floors: 4, balcony: { depth: 8 } }));
+    const c = l.checks.find((x) => x.label === 'Balconies')!;
+    expect(c.ok).toBe(false);
+    expect(c.detail).toContain('left out');
+    expect(l.areas.balconySqft).toBeUndefined();
+  });
+});
+
+describe('asking for balconies', () => {
+  const read = (t: string, from = base()) => applyAdjust(from, heuristicAdjust(t)).balcony?.depth;
+  it('adds, removes and resizes them', () => {
+    expect(read('add balconies', base({ balcony: undefined }))).toBe(5);
+    expect(read('Add a balcony to every flat', base({ balcony: undefined }))).toBe(5);
+    expect(read('No balconies')).toBeUndefined();
+    expect(read('remove all the balconies')).toBeUndefined();
+    expect(read('6 ft balconies')).toBe(6);
+    expect(read('make the balconies 4 feet deep')).toBe(4);
+    expect(read('balconies 1.5 m deep')).toBe(5);
+    expect(read('bigger balconies')).toBe(6);
+    expect(read('smaller balconies')).toBe(4);
+    expect(read('one more tower')).toBe(5);
+  });
+  it('reads nothing else into them, and drops a model’s guess', () => {
+    expect(Object.keys(heuristicAdjust('add balconies'))).toEqual(['balcony']);
+    expect(describeAdjust(heuristicAdjust('6 ft balconies'))).toEqual(['balconies 6 ft deep']);
+    expect(keepAsked({ balcony: { depth: 7 } }, 'one more tower')).toEqual({});
+  });
+});

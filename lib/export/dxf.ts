@@ -301,12 +301,32 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
       for (const [a, c] of faceSegments(false, x, y0, y1, gaps)) w.line('A-WALL', x, a, x, c);
   }
 
+  // Balconies: slab edge and railing, open towards the building.
+  for (const x of f.balconies ?? []) {
+    const wall = x.side === 'N' ? x.y + x.h : x.y;
+    for (const k of [0, 0.3]) {
+      const edge = x.side === 'N' ? x.y + k : x.y + x.h - k;
+      w.line('A-WALL', x.x + k, wall, x.x + k, edge);
+      w.line('A-WALL', x.x + k, edge, x.x + x.w - k, edge);
+      w.line('A-WALL', x.x + x.w - k, edge, x.x + x.w - k, wall);
+    }
+    w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 - 0.45, 0.55, 'BALCONY');
+    w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 + 0.55, 0.45, units === 'in' ? `${ftIn(x.w)} x ${ftIn(x.h)}` : `${mm(x.w)} x ${mm(x.h)}`);
+  }
+
   // Doors: jambs, leaves and swing arcs (archways as a dashed line).
   for (const d of f.doors) {
     const g = doorGap(d);
     const P = (along: number, across: number): [number, number] => (g.horiz ? [along, across] : [across, along]);
     for (const a of [g.a0, g.a1]) w.line('A-WALL', ...P(a, g.b0), ...P(a, g.b1));
     const c = g.horiz ? d.y : d.x;
+    if (d.kind === 'sliding') {
+      const third = (g.b1 - g.b0) / 3;
+      const half = d.width / 2;
+      w.line('A-DOOR', ...P(g.a0, g.b0 + third), ...P(g.a0 + half + 0.2, g.b0 + third));
+      w.line('A-DOOR', ...P(g.a1 - half - 0.2, g.b0 + 2 * third), ...P(g.a1, g.b0 + 2 * third));
+      continue;
+    }
     if (d.kind === 'opening') {
       w.line('A-DOOR', ...P(g.a0, c), ...P(g.a1, c), 'DASHED');
       continue;
@@ -356,9 +376,11 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
   const label = (ft: number) => (units === 'in' ? ftIn(ft) : `${mm(ft)} mm`);
   const top = rs !== 'N';
   const left = rs !== 'W';
-  dimension(w, b.x, top ? b.y : b.y + b.h, b.x + b.w, top ? b.y : b.y + b.h, top ? -(b.y + 2.5) : D - b.y - b.h + 2.5, label(b.w));
+  // Past the balconies on that side.
+  const out = Math.max(0, ...(f.balconies ?? []).filter((x) => x.side === (top ? 'N' : 'S')).map((x) => x.h));
+  dimension(w, b.x, top ? b.y : b.y + b.h, b.x + b.w, top ? b.y : b.y + b.h, top ? -(b.y + 2.5 + out) : D - b.y - b.h + 2.5 + out, label(b.w));
   dimension(w, left ? b.x : b.x + b.w, b.y, left ? b.x : b.x + b.w, b.y + b.h, left ? -(b.x + 2.5) : W - b.x - b.w + 2.5, label(b.h));
-  dimension(w, 0, top ? 0 : D, W, top ? 0 : D, top ? -5 : 5, `PLOT ${label(W)}`);
+  dimension(w, 0, top ? 0 : D, W, top ? 0 : D, top ? -5 - out : 5 + out, `PLOT ${label(W)}`);
   dimension(w, left ? 0 : W, 0, left ? 0 : W, D, left ? -5 : 5, `PLOT ${label(D)}`);
 
   // North arrow and title block.

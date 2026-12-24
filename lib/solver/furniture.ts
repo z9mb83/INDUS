@@ -486,10 +486,11 @@ function doorZones(room: PlacedRoom, inner: Rect, doors: Door[]): { zones: Rect[
   for (const d of doors) {
     const side = sideOf(room, d);
     if (!side) continue;
-    sides.add(side);
+    // A balcony door is glass that slides: it is a window side with floor to keep clear, not a door to plan the room by.
+    if (d.kind !== 'sliding') sides.add(side);
     // Full swing square on the side the leaf opens into; a 2' approach strip elsewhere.
     const swingsHere = d.kind !== 'opening' && (d.into === room.id || d.external);
-    const depth = !swingsHere ? 2 : d.kind === 'double' ? d.width / 2 + 0.3 : d.width + 0.3;
+    const depth = !swingsHere ? 2 : d.kind === 'sliding' ? 2.5 : d.kind === 'double' ? d.width / 2 + 0.3 : d.width + 0.3;
     const half = d.width / 2 + 0.2;
     if (side === 'N') zones.push({ x: d.x - half, y: inner.y, w: half * 2, h: depth });
     if (side === 'S') zones.push({ x: d.x - half, y: inner.y + inner.h - depth, w: half * 2, h: depth });
@@ -512,7 +513,7 @@ export function furnishFloor(floor: FloorPlan, building: Rect, studio = false): 
       blocked: zones,
       placed: [],
       doorSides: sides,
-      windowSides: new Set(windows.map((w) => sideOf(room, w)).filter((s): s is WallSide => !!s)),
+      windowSides: new Set([...windows, ...floor.doors.filter((d) => d.kind === 'sliding' && d.into === room.id)].map((w) => sideOf(room, w)).filter((s): s is WallSide => !!s)),
       windows,
     };
     switch (room.type) {

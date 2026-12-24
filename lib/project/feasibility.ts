@@ -18,6 +18,7 @@ export function computeMoney(a: AreaStatement, m: Money, clubM2: number, ecsSold
   const towerM2 = a.builtUpM2 - clubM2 - shopM2;
   const breakdown = [
     { label: 'Towers', amount: sq(towerM2) * m.buildRate },
+    { label: 'Balconies', amount: (a.balconySqft ?? 0) * m.buildRate },
     { label: 'Shopping block', amount: sq(shopM2) * (x.shopBuildRate ?? m.buildRate) },
     { label: 'Clubhouse', amount: sq(clubM2) * m.clubRate },
     { label: 'Basement & stilt parking', amount: sq(a.basementM2 + a.stiltM2) * m.basementRate },

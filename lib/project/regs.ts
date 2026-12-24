@@ -47,6 +47,9 @@ export const GENERIC_INDIA: ProjectRules = {
 export const DEFAULT_SUITES: Suites = { perTower: 0, carpet: 4000, bhk: 4, premiumPct: 20 };
 export const DEFAULT_SHOPS: Shops = { on: false, sharePct: 10, minShop: 300, maxShop: 800, anchor: 8000, floors: 3, saleRate: 15000, buildRate: 3200 };
 
+/** Balcony depth offered for new projects, ft. */
+export const DEFAULT_BALCONY = { depth: 5 };
+
 export const DEFAULT_MONEY: Money = {
   landRate: 3000,
   buildRate: 2800,
@@ -90,7 +93,7 @@ export function ecsFor(carpet: number, rules: ProjectRules): number {
   return rows[rows.length - 1][1];
 }
 
-/** Built-up footprint of one flat in m² (carpet plus walls and balconies). */
+/** Built-up footprint of one flat in m² (carpet plus walls). */
 export function flatBuiltUpM2(carpetSqft: number, rules: ProjectRules): number {
   return (carpetSqft * rules.wallFactor) / SQFT_PER_M2;
 }

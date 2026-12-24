@@ -37,11 +37,12 @@ import type { Attempt, Tally } from '@/lib/search';
 import ProjectWizard, { DEFAULT_PROJECT, setupSummary, type ProjectSetup } from '../components/project/ProjectWizard';
 
 /** Change chips; the shops and suites chips offer the opposite of what the option already has. */
-const changesFor = (l?: { shops?: unknown; towers: { suites?: unknown }[] }) => [
+const changesFor = (l?: { areas: { balconySqft?: number }; shops?: unknown; towers: { suites?: unknown }[] }) => [
   'Add one more tower',
   'Park in the middle',
   l?.shops ? 'No shops' : 'Add a shopping block',
   l?.towers.some((t) => t.suites) ? 'No suites' : '2 duplex suites per tower',
+  l?.areas.balconySqft ? 'No balconies' : 'Add balconies',
   'Bigger master bedroom in 3BHK',
 ];
 const STAGES: Stage[] = [
@@ -94,6 +95,8 @@ function LandDraft({ input, steps, svgRef }: { input: ProjectInput; steps: Trace
 const SIDE = { N: 'north', S: 'south', E: 'east', W: 'west' } as const;
 
 /** Every flat plan in the option: one card per flat type and size, with its entrance variants. */
+const balconyOf = (u: UnitPlan) => Math.round(u.plan.floors.flatMap((f) => f.balconies ?? []).reduce((s, b) => s + b.w * b.h, 0));
+
 function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: string) => void }) {
   const groups = new Map<string, UnitPlan[]>();
   for (const u of units) {
@@ -118,7 +121,7 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
                   <span className="rounded bg-paper px-1.5 py-0.5 font-mono text-[11px] text-ink-2">score {best}</span>
                 </div>
                 <p className="text-xs text-ink-2">
-                  {u.carpet.toLocaleString('en-IN')} sq ft{u.levels > 1 ? ' · 2 levels' : ''} · {Math.round(u.wFt)} × {Math.round(u.dFt)} ft
+                  {u.carpet.toLocaleString('en-IN')} sq ft{balconyOf(u) ? ` + ${balconyOf(u)} sq ft balcony` : ''}{u.levels > 1 ? ' · 2 levels' : ''} · {Math.round(u.wFt)} × {Math.round(u.dFt)} ft
                 </p>
               </div>
               <button onClick={() => onOpen(u.key)} className={`grid gap-1.5 rounded-md border border-line bg-paper p-1.5 transition-colors hover:border-accent ${u.levels > 1 ? 'grid-cols-2' : ''}`}>
@@ -219,6 +222,8 @@ export default function ProjectStudio() {
     const list = layout.units ?? planUnits(layout, version.input, unitCache);
     return new Map(list.map((u) => [u.key, u]));
   }, [layout, version, needUnits, unitCache]);
+  /** The flat plans for a download, drawn now if this option's have not been opened yet. */
+  const unitsNow = () => units ?? (layout && version ? new Map((layout.units ?? planUnits(layout, version.input, unitCache)).map((u) => [u.key, u])) : undefined);
   const unit = view.startsWith('unit:') ? units?.get(view.slice(5)) : undefined;
   const plates = useMemo(() => {
     // One entry per distinct typical floor.
@@ -504,12 +509,12 @@ export default function ProjectStudio() {
                         { group: 'CAD drawing (DXF, mm)', label: 'Site plan', hint: 'All towers', fn: async () => downloadText((await import('@/lib/export/project-dxf')).siteToDxf(layout), `${base}-site.dxf`, 'application/dxf') },
                         ...layout.towers
                           .filter((t) => plates.includes(t.id))
-                          .map((t) => ({ label: `${t.label} typical floor`, hint: `${t.plate.flats.length} flats`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(t), `${base}-${t.id.toLowerCase()}-floor.dxf`, 'application/dxf') })),
+                          .map((t) => ({ label: `${t.label} typical floor`, hint: `${t.plate.flats.length} flats`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(t, 'typical', unitsNow()), `${base}-${t.id.toLowerCase()}-floor.dxf`, 'application/dxf') })),
                         ...(suiteTower
                           ? (['lower', 'upper'] as const).map((lv) => ({
                               label: `Suite floor, ${lv} level`,
                               hint: suiteTower.label,
-                              fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(suiteTower, lv), `${base}-suites-${lv}.dxf`, 'application/dxf'),
+                              fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(suiteTower, lv, unitsNow()), `${base}-suites-${lv}.dxf`, 'application/dxf'),
                             }))
                           : []),
                         ...(layout.shops ? [{ label: 'Shopping block', hint: `${layout.shops.shops} shops`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).shopsToDxf(layout.shops!), `${base}-shops.dxf`, 'application/dxf') }] : []),

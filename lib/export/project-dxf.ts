@@ -1,5 +1,6 @@
 import { floorsLabel, towerHomes } from '../project/massing';
-import { SQFT_PER_M2, type Box, type ProjectLayout, type ShopBlock, type Tower } from '../project/types';
+import { unitKeyFor } from '../project/units';
+import { M_PER_FT, SQFT_PER_M2, type Box, type ProjectLayout, type ShopBlock, type Tower, type UnitPlan } from '../project/types';
 
 /**
  * DXF (R12, ASCII) of a project's site plan or a tower's typical floor, 1 unit = 1 mm,
@@ -11,6 +12,7 @@ const LAYERS: [string, number][] = [
   ['P-ROAD', 8],
   ['P-TOWER', 7],
   ['P-FLAT', 3],
+  ['P-BALCONY', 4],
   ['P-CORE', 1],
   ['P-PARKING', 5],
   ['P-LANDSCAPE', 3],
@@ -90,12 +92,18 @@ export function siteToDxf(l: ProjectLayout): string {
   return d.done();
 }
 
-export function plateToDxf(t: Tower, level: 'typical' | 'lower' | 'upper' = 'typical'): string {
+export function plateToDxf(t: Tower, level: 'typical' | 'lower' | 'upper' = 'typical', units?: Map<string, UnitPlan>): string {
   const p = level === 'typical' || !t.suites ? t.plate : t.suites[level];
   const d = new Dxf(p.depth);
   d.rect('P-TOWER', { x: 0, y: 0, w: p.length, h: p.depth });
+  const suites = p.flats.filter((f) => f.typeId === 'suite');
   for (const f of p.flats) {
     d.rect('P-FLAT', f.box);
+    const u = units?.get(unitKeyFor(f, f.typeId === 'suite' ? t.suites?.entries[suites.indexOf(f)] : undefined));
+    for (const b of u?.plan.floors[level === 'upper' ? 1 : 0]?.balconies ?? []) {
+      const h = b.h * M_PER_FT;
+      d.rect('P-BALCONY', { x: f.box.x + b.x * M_PER_FT, y: b.side === 'N' ? f.box.y - h : f.box.y + f.box.h, w: b.w * M_PER_FT, h });
+    }
     d.text(f.box.x + f.box.w / 2, f.box.y + f.box.h / 2 - 0.5, 0.8, f.label);
     d.text(f.box.x + f.box.w / 2, f.box.y + f.box.h / 2 + 0.7, 0.55, `${f.carpet} SQ FT CARPET`);
   }
@@ -103,7 +111,7 @@ export function plateToDxf(t: Tower, level: 'typical' | 'lower' | 'upper' = 'typ
   d.text(p.core.box.x + p.core.box.w / 2, p.core.box.y + p.core.box.h / 2, 0.6, `CORE ${p.core.lifts}L ${p.core.stairs}S`);
   d.rect('P-ROAD', p.corridor);
   for (const s of p.services) d.rect('P-CORE', s);
-  d.text(p.length / 2, p.depth + 3, 1, `${t.label.toUpperCase()} - ${level === 'typical' ? 'TYPICAL FLOOR' : `SUITE FLOOR, ${level.toUpperCase()} LEVEL`}`);
+  d.text(p.length / 2, p.depth + 4, 1, `${t.label.toUpperCase()} - ${level === 'typical' ? 'TYPICAL FLOOR' : `SUITE FLOOR, ${level.toUpperCase()} LEVEL`}`);
   return d.done();
 }
 
@@ -140,6 +148,7 @@ export function projectCsv(l: ProjectLayout): string {
     ['Ground coverage', sq(a.coverageM2), Math.round(a.coverageM2)],
     ['Open space (park)', sq(a.openSpaceM2), Math.round(a.openSpaceM2)],
     ['Carpet area', Math.round(a.carpetSqft), Math.round(a.carpetSqft / SQFT_PER_M2)],
+    ...(a.balconySqft ? [['Balconies (outside carpet and FSI)', Math.round(a.balconySqft), Math.round(a.balconySqft / SQFT_PER_M2)]] : []),
     ['Saleable area', Math.round(a.saleableSqft), Math.round(a.saleableSqft / SQFT_PER_M2)],
     ['Basement', sq(a.basementM2), Math.round(a.basementM2)],
     ...(a.commercial
@@ -150,8 +159,8 @@ export function projectCsv(l: ProjectLayout): string {
         ]
       : []),
     [],
-    ['Flats', 'carpet sq ft', 'wanted', 'built'],
-    ...a.flats.map((f) => [f.label, f.carpet, f.wanted, f.built]),
+    ['Flats', 'carpet sq ft', 'wanted', 'built', ...(a.balconySqft ? ['balcony sq ft'] : [])],
+    ...a.flats.map((f) => [f.label, f.carpet, f.wanted, f.built, ...(a.balconySqft ? [f.balcony ?? 0] : [])]),
     ['Total', '', '', a.totalFlats],
     [],
     ['Parking', 'cars'],
@@ -164,7 +173,7 @@ export function projectCsv(l: ProjectLayout): string {
     ...l.towers.map((t) => [t.label, t.floors, t.height, Object.values(t.perFloor).reduce((x, y) => x + y, 0), t.suites?.count ?? 0, towerHomes(t), `${t.plate.length} x ${t.plate.depth}`, t.plate.core.lifts, t.plate.core.stairs]),
     ...(l.shops ? [[], ['Shops', 'carpet sq ft'], ...l.shops.ground.map((u) => [u.label, u.carpet]), ...(l.shops.floors > 1 ? l.shops.upper.map((u) => [`${u.label} (each upper floor)`, u.carpet]) : [])] : []),
     ...(l.units?.length
-      ? [[], ['Flat plans: rooms', 'clear sq ft'], ...l.units.flatMap((u) => [[`${u.label} (${u.carpet} sq ft)`, ''], ...u.plan.floors.flatMap((f) => f.rooms.filter((r) => !/^(duct|lobby|terrace)-/.test(r.id)).map((r) => [`  ${r.label}`, Math.round(r.area)]))])]
+      ? [[], ['Flat plans: rooms', 'clear sq ft'], ...l.units.flatMap((u) => [[`${u.label} (${u.carpet} sq ft)`, ''], ...u.plan.floors.flatMap((f) => f.rooms.filter((r) => !/^(duct|lobby|terrace)-/.test(r.id)).map((r): (string | number)[] => [`  ${r.label}`, Math.round(r.area)]).concat((f.balconies ?? []).map((b) => [`  ${b.label}`, Math.round(b.w * b.h)])))])]
       : []),
     [],
     ['Money', 'rupees'],

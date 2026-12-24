@@ -91,6 +91,7 @@ export interface HomeScene {
   floors: { key: string; r: Rect; fill: string }[];
   blocks: Block[];
   greens: { x: number; y: number; r: number; h: number; start: number }[];
+  outside: Rect[]; // balconies, beyond the building's own rectangle
   labels: { key: string; x: number; y: number; z: number; text: string }[];
 }
 
@@ -121,10 +122,12 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
       const c = (s + e) / 2;
       const hit = <T extends { x: number; y: number; orientation: 'h' | 'v'; width: number }>(list: T[]) =>
         list.find((d) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7 && Math.abs((o === 'h' ? d.x : d.y) - c) < d.width / 2);
-      if (hit(floor.doors)) continue;
+      const door = hit(floor.doors);
+      if (door && door.kind !== 'sliding') continue;
       const r = R(o === 'h' ? { x: s, y: at - th / 2, w: e - s, h: th } : { x: at - th / 2, y: s, w: th, h: e - s });
       const start = t0 + 0.2 + ((o === 'h' ? c - B.x : at - B.x) / span) * 0.35 + ((o === 'h' ? at - B.y : c - B.y) / span) * 0.35;
-      if (ext && hit(floor.windows)) {
+      if (door) blocks.push({ key: `${key}${k}d`, r, z0: 0, z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.45 });
+      else if (ext && hit(floor.windows)) {
         blocks.push({ key: `${key}${k}s`, r, z0: 0, z1: Z(2.4), colors: WALL_C, start, grow: 0.8 });
         blocks.push({ key: `${key}${k}g`, r, z0: Z(2.4), z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.7 });
       } else blocks.push({ key: `${key}${k}`, r, z0: 0, z1: Z(wallH), colors: WALL_C, start, grow: 0.8 });
@@ -136,6 +139,16 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
     addEdge('v', r.x, r.y, r.y + r.h);
     addEdge('v', r.x + r.w, r.y, r.y + r.h);
   }
+
+  // Balconies: a slab outside the wall with a waist-high glass railing, in short pieces like the walls.
+  const balconies = floor.balconies ?? [];
+  balconies.forEach((b, i) => {
+    const th = 0.2;
+    const edge = b.side === 'N' ? b.y : b.y + b.h - th;
+    const rail = (r: Rect, n: string) => blocks.push({ key: `${key}b${i}${n}`, r: R(r), z0: 0, z1: Z(2.8), colors: GLASS, start: t0 + 0.9, grow: 0.5, opacity: 0.6 });
+    for (let s = 0; s < b.w - 0.05; s += 1) rail({ x: b.x + s, y: edge, w: Math.min(1, b.w - s), h: th }, `f${s}`);
+    for (let s = 0; s < b.h - 0.05; s += 1) for (const [x, n] of [[b.x, 'l'], [b.x + b.w - th, 'r']] as const) rail({ x, y: b.y + s, w: th, h: Math.min(1, b.h - s) }, `${n}${s}`);
+  });
 
   const rugs: HomeScene['floors'] = [];
   // Furniture inside, and the car outside (a body and a smaller glass cabin).
@@ -180,9 +193,10 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   });
 
   return {
-    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' })), ...rugs],
+    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' })), ...balconies.map((b, i) => ({ key: `${key}bal${i}`, r: R(b), fill: '#d9d5c8' })), ...rugs],
     blocks,
     greens,
+    outside: balconies.map(R),
     labels: floor.rooms
       .filter((r) => r.area >= 60 && r.type !== 'hallway')
       .map((r) => {

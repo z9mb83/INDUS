@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_SHOPS, DEFAULT_SUITES } from './regs';
+import { DEFAULT_BALCONY, DEFAULT_SHOPS, DEFAULT_SUITES } from './regs';
 import { ParkingMode, type ProjectInput } from './types';
 
 /** A change to a project, from a refine message or the brief's notes. Every field optional. */
@@ -29,6 +29,7 @@ export const ProjectAdjust = z.object({
     .object({ on: z.boolean(), sharePct: z.number().min(0).max(40), sizeFactor: z.number().min(0.3).max(3), anchor: z.number().min(0).max(60000), floors: z.number().int().min(1).max(3) })
     .partial()
     .optional(),
+  balcony: z.object({ on: z.boolean(), depth: z.number().min(3).max(8), deeper: z.number().min(-3).max(3) }).partial().optional(), // depth in ft
   rooms: z.array(z.object({ bhk: z.number().int().min(0).max(9).optional(), room: z.enum(['master_bedroom', 'bedroom', 'living', 'kitchen', 'dining', 'bathroom']), size: z.enum(['small', 'medium', 'large']) })).optional(),
 });
 export type ProjectAdjust = z.infer<typeof ProjectAdjust>;
@@ -57,6 +58,7 @@ const TOPICS: Record<keyof ProjectAdjust, RegExp> = {
   rules: /fsi|\bfar\b|height limit|max(imum)? height|coverage|open space %|setback|bylaw|rule/i,
   suites: /suite|penthouse|duplex/i,
   shops: /shop|retail|commercial|supermarket|market|\bstores?\b/i,
+  balcony: /balcon|sit-?out/i,
   rooms: /bedroom|living|kitchen|dining|bath|room/i,
 };
 
@@ -106,6 +108,18 @@ export function heuristicAdjust(text: string): ProjectAdjust {
     shops.on = true;
   }
   if (Object.keys(shops).length) a.shops = shops;
+
+  if (/\bbalcon(?:y|ies)\b/.test(t)) {
+    const b: NonNullable<ProjectAdjust['balcony']> = {};
+    // "6 ft balconies", "balconies 1.5 m deep"
+    const d = t.match(/(\d+(?:\.\d+)?)\s*(-?\s*(?:ft|feet|foot|')|m\b|met(?:er|re)s?)[^.,;\d]{0,14}balcon(?:y|ies)|balcon(?:y|ies)[^.,;\d]{0,20}(\d+(?:\.\d+)?)\s*(-?\s*(?:ft|feet|foot|')|m\b|met(?:er|re)s?)/);
+    if (/\b(no|remove|drop|without|delete)\s+(?:(?:the|any|all)\s+)*balcon/.test(t)) b.on = false;
+    else if (d) b.depth = Math.max(3, Math.min(8, Math.round((Number(d[1] ?? d[3]) / (/^m/.test((d[2] ?? d[4]).trim()) ? 0.3048 : 1)) * 2) / 2));
+    else if (/\b(bigger|larger|deeper|wider)\s+balcon/.test(t)) b.deeper = 1;
+    else if (/\b(smaller|shallower|narrower)\s+balcon/.test(t)) b.deeper = -1;
+    else if (/\b(add|with|include|want|give|need|have)\b[^.;]{0,40}balcon/.test(t)) b.on = true;
+    if (Object.keys(b).length) a.balcony = b;
+  }
 
   const suites: NonNullable<ProjectAdjust['suites']> = {};
   if (/\b(no|remove|drop|without)\s+(the\s+)?(duplex\s+|penthouse\s+)?(suites?|penthouses?|duplex(es)?)\b/.test(t)) suites.perTower = 0;
@@ -234,6 +248,11 @@ export function applyAdjust(input: ProjectInput, a: ProjectAdjust, towersNow?: n
     }
     next.shops = s;
   }
+  if (a.balcony && Object.keys(a.balcony).length) {
+    const now = next.balcony?.depth ?? DEFAULT_BALCONY.depth;
+    if (a.balcony.on === false) delete next.balcony;
+    else next.balcony = { depth: Math.max(3, Math.min(8, a.balcony.depth ?? now + (a.balcony.deeper ?? 0))) };
+  }
   if (a.rooms?.length) next.unitRooms = [...(next.unitRooms ?? []), ...a.rooms].slice(-12);
   return next;
 }
@@ -267,6 +286,8 @@ export function describeAdjust(a: ProjectAdjust): string[] {
       out.push(bits.length ? (bits as string[]).join(', ') : 'add a shopping block');
     }
   }
+  if (a.balcony && Object.keys(a.balcony).length)
+    out.push(a.balcony.on === false ? 'no balconies' : a.balcony.depth ? `balconies ${a.balcony.depth} ft deep` : a.balcony.deeper ? `${a.balcony.deeper > 0 ? 'deeper' : 'shallower'} balconies` : 'balconies');
   const ROOM = { master_bedroom: 'master bedroom', bedroom: 'bedrooms', living: 'living room', kitchen: 'kitchen', dining: 'dining', bathroom: 'bathrooms' } as const;
   for (const r of a.rooms ?? []) out.push(`${r.size === 'large' ? 'bigger' : r.size === 'small' ? 'smaller' : 'normal'} ${ROOM[r.room]}${r.bhk === 9 ? ' in the suites' : r.bhk !== undefined ? ` in ${r.bhk}BHK` : ''}`);
   return out;

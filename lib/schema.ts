@@ -153,7 +153,7 @@ export interface Door {
   y: number;
   orientation: 'h' | 'v'; // h: door sits in a horizontal (east-west) wall
   width: number;
-  kind: 'single' | 'double' | 'opening'; // opening = cased archway, no leaf
+  kind: 'single' | 'double' | 'opening' | 'sliding'; // opening = cased archway, no leaf; sliding = glazed, to a balcony
   into?: string; // room the leaf swings into
   swing: 1 | -1; // side of the wall the leaf swings to (+x/+y or -x/-y)
   hinge: 'start' | 'end'; // hinge at the lower-coordinate end of the opening, or the higher
@@ -233,12 +233,20 @@ export interface Scores {
   daylight?: number; // living rooms, bedrooms and kitchens with a window to the outside; missing on older saved plans
 }
 
+/** Hangs outside the building's rectangle, on its north or south wall. */
+export interface Balcony extends Rect {
+  roomId: string;
+  label: string;
+  side: 'N' | 'S';
+}
+
 export interface FloorPlan {
   level: number; // 0 = ground
   rooms: PlacedRoom[];
   doors: Door[];
   windows: Window[];
   furniture: Furniture[];
+  balconies?: Balcony[];
 }
 
 /** Wall thicknesses in feet: 9" external brick, 4.5" internal partition. */

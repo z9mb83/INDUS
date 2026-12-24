@@ -38,7 +38,7 @@ export const ProjectRules = z.object({
   parking: z.array(z.tuple([z.number(), z.number()])).min(1),
   visitorPct: z.number().min(0).max(30), // extra visitor parking, % of the flats' ECS
   maxBasements: z.number().int().min(0).max(5),
-  wallFactor: z.number().min(1).max(1.5), // built-up area = carpet × this (walls, balconies)
+  wallFactor: z.number().min(1).max(1.5), // built-up area = carpet × this (walls); balconies are counted on their own
   superFactor: z.number().min(1).max(1.8), // saleable (super built-up) = carpet × this
   maxCommercialPct: z.number().min(0).max(100).default(20), // commercial share of the total FSI allowed in a residential zone
   shopEcsPer100: z.number().min(0).max(10).default(2), // car spaces per 100 m² of commercial floor area
@@ -112,6 +112,8 @@ export const ProjectInput = z.object({
   shops: Shops.optional(),
   /** Room size wishes for the flat plans: bhk 0-6, or 9 for the suites; 'all' rooms of that type when bhk is left out. */
   unitRooms: z.array(z.object({ bhk: z.number().int().min(0).max(9).optional(), room: z.enum(['master_bedroom', 'bedroom', 'living', 'kitchen', 'dining', 'bathroom']), size: z.enum(['small', 'medium', 'large']) })).max(12).optional(),
+  /** Balconies on every flat and suite, this deep (ft); left out = none. */
+  balcony: z.object({ depth: z.number().min(3).max(8) }).optional(),
   notes: z.string().max(2000).optional(),
 });
 export type ProjectInput = z.infer<typeof ProjectInput>;
@@ -208,7 +210,7 @@ export interface AreaStatement {
   builtUpM2: number; // towers + clubhouse, above ground
   basementM2: number; // all levels
   stiltM2: number;
-  flats: { typeId: string; label: string; carpet: number; wanted: number; built: number }[];
+  flats: { typeId: string; label: string; carpet: number; wanted: number; built: number; balcony?: number }[]; // balcony: sq ft per flat
   totalFlats: number;
   ecsRequired: number;
   ecsProvided: number;
@@ -216,6 +218,7 @@ export interface AreaStatement {
   ecsStilt: number;
   ecsBasement: number;
   basementLevels: number;
+  balconySqft?: number; // all flats and suites; outside carpet and FSI
   suites?: { count: number; carpet: number; saleableSqft: number };
   commercial?: { grossM2: number; carpetSqft: number; saleableSqft: number; shops: number; sharePct: number; ecsRequired: number };
 }

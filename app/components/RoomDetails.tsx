@@ -49,7 +49,7 @@ export default function RoomDetails({ layout, floor, roomId, onClose }: { layout
     if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const issues = layout.issues.filter((i) => i.rooms?.includes(room.id) && i.severity !== 'info');
-  const doorText = doors.map((d) => (d.main ? 'main double door' : d.kind === 'opening' ? 'open arch' : d.kind === 'double' ? 'double door' : `${ftIn(d.width)} door`));
+  const doorText = doors.map((d) => (d.main ? 'main double door' : d.kind === 'opening' ? 'open arch' : d.kind === 'double' ? 'double door' : d.kind === 'sliding' ? 'sliding door to the balcony' : `${ftIn(d.width)} door`));
 
   return (
     <div className="absolute bottom-3 left-3 w-72 rounded-xl border border-line bg-card/95 p-3.5 text-xs shadow-lg backdrop-blur" onPointerDown={(e) => e.stopPropagation()}>

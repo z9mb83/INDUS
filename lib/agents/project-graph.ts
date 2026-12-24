@@ -58,6 +58,7 @@ money {saleRate, buildRate, landRate, parkingPrice} in rupees per sq ft (parking
 rules {baseFsi, premiumFsi, maxHeight (m), maxCoverage (0-1), openSpacePct},
 suites {perTower (0, 2 or 4 duplex suites on the top two floors of each tower), carpet (sq ft over both levels), bhk},
 shops {on (shopping block at the road front), sharePct (commercial share of FSI, %), sizeFactor (bigger shops=1.5, smaller=0.7), anchor (supermarket sq ft, 0 = none), floors (1-3)},
+balcony {on (true/false), depth (ft, 3-8), deeper (+1 = deeper, -1 = shallower)},
 rooms: [{room ("master_bedroom" | "bedroom" | "living" | "kitchen" | "dining" | "bathroom"), size ("small" | "medium" | "large"), bhk (which flat type; 9 = the suites; leave out for all)}].
 Only include what the request clearly asks for. Numbers must be plain numbers.`;
 
@@ -186,6 +187,7 @@ async function explainNode(state: S, config: LangGraphRunnableConfig): Promise<P
     `Flats: ${a.flats.map((f) => `${f.built} × ${f.label} (wanted ${f.wanted})`).join(', ')}; total ${a.totalFlats}.`,
     `FSI used ${(a.proposedFsiM2 / a.landM2).toFixed(2)} of ${((a.permissibleFsiM2) / a.landM2).toFixed(2)}; coverage ${Math.round(a.coveragePct * 100)}%.`,
     `Parking ${a.ecsProvided} of ${a.ecsRequired} needed, ${a.basementLevels} basement level(s).`,
+    a.balconySqft ? `Balconies ${state.input!.balcony?.depth} ft deep, ${a.balconySqft.toLocaleString('en-IN')} sq ft in all, not counted in FSI (city rules differ).` : '',
     a.suites ? `Duplex suites: ${a.suites.count} of about ${a.suites.carpet} sq ft on the top two floors.` : '',
     a.commercial ? `Shopping block: ${a.commercial.shops} shops, ${Math.round(a.commercial.carpetSqft)} sq ft carpet, ${a.commercial.sharePct.toFixed(1)}% of the built area; shop sales ${fmtInr(t.money.shopRevenue)}.` : '',
     t.units?.length ? `Flat plans drawn: ${[...new Set(t.units.map((u) => u.label))].join(', ')}.` : '',

@@ -4,6 +4,7 @@ import { requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
 import { flatArrangements } from './flat';
 import { suiteArrangements } from './suite';
+import { addBalconies } from './balcony';
 import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type UnitPlan } from './types';
 
 /**
@@ -59,6 +60,7 @@ export interface Job {
   levels: number;
   open: ('N' | 'E' | 'S' | 'W')[]; // outside walls
   rooms: RoomRequest[];
+  balcony?: { depth: number; bhk: number }; // ft
 }
 
 /** The builder's room-size wishes ("bigger master bedroom in 3BHK") applied to a room list. */
@@ -75,19 +77,20 @@ function withWishes(rooms: RoomRequest[], bhk: number, input: ProjectInput): Roo
 export function unitJobs(layout: ProjectLayout, input: ProjectInput): Job[] {
   const jobs = new Map<string, Job>();
   const bhkOf = (typeId: string) => input.flats.find((f) => f.id === typeId)?.bhk ?? 2;
+  const balcony = (bhk: number) => input.balcony && { depth: input.balcony.depth, bhk };
   for (const t of layout.towers) {
     for (const f of t.plate.flats) {
       const entry = f.box.y === 0 ? 'S' : 'N';
       const key = unitKeyFor(f);
       const open = f.open ?? outerWall(f.box);
-      if (!jobs.has(key)) jobs.set(key, { key, label: f.label, carpet: f.carpet, box: f.box, entry, levels: 1, open, rooms: withWishes(flatRooms(bhkOf(f.typeId)), bhkOf(f.typeId), input) });
+      if (!jobs.has(key)) jobs.set(key, { key, label: f.label, carpet: f.carpet, box: f.box, entry, levels: 1, open, rooms: withWishes(flatRooms(bhkOf(f.typeId)), bhkOf(f.typeId), input), balcony: balcony(bhkOf(f.typeId)) });
     }
     t.suites?.lower.flats.forEach((f) => {
       if (f.typeId !== 'suite') return;
       const k = t.suites!.lower.flats.filter((x) => x.typeId === 'suite').indexOf(f);
       const entry = t.suites!.entries[k] ?? 'N';
       const key = unitKeyFor(f, entry);
-      if (!jobs.has(key)) jobs.set(key, { key, label: 'Duplex suite', carpet: f.carpet, box: f.box, entry, levels: 2, open: f.open ?? outerWall(f.box), rooms: withWishes(suiteRooms(input.suites?.bhk ?? 4), 9, input) });
+      if (!jobs.has(key)) jobs.set(key, { key, label: 'Duplex suite', carpet: f.carpet, box: f.box, entry, levels: 2, open: f.open ?? outerWall(f.box), rooms: withWishes(suiteRooms(input.suites?.bhk ?? 4), 9, input), balcony: balcony(input.suites?.bhk ?? 4) });
     });
   }
   return [...jobs.values()].sort((a, b) => b.carpet - a.carpet);
@@ -114,7 +117,9 @@ export function planUnit(job: Job, candidates = 120, watch?: Watch): UnitPlan {
   // Suites and larger flats have a planned scheme of their own; a few free candidates stay in the running for odd shapes.
   const given = job.levels > 1 ? suiteArrangements(cons) : flatArrangements(cons);
   const [plan] = solve(cons, 1, given.length ? 40 : candidates, watch, given);
-  return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, open: job.open, plan: { ...plan, site: [] } };
+  const side = job.open.find((s): s is 'N' | 'S' => s === 'N' || s === 'S');
+  const made = job.balcony && side ? addBalconies(plan, side, job.balcony.depth, job.balcony.bhk) : plan;
+  return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, open: job.open, plan: { ...made, site: [] } };
 }
 
 /** Unit plans for an option, reusing any already made (same key = same flat). */

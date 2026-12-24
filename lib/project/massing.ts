@@ -2,6 +2,7 @@ import type { Watch } from '../search';
 import { computeMoney } from './feasibility';
 import { DEEP_FLAT, FLAT_DEPTH, makePlate, makeSuiteFloors, type PlateFlat } from './plate';
 import { SHOP_FLOOR_H, SHOP_LOT_DEPTH, makeShopBlock, shopEcs, type ShopPlan } from './shops';
+import { balconyReach, balconySqft } from './balcony';
 import { ecsFor, fmtSqft, setbackFor } from './regs';
 import { SQFT_PER_M2, type AreaStatement, type Box, type Check, type ProjectInput, type ProjectLayout, type ShopBlock, type Tower } from './types';
 
@@ -137,6 +138,8 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
   const openReq = (rules.openSpacePct / 100) * landM2;
   const parkArea = amenities.park ? Math.max(openReq, 0.05 * landM2) : openReq;
   const clubM2 = amenities.clubhouse ? Math.min(1500, Math.max(300, 0.015 * landM2)) : 0;
+  // Towers keep room for the balconies on both long sides, so these stay off the fire road and out of the gaps.
+  const reach = balconyReach(input);
   const suitesN = input.suites?.perTower ?? 0;
   const shopsCfg = input.shops?.on ? input.shops : undefined;
   const shopTarget = shopsCfg ? (shopsCfg.sharePct / 100) * permM2 : 0;
@@ -220,7 +223,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
             continue;
           }
 
-          const fw = (p: { length: number; depth: number }) => (orient === 'along' ? [p.length, p.depth] : [p.depth, p.length]);
+          const fw = (p: { length: number; depth: number }) => (orient === 'along' ? [p.length, p.depth + 2 * reach] : [p.depth + 2 * reach, p.length]);
           const [rtw, rth] = fw(rep);
           const cap = zones.reduce((s2, z) => s2 + capacity(z, rtw, rth, g), 0);
           if (cap < 1) {
@@ -284,7 +287,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
           }
 
           const towers: Tower[] = plates.map((plate, t) => {
-            const [tw, th] = fw(plate);
+            const [tw, th] = orient === 'along' ? [plate.length, plate.depth] : [plate.depth, plate.length];
             const c = cells[t];
             const local = box(c.x + (c.w - tw) / 2, c.y + (c.h - th) / 2, tw, th);
             const wb = toWorld(local);
@@ -371,6 +374,8 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
           const clubFoot = club ? club.w * club.h : 0;
           const coverageM2 = footM2 + clubFoot + (shopLocal ? shopLocal.w * shopLocal.h : 0);
           const parkM2 = park.w * park.h;
+          const balcony = (bhk: number) => balconySqft(bhk, input);
+          const balconies = [...built.entries()].reduce((a, [id, n]) => a + n * balcony(types.get(id)!.bhk), 0) + suitesBuilt * balcony(input.suites?.bhk ?? 4);
           const areas: AreaStatement = {
             landM2,
             permissibleFsiM2: permM2,
@@ -393,10 +398,12 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
                 carpet: f.carpet,
                 wanted: tgt.byCount ? (f.count ?? 0) : Math.round((tgt.want.get(f.id) ?? 0) * (totalFlats - suitesBuilt)),
                 built: built.get(f.id) ?? 0,
+                ...(reach ? { balcony: balcony(f.bhk) } : {}),
               })),
-              ...(suitesN > 0 ? [{ typeId: 'suite', label: 'Duplex suite', carpet: suitesBuilt ? Math.round(suiteCarpet / suitesBuilt) : input.suites!.carpet, wanted: T * suitesN, built: suitesBuilt }] : []),
+              ...(suitesN > 0 ? [{ typeId: 'suite', label: 'Duplex suite', carpet: suitesBuilt ? Math.round(suiteCarpet / suitesBuilt) : input.suites!.carpet, wanted: T * suitesN, built: suitesBuilt, ...(reach ? { balcony: balcony(input.suites!.bhk) } : {}) }] : []),
             ],
             totalFlats,
+            ...(reach ? { balconySqft: balconies } : {}),
             ecsRequired,
             ecsProvided,
             ecsSurface: surfaceSpaces,
@@ -442,6 +449,12 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
             },
             { ok: levels <= rules.maxBasements, hard: true, label: 'Basement levels', detail: `${levels} of ${rules.maxBasements} allowed` },
           ];
+          if (reach)
+            checks.push({
+              ok: true,
+              label: 'Balconies',
+              detail: `${input.balcony!.depth} ft deep, ${balconies.toLocaleString('en-IN')} sq ft in all, clear of the fire road and the gaps between towers; not counted in FSI or coverage here, so confirm your city's rule`,
+            });
           if (shopsCfg) {
             const cap = rules.maxCommercialPct ?? 20;
             if (shopPlan) {
@@ -570,6 +583,9 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
 
   // Long, shallow towers can be too long for a small site: shorter ones with deeper flats may still fit.
   if (!out.length && flatDepth < DEEP_FLAT) return solveProject(input, limit, watch, DEEP_FLAT);
+  // A site too tight for balconies still gets a plan, and is told why they are missing.
+  if (!out.length && input.balcony)
+    return solveProject({ ...input, balcony: undefined }, limit, watch).map((l) => ({ ...l, checks: [...l.checks, { ok: false, label: 'Balconies', detail: `left out: towers with ${input.balcony!.depth} ft balconies do not fit this land` }] }));
 
   // Best first: compliant before non-compliant, then by score (on a tie, fewer notes and a closer flat mix); keep options that differ in towers × floors.
   const notes = (c: Candidate) => c.layout.checks.filter((k) => !k.ok).length;

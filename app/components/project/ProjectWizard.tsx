@@ -3,7 +3,7 @@
 import { NumberInput } from '../ui';
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Check, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
-import { DEFAULT_AMENITIES, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, DEFAULT_SUITES, FLAT_PRESETS, GENERIC_INDIA } from '@/lib/project/regs';
+import { DEFAULT_AMENITIES, DEFAULT_BALCONY, DEFAULT_FLATS, DEFAULT_MONEY, DEFAULT_SHOPS, DEFAULT_SUITES, FLAT_PRESETS, GENERIC_INDIA } from '@/lib/project/regs';
 import { M2_PER_ACRE, M_PER_FT, SQFT_PER_M2, type FlatType, type ParkingMode, type ProjectInput } from '@/lib/project/types';
 
 export interface ProjectSetup {
@@ -21,6 +21,7 @@ export const DEFAULT_PROJECT: ProjectSetup = {
     parking: 'stilt+basement',
     rules: GENERIC_INDIA,
     money: DEFAULT_MONEY,
+    balcony: DEFAULT_BALCONY,
   },
   unit: 'm',
   byCount: false,
@@ -56,7 +57,7 @@ export function setupSummary(s: ProjectSetup): string {
     .join(', ');
   const suites = i.suites?.perTower ? ` ${i.suites.perTower} duplex suites per tower of ${i.suites.carpet.toLocaleString('en-IN')} sq ft.` : '';
   const shops = i.shops?.on ? ` Shopping block, ${i.shops.sharePct}% of FSI, shops of ${i.shops.minShop}–${i.shops.maxShop} sq ft${i.shops.anchor ? ` and a ${i.shops.anchor.toLocaleString('en-IN')} sq ft anchor store` : ''}.` : '';
-  return `${acres.toFixed(2)} acres (${dims}), ${roads}. ${mix}.${suites}${shops}${i.floors ? ` ${i.floors} floors.` : ''}${i.towers ? ` ${i.towers} towers.` : ''} ${PARKING.find((p) => p[0] === i.parking)?.[1]} parking${am ? `; ${am}` : ''}. Sale rate ₹${i.money.saleRate.toLocaleString('en-IN')}/sq ft.${s.notes.trim() ? ` ${s.notes.trim()}` : ''}`;
+  return `${acres.toFixed(2)} acres (${dims}), ${roads}. ${mix}.${i.balcony ? ` Balconies ${i.balcony.depth} ft deep.` : ''}${suites}${shops}${i.floors ? ` ${i.floors} floors.` : ''}${i.towers ? ` ${i.towers} towers.` : ''} ${PARKING.find((p) => p[0] === i.parking)?.[1]} parking${am ? `; ${am}` : ''}. Sale rate ₹${i.money.saleRate.toLocaleString('en-IN')}/sq ft.${s.notes.trim() ? ` ${s.notes.trim()}` : ''}`;
 }
 
 export function Choice({ on, onClick, children, wide = false }: { on: boolean; onClick: () => void; children: ReactNode; wide?: boolean }) {
@@ -241,6 +242,20 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
               </button>
             )}
             {!value.byCount && <p className="text-xs text-ink-3">With shares, INDUS fits as many flats as the FSI allows in this mix.</p>}
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-ink-2">Balconies</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Choice on={!i.balcony} onClick={() => setIn({ balcony: undefined })}>
+                  None
+                </Choice>
+                {[4, 5, 6].map((d) => (
+                  <Choice key={d} on={i.balcony?.depth === d} onClick={() => setIn({ balcony: { depth: d } })}>
+                    {d} ft deep
+                  </Choice>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-3">One off the living room, and one off the master bedroom from 3BHK up. Kept outside carpet area and FSI, with their own building cost.</p>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <p className="mb-1.5 text-xs font-medium text-ink-2">Floors</p>
