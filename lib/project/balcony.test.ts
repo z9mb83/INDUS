@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Rect } from '../schema';
-import { plateToDxf, projectCsv } from '../export/project-dxf';
+import { plateToDxf, projectCsv, siteToDxf } from '../export/project-dxf';
 import { layoutToDxf } from '../export/dxf';
 import { interior } from '../solver/furniture';
 import { applyAdjust, describeAdjust, heuristicAdjust, keepAsked } from './adjust';
 import { balconySqft } from './balcony';
 import { solveProject } from './massing';
 import { DEFAULT_AMENITIES, DEFAULT_BALCONY, DEFAULT_FLATS, DEFAULT_MONEY, GENERIC_INDIA } from './regs';
-import { M_PER_FT, type Box, type ProjectInput } from './types';
-import { flatRooms, planUnit, planUnits, suiteRooms, type Job } from './units';
+import { M_PER_FT, type Box, type ProjectInput, type UnitPlan } from './types';
+import { flatRooms, planNextUnit, planUnit, planUnits, siteBalconies, suiteRooms, type Job } from './units';
 
 const base = (over: Partial<ProjectInput> = {}): ProjectInput => ({
   land: { width: 150, depth: 135, roads: [{ side: 'N', width: 18 }] },
@@ -148,8 +148,44 @@ describe('balconies in a project', () => {
     expect(layoutToDxf(units[0].plan, 0, 'mm')).toContain('BALCONY');
   });
 
+  it('stands them against their towers on the site, whichever way the tower is turned', () => {
+    const turned = new Set<boolean>();
+    for (const side of ['N', 'E'] as const) {
+      const asked = base({ land: { width: 150, depth: 135, roads: [{ side, width: 18 }] }, suites: { perTower: 2, bhk: 4, carpet: 2200, premiumPct: 15 } });
+      const l = solveProject(asked)[0];
+      const cache = new Map<string, UnitPlan>();
+      while (planNextUnit(l, asked, cache));
+      expect([...cache.keys()].sort()).toEqual(planUnits(l, asked, cache).map((u) => u.key).sort());
+      const d = 5 * M_PER_FT;
+      for (const t of l.towers) {
+        turned.add(t.rotated);
+        for (const level of ['typical', 'lower', 'upper'] as const) {
+          const all = siteBalconies(t, level, cache);
+          expect(all.length).toBeGreaterThan(0);
+          // Every ordinary flat keeps its balcony on both suite floors, not only on the floors below.
+          expect(all.length).toBeGreaterThanOrEqual((level === 'typical' ? t.plate : t.suites![level]).flats.filter((f) => f.typeId !== 'suite').length);
+          for (const b of all) {
+            // Off the long walls only, touching the tower, within the depth kept free and clear of everything else.
+            expect(t.rotated ? b.w : b.h).toBeCloseTo(d, 2);
+            expect(hits(b, t.box)).toBe(false);
+            expect(hits({ x: b.x - 0.1, y: b.y - 0.1, w: b.w + 0.2, h: b.h + 0.2 }, t.box)).toBe(true);
+            const r = reach(t, d);
+            expect(Math.min(b.x - r.x, b.y - r.y, r.x + r.w - b.x - b.w, r.y + r.h - b.y - b.h)).toBeGreaterThanOrEqual(-0.02);
+            for (const o of [...l.fireRoad, ...l.park]) expect(hits(b, o)).toBe(false);
+          }
+          all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(hits(a, b)).toBe(false)));
+        }
+      }
+      expect(siteToDxf(l, cache).split('P-BALCONY').length).toBeGreaterThan(siteToDxf(l).split('P-BALCONY').length + 8);
+    }
+    expect(turned.size).toBe(2);
+  });
+
   it('still plans a site too tight for them, and says so', () => {
-    const [l] = solveProject(base({ land: { width: 64, depth: 63, roads: [{ side: 'N', width: 12 }] } }));
+    const tight = base({ land: { width: 64, depth: 63, roads: [{ side: 'N', width: 12 }] } });
+    const [l] = solveProject(tight);
+    // Left out means left out of the flat plans too.
+    expect(planUnits(l, tight).some((u) => u.plan.floors.some((f) => f.balconies?.length))).toBe(false);
     const c = l.checks.find((x) => x.label === 'Balconies')!;
     expect(c.ok).toBe(false);
     expect(c.detail).toContain('left out');

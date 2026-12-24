@@ -4,7 +4,8 @@ import { useAccent } from '../mode/ModeToggle';
 
 import type { Ref } from 'react';
 import { floorsLabel, towerHomes } from '@/lib/project/massing';
-import type { Box, Plate, ProjectLayout, Tower } from '@/lib/project/types';
+import type { Box, Plate, ProjectLayout, Tower, UnitPlan } from '@/lib/project/types';
+import { siteBalconies } from '@/lib/project/units';
 
 /** Flat colours by bedrooms, shared with the floor plate view and the report. */
 export const FLAT_FILL = ['#e4ebf2', '#e4ebf2', '#e5ebe1', '#f3e7d4', '#eedfe8', '#e8e3d3', '#e8e3d3'];
@@ -62,12 +63,14 @@ export default function SitePlanView({
   placed,
   selected,
   onSelect,
+  units,
   ref,
 }: {
   layout: ProjectLayout;
   placed?: Set<string>;
   selected?: string | null;
   onSelect?: (towerId: string | null) => void;
+  units?: Map<string, UnitPlan>; // flat plans, for the balconies
   ref?: Ref<SVGSVGElement>;
 }) {
   const ACCENT = useAccent();
@@ -279,6 +282,9 @@ export default function SitePlanView({
             }}
           >
             <rect x={t.box.x + 0.8} y={t.box.y + 0.8} width={t.box.w} height={t.box.h} fill="#1a1f2e" opacity={0.08} />
+            {siteBalconies(t, 'typical', units).map((b, i) => (
+              <rect key={i} {...R(b)} fill="#d5e6e4" stroke="#4f7f80" strokeWidth={0.18} />
+            ))}
             <PlateInside t={t} />
             <rect {...R(t.box)} fill="none" stroke={selected === t.id ? ACCENT : INK} strokeWidth={selected === t.id ? 0.8 : 0.45} />
             <g>

@@ -5,7 +5,7 @@ import { solve } from '../solver/layout';
 import { flatArrangements } from './flat';
 import { suiteArrangements } from './suite';
 import { addBalconies } from './balcony';
-import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type UnitPlan } from './types';
+import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type Tower, type UnitPlan } from './types';
 
 /**
  * Unit plans: the rooms inside each flat type, drawn by the family-home planner on
@@ -77,7 +77,8 @@ function withWishes(rooms: RoomRequest[], bhk: number, input: ProjectInput): Roo
 export function unitJobs(layout: ProjectLayout, input: ProjectInput): Job[] {
   const jobs = new Map<string, Job>();
   const bhkOf = (typeId: string) => input.flats.find((f) => f.id === typeId)?.bhk ?? 2;
-  const balcony = (bhk: number) => input.balcony && { depth: input.balcony.depth, bhk };
+  // A site too tight for balconies was planned without them, so its flats are drawn without them too.
+  const balcony = (bhk: number) => input.balcony && layout.areas.balconySqft ? { depth: input.balcony.depth, bhk } : undefined;
   for (const t of layout.towers) {
     for (const f of t.plate.flats) {
       const entry = f.box.y === 0 ? 'S' : 'N';
@@ -133,6 +134,32 @@ export function planUnits(layout: ProjectLayout, input: ProjectInput, cache = ne
     cache.set(job.key, u);
     return u;
   });
+}
+
+/** Draw one flat that is not in the cache yet; false when all are there. Lets a screen draw them one at a time. */
+export function planNextUnit(layout: ProjectLayout, input: ProjectInput, cache: Map<string, UnitPlan>): boolean {
+  const job = unitJobs(layout, input).find((j) => !cache.has(j.key));
+  if (job) cache.set(job.key, planUnit(job, job.levels > 1 ? 200 : 120));
+  return !!job;
+}
+
+/** The balconies on one floor of a tower, taken from its flat plans, in the floor plate's own frame (m). */
+export function plateBalconies(t: Tower, level: 'typical' | 'lower' | 'upper', units?: Map<string, UnitPlan>): Box[] {
+  const flats = (level === 'typical' || !t.suites ? t.plate : t.suites[level]).flats;
+  const suites = flats.filter((f) => f.typeId === 'suite');
+  return flats.flatMap((f) => {
+    const u = units?.get(unitKeyFor(f, f.typeId === 'suite' ? t.suites?.entries[suites.indexOf(f)] : undefined));
+    return (u?.plan.floors[level === 'upper' && u.levels > 1 ? 1 : 0]?.balconies ?? []).map((b) => {
+      const h = b.h * M_PER_FT;
+      return { x: f.box.x + b.x * M_PER_FT, y: b.side === 'N' ? f.box.y - h : f.box.y + f.box.h, w: b.w * M_PER_FT, h };
+    });
+  });
+}
+
+/** The same balconies where they stand on the site. */
+export function siteBalconies(t: Tower, level: 'typical' | 'lower' | 'upper', units?: Map<string, UnitPlan>): Box[] {
+  const { x, y, w } = t.box;
+  return plateBalconies(t, level, units).map((b) => (t.rotated ? { x: x + w - b.y - b.h, y: y + b.x, w: b.h, h: b.w } : { ...b, x: x + b.x, y: y + b.y }));
 }
 
 /** Which unit plan a flat on a plate uses. */

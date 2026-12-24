@@ -1,9 +1,10 @@
 'use client';
 
-import type { Ref } from 'react';
+import { useMemo, type Ref } from 'react';
 import { floorsLabel } from '@/lib/project/massing';
-import type { Box, ProjectLayout } from '@/lib/project/types';
-import { BlockShape, depthOf, ease, fit, makeView, r2, scatter, Tree, turnSide, useClock, type Block, type Rect } from '../iso/engine';
+import type { Box, ProjectLayout, UnitPlan } from '@/lib/project/types';
+import { siteBalconies } from '@/lib/project/units';
+import { BlockShape, depthOf, ease, fit, makeView, r2, scatter, Tree, turnSide, useClock, type Block, type Rect, type View } from '../iso/engine';
 
 /**
  * The project in 3D, built live by the agent crews: the site agent lays the fire road and gate,
@@ -20,6 +21,7 @@ const STONE: Block['colors'] = ['#e7e0d3', '#d2c9b8', '#f2ede4'];
 const CLUB: Block['colors'] = ['#efe7da', '#dcd1bf', '#f6f1e8'];
 const CAR: Block['colors'] = ['#6f7c88', '#5d6873', '#8e9ba6'];
 const GLASS = '#9db3bd';
+const BALCONY: Block['colors'] = ['#eef6f5', '#d9e8e8', '#f7f0e2']; // glass railing round a pale floor
 const GOLD = '#b8914a';
 
 type CrewId = 'site' | 'landscape' | 'parking' | 'builder' | string; // tower crews are named by tower id
@@ -50,11 +52,12 @@ const TOWER_CREW = '#b4532a';
 const mid = (b: Box, z = 0): [number, number, number] => [b.x + b.w / 2, b.y + b.h / 2, z];
 const inset = (b: Box, d: number): Box => ({ x: b.x + d, y: b.y + d, w: Math.max(0.5, b.w - 2 * d), h: Math.max(0.5, b.h - 2 * d) });
 
-function build(l: ProjectLayout, onTower?: (id: string) => void, onShops?: () => void) {
+function build(l: ProjectLayout, view: View, units?: Map<string, UnitPlan>, onTower?: (id: string) => void, onShops?: () => void) {
   const flats: Flat[] = [];
   const blocks: Block[] = [];
   const tasks: Task[] = [];
   const trees: { x: number; y: number; start: number }[] = [];
+  const balconies: { d: number; b: Block }[] = []; // each with its place in the drawing order
   const clock: Record<string, number> = { site: 0, landscape: 0.3, parking: 0.5, builder: 1.4 };
   const work = (crew: CrewId, dur: number, at: [number, number, number], text: string) => {
     const start = clock[crew] ?? 0;
@@ -150,6 +153,18 @@ function build(l: ProjectLayout, onTower?: (id: string) => void, onShops?: () =>
     clock[tw.id] = 1.1 + ti * 0.25;
     const levels = tw.floors + (l.stilt ? 1 : 0);
     const suiteFrom = tw.suites ? levels - 2 : Infinity;
+    // Balconies are drawn just before their tower on the sides facing away, and just after it on the two you see.
+    const s = view.span(tw.box);
+    const place = (level: 'typical' | 'lower' | 'upper') =>
+      siteBalconies(tw, level, units).flatMap((r) => {
+        const b = view.span(r);
+        const deep = Math.min(r.w, r.h);
+        const near = b.w1 <= s.w0 + 0.05 || b.u0 >= s.u1 - 0.05;
+        // Of the far ones, only those at the two outer corners can show past the tower.
+        const peeks = b.w0 >= s.w1 - 0.05 ? b.u1 > s.u1 - deep : b.w0 < s.w0 + deep;
+        return near || peeks ? [{ r, d: depthOf(view, tw.box) + (near ? 0.5 : -0.5) }] : [];
+      });
+    const on = { typical: place('typical'), lower: tw.suites ? place('lower') : [], upper: tw.suites ? place('upper') : [] };
     for (let f = 0; f < levels; f++) {
       const stilt = l.stilt && f === 0;
       const suite = f >= suiteFrom;
@@ -168,6 +183,10 @@ function build(l: ProjectLayout, onTower?: (id: string) => void, onShops?: () =>
         onClick: onTower ? () => onTower(tw.id) : undefined,
         title: `${tw.label} · ${floorsLabel(tw.floors, l.stilt)} · click to look inside`,
       });
+      if (!stilt)
+        on[suite ? (f === suiteFrom ? 'lower' : 'upper') : 'typical'].forEach(({ r, d }, i) =>
+          balconies.push({ d, b: { key: `${tw.id}-${f}-b${i}`, r, z0: f * FH, z1: f * FH + 1.1, colors: BALCONY, start: start + per, grow: per, stroke: '#6f9194', onClick: onTower ? () => onTower(tw.id) : undefined } }),
+        );
       if (stilt) {
         // Columns at the corners, so the open stilt floor reads as one.
         const b = tw.box;
@@ -187,7 +206,7 @@ function build(l: ProjectLayout, onTower?: (id: string) => void, onShops?: () =>
   });
 
   const end = Math.max(...tasks.map((t) => t.end), 0) + 0.6;
-  return { flats, blocks, tasks, trees, end, maxH: most * FH + 3 };
+  return { flats, blocks, balconies, tasks, trees, end, maxH: most * FH + 3 };
 }
 
 export default function Site3D({
@@ -198,6 +217,7 @@ export default function Site3D({
   onDone,
   onTower,
   onShops,
+  units,
   ref,
 }: {
   layout: ProjectLayout;
@@ -207,18 +227,24 @@ export default function Site3D({
   onDone?: () => void;
   onTower?: (id: string) => void;
   onShops?: () => void;
+  units?: Map<string, UnitPlan>; // flat plans, for the balconies
   ref?: Ref<SVGSVGElement>;
 }) {
   const { W, D } = l.land;
-  const { flats, blocks, tasks, trees, end, maxH } = build(l, onTower, onShops);
-  const t = useClock(animate, runKey, end, onDone);
   const front = turnSide(l.roads[0]?.side ?? 'N', turn);
-  const view = makeView(W, D, front, 0.55, 0.95);
-  // Buildings, cars and trees in one back-to-front order, so a tree behind a tower stays behind it.
-  const items = [
-    ...blocks.map((b) => ({ d: depthOf(view, b.r), z: b.z0, b })),
-    ...trees.map((tr, i) => ({ d: depthOf(view, { x: tr.x - 1, y: tr.y - 1, w: 2, h: 2 }), z: 0, tr, i })),
-  ].sort((a, b) => a.d - b.d || a.z - b.z);
+  // Kept between frames of the build animation, so finished pieces are not drawn again.
+  const view = useMemo(() => makeView(W, D, front, 0.55, 0.95), [W, D, front]);
+  const { flats, tasks, end, maxH, items } = useMemo(() => {
+    const { blocks, balconies, trees, ...rest } = build(l, view, units, onTower, onShops);
+    // Buildings, cars and trees in one back-to-front order, so a tree behind a tower stays behind it.
+    const items = [
+      ...blocks.map((b) => ({ d: depthOf(view, b.r), z: b.z0, b })),
+      ...balconies.map(({ d, b }) => ({ d, z: b.z0, b })),
+      ...trees.map((tr, i) => ({ d: depthOf(view, { x: tr.x - 1, y: tr.y - 1, w: 2, h: 2 }), z: 0, tr, i })),
+    ].sort((a, b) => a.d - b.d || a.z - b.z);
+    return { ...rest, items };
+  }, [l, view, units, onTower, onShops]);
+  const t = useClock(animate, runKey, end, onDone);
   const roads = l.roads.map((r) => {
     const w = Math.min(r.width, 14);
     const pad = 10;

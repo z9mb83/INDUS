@@ -24,7 +24,7 @@ import SitePlanView from '../components/project/SitePlanView';
 import FloorPlateView, { type PlateLevel } from '../components/project/FloorPlateView';
 import ShopBlockView from '../components/project/ShopBlockView';
 import PlanView from '../components/PlanView';
-import { planUnits } from '@/lib/project/units';
+import { planNextUnit, planUnits } from '@/lib/project/units';
 import type { UnitPlan } from '@/lib/project/types';
 import FeasibilityPanel from '../components/project/FeasibilityPanel';
 import ProjectBuild from '../components/project/ProjectBuild';
@@ -216,12 +216,25 @@ export default function ProjectStudio() {
   const suiteTower = layout?.towers.find((t) => t.suites);
   // Unit plans: from the agents for the recommended option, otherwise drawn here when first needed.
   const needUnits = !!layout && view !== 'site' && !view.startsWith('shops');
+  const [drawn, setDrawn] = useState<ProjectLayout | null>(null); // the option whose flat plans are ready for the site views
   const unitCache = useMemo(() => new Map<string, UnitPlan>(), [version]);
   const units = useMemo(() => {
-    if (!layout || !version || !needUnits) return undefined;
+    if (!layout || !version || !(needUnits || layout.units || drawn === layout)) return undefined;
     const list = layout.units ?? planUnits(layout, version.input, unitCache);
     return new Map(list.map((u) => [u.key, u]));
-  }, [layout, version, needUnits, unitCache]);
+  }, [layout, version, needUnits, unitCache, drawn]);
+  // The site views show balconies, which come from the flat plans: draw those one at a time so the screen stays responsive.
+  const wantBalconies = view === 'site' && !building && !!layout?.areas.balconySqft && !layout.units && drawn !== layout;
+  useEffect(() => {
+    if (!wantBalconies || !layout || !version) return;
+    let timer = 0;
+    const step = () => {
+      if (planNextUnit(layout, version.input, unitCache)) timer = window.setTimeout(step, 40);
+      else setDrawn(layout);
+    };
+    timer = window.setTimeout(step, 400);
+    return () => window.clearTimeout(timer);
+  }, [wantBalconies, layout, version, unitCache]);
   /** The flat plans for a download, drawn now if this option's have not been opened yet. */
   const unitsNow = () => units ?? (layout && version ? new Map((layout.units ?? planUnits(layout, version.input, unitCache)).map((u) => [u.key, u])) : undefined);
   const unit = view.startsWith('unit:') ? units?.get(view.slice(5)) : undefined;
@@ -506,7 +519,7 @@ export default function ProjectStudio() {
                       items={[
                         { group: 'Report', label: 'Feasibility (CSV)', hint: 'Areas, flats, money', fn: async () => downloadText((await import('@/lib/export/project-dxf')).projectCsv(layout), `${base}-feasibility.csv`, 'text/csv') },
                         { label: 'Print / save as PDF', hint: 'This page', fn: () => window.print() },
-                        { group: 'CAD drawing (DXF, mm)', label: 'Site plan', hint: 'All towers', fn: async () => downloadText((await import('@/lib/export/project-dxf')).siteToDxf(layout), `${base}-site.dxf`, 'application/dxf') },
+                        { group: 'CAD drawing (DXF, mm)', label: 'Site plan', hint: 'All towers', fn: async () => downloadText((await import('@/lib/export/project-dxf')).siteToDxf(layout, unitsNow()), `${base}-site.dxf`, 'application/dxf') },
                         ...layout.towers
                           .filter((t) => plates.includes(t.id))
                           .map((t) => ({ label: `${t.label} typical floor`, hint: `${t.plate.flats.length} flats`, fn: async () => downloadText((await import('@/lib/export/project-dxf')).plateToDxf(t, 'typical', unitsNow()), `${base}-${t.id.toLowerCase()}-floor.dxf`, 'application/dxf') })),
@@ -635,7 +648,7 @@ export default function ProjectStudio() {
                     ) : dim === '3d' && (view === 'site' || !tower) ? (
                       <Site3D
                         ref={svgRef}
-                        layout={layout}
+                        layout={layout} units={units}
                         turn={turn}
                         animate={building}
                         runKey={build?.key}
@@ -658,7 +671,7 @@ export default function ProjectStudio() {
                     ) : view === 'site' || !tower ? (
                       <SitePlanView
                         ref={svgRef}
-                        layout={layout}
+                        layout={layout} units={units}
                         placed={building ? placed : undefined}
                         selected={selected}
                         onSelect={(id) => {

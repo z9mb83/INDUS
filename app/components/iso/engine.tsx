@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 /**
  * A small 3D drawing engine for INDUS: plan coordinates (x east, y south) in, an angled
@@ -129,8 +129,13 @@ export function sortBlocks(view: View, blocks: Block[]): Block[] {
   return [...blocks].sort((a, b) => depthOf(view, a.r) - depthOf(view, b.r) || a.z0 - b.z0);
 }
 
-/** One block as SVG, grown to where it is at time t (seconds; Infinity = finished). */
-export function BlockShape({ view, b, t }: { view: View; b: Block; t: number }) {
+/** Where a block is in its life: not there yet, growing, or finished. */
+const stage = (b: Block, t: number) => (t < (b.start ?? 0) ? -1 : t >= (b.start ?? 0) + (b.grow ?? 0) ? 1 : t);
+
+/** One block as SVG, grown to where it is at time t (seconds; Infinity = finished). Only drawn again while it grows. */
+export const BlockShape = memo(BlockShapeNow, (p, n) => p.view === n.view && p.b === n.b && stage(p.b, p.t) === stage(n.b, n.t));
+
+function BlockShapeNow({ view, b, t }: { view: View; b: Block; t: number }) {
   const k = b.grow ? ease((t - (b.start ?? 0)) / b.grow) : t >= (b.start ?? 0) ? 1 : 0;
   if (k <= 0) return null;
   const s = view.span(b.r);

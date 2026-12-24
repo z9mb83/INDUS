@@ -1,6 +1,6 @@
 import { floorsLabel, towerHomes } from '../project/massing';
-import { unitKeyFor } from '../project/units';
-import { M_PER_FT, SQFT_PER_M2, type Box, type ProjectLayout, type ShopBlock, type Tower, type UnitPlan } from '../project/types';
+import { plateBalconies, siteBalconies } from '../project/units';
+import { SQFT_PER_M2, type Box, type ProjectLayout, type ShopBlock, type Tower, type UnitPlan } from '../project/types';
 
 /**
  * DXF (R12, ASCII) of a project's site plan or a tower's typical floor, 1 unit = 1 mm,
@@ -50,7 +50,7 @@ class Dxf {
   }
 }
 
-export function siteToDxf(l: ProjectLayout): string {
+export function siteToDxf(l: ProjectLayout, units?: Map<string, UnitPlan>): string {
   const d = new Dxf(l.land.D);
   d.rect('P-LAND', { x: 0, y: 0, w: l.land.W, h: l.land.D });
   d.rect('P-SETBACK', { x: l.setback, y: l.setback, w: l.land.W - 2 * l.setback, h: l.land.D - 2 * l.setback });
@@ -76,6 +76,7 @@ export function siteToDxf(l: ProjectLayout): string {
     }
   for (const t of l.towers) {
     d.rect('P-TOWER', t.box);
+    for (const b of siteBalconies(t, 'typical', units)) d.rect('P-BALCONY', b);
     d.text(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2 - 1.2, 1.8, t.label.toUpperCase());
     d.text(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2 + 1.4, 1.2, `${floorsLabel(t.floors, l.stilt)} - ${towerHomes(t)} HOMES`);
   }
@@ -96,14 +97,9 @@ export function plateToDxf(t: Tower, level: 'typical' | 'lower' | 'upper' = 'typ
   const p = level === 'typical' || !t.suites ? t.plate : t.suites[level];
   const d = new Dxf(p.depth);
   d.rect('P-TOWER', { x: 0, y: 0, w: p.length, h: p.depth });
-  const suites = p.flats.filter((f) => f.typeId === 'suite');
+  for (const b of plateBalconies(t, level, units)) d.rect('P-BALCONY', b);
   for (const f of p.flats) {
     d.rect('P-FLAT', f.box);
-    const u = units?.get(unitKeyFor(f, f.typeId === 'suite' ? t.suites?.entries[suites.indexOf(f)] : undefined));
-    for (const b of u?.plan.floors[level === 'upper' ? 1 : 0]?.balconies ?? []) {
-      const h = b.h * M_PER_FT;
-      d.rect('P-BALCONY', { x: f.box.x + b.x * M_PER_FT, y: b.side === 'N' ? f.box.y - h : f.box.y + f.box.h, w: b.w * M_PER_FT, h });
-    }
     d.text(f.box.x + f.box.w / 2, f.box.y + f.box.h / 2 - 0.5, 0.8, f.label);
     d.text(f.box.x + f.box.w / 2, f.box.y + f.box.h / 2 + 0.7, 0.55, `${f.carpet} SQ FT CARPET`);
   }
