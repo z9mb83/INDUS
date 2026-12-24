@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_BALCONY, DEFAULT_SHOPS, DEFAULT_SUITES } from './regs';
+import { BALCONY_OVER, DEFAULT_BALCONY, DEFAULT_SHOPS, DEFAULT_SUITES } from './regs';
 import { ParkingMode, type ProjectInput } from './types';
 
 /** A change to a project, from a refine message or the brief's notes. Every field optional. */
@@ -29,7 +29,7 @@ export const ProjectAdjust = z.object({
     .object({ on: z.boolean(), sharePct: z.number().min(0).max(40), sizeFactor: z.number().min(0.3).max(3), anchor: z.number().min(0).max(60000), floors: z.number().int().min(1).max(3) })
     .partial()
     .optional(),
-  balcony: z.object({ on: z.boolean(), depth: z.number().min(3).max(8), deeper: z.number().min(-3).max(3) }).partial().optional(), // depth in ft
+  balcony: z.object({ on: z.boolean(), depth: z.number().min(3).max(8), deeper: z.number().min(-3).max(3), over: z.number().min(0).max(2) }).partial().optional(), // depth in ft; over = m over the setback
   rooms: z.array(z.object({ bhk: z.number().int().min(0).max(9).optional(), room: z.enum(['master_bedroom', 'bedroom', 'living', 'kitchen', 'dining', 'bathroom']), size: z.enum(['small', 'medium', 'large']) })).optional(),
 });
 export type ProjectAdjust = z.infer<typeof ProjectAdjust>;
@@ -111,6 +111,18 @@ export function heuristicAdjust(text: string): ProjectAdjust {
 
   if (/\bbalcon(?:y|ies)\b/.test(t)) {
     const b: NonNullable<ProjectAdjust['balcony']> = {};
+    // "let balconies hang over the setback", "balconies 1.2 m into the setback", "keep balconies out of the setback"
+    const s = t.match(/balcon(?:y|ies)(?:[^.;]|\.(?=\d))*?setbacks?|setbacks?(?:[^.;]|\.(?=\d))*?balcon(?:y|ies)/);
+    if (s) {
+      const before = t.slice(Math.max(0, s.index! - 24), s.index!).split(/[.,;]/).pop()!;
+      const after = s[0] + t.slice(s.index! + s[0].length).split(/[;,]|\.(?!\d)/)[0].slice(0, 24);
+      const from = before + after;
+      const far = after.match(/(\d+(?:\.\d+)?)\s*(-?\s*(?:ft|feet|foot|')|m\b|met(?:er|re)s?)/);
+      if (/\b(no|not|don't|dont|never|without|stop|out of|off|inside|within|clear of)\b/.test(from.replace(far?.[0] ?? '', ''))) b.over = 0;
+      else if (/\b(over|into|in|onto|above|beyond|past|allow|let|use)\b/.test(from)) b.over = Math.min(2, far ? Math.round(Number(far[1]) * (/^m/.test(far[2].trim()) ? 1 : 0.3048) * 100) / 100 : BALCONY_OVER);
+      // What is left may still ask for the balconies themselves ("add 6 ft balconies over the setback").
+      t = t.replace(after, /\b(no|without)\s+$/.test(before) ? ' ' : ' balconies ');
+    }
     // "6 ft balconies", "balconies 1.5 m deep"
     const d = t.match(/(\d+(?:\.\d+)?)\s*(-?\s*(?:ft|feet|foot|')|m\b|met(?:er|re)s?)[^.,;\d]{0,14}balcon(?:y|ies)|balcon(?:y|ies)[^.,;\d]{0,20}(\d+(?:\.\d+)?)\s*(-?\s*(?:ft|feet|foot|')|m\b|met(?:er|re)s?)/);
     if (/\b(no|remove|drop|without|delete)\s+(?:(?:the|any|all)\s+)*balcon/.test(t)) b.on = false;
@@ -250,8 +262,10 @@ export function applyAdjust(input: ProjectInput, a: ProjectAdjust, towersNow?: n
   }
   if (a.balcony && Object.keys(a.balcony).length) {
     const now = next.balcony?.depth ?? DEFAULT_BALCONY.depth;
+    if (a.balcony.over !== undefined) next.rules.balconyOver = a.balcony.over;
     if (a.balcony.on === false) delete next.balcony;
-    else next.balcony = { depth: Math.max(3, Math.min(8, a.balcony.depth ?? now + (a.balcony.deeper ?? 0))) };
+    // Keeping them out of the setback does not by itself ask for balconies; letting them over it does.
+    else if (next.balcony || a.balcony.on || a.balcony.depth || a.balcony.deeper || a.balcony.over) next.balcony = { depth: Math.max(3, Math.min(8, a.balcony.depth ?? now + (a.balcony.deeper ?? 0))) };
   }
   if (a.rooms?.length) next.unitRooms = [...(next.unitRooms ?? []), ...a.rooms].slice(-12);
   return next;
@@ -287,7 +301,10 @@ export function describeAdjust(a: ProjectAdjust): string[] {
     }
   }
   if (a.balcony && Object.keys(a.balcony).length)
-    out.push(a.balcony.on === false ? 'no balconies' : a.balcony.depth ? `balconies ${a.balcony.depth} ft deep` : a.balcony.deeper ? `${a.balcony.deeper > 0 ? 'deeper' : 'shallower'} balconies` : 'balconies');
+    out.push(
+      (a.balcony.on === false ? 'no balconies' : a.balcony.depth ? `balconies ${a.balcony.depth} ft deep` : a.balcony.deeper ? `${a.balcony.deeper > 0 ? 'deeper' : 'shallower'} balconies` : 'balconies') +
+        (a.balcony.over === undefined || a.balcony.on === false ? '' : a.balcony.over ? (a.balcony.over < BALCONY_OVER ? ` up to ${a.balcony.over} m over the setback` : ' allowed over the setback') : ' kept out of the setback'),
+    );
   const ROOM = { master_bedroom: 'master bedroom', bedroom: 'bedrooms', living: 'living room', kitchen: 'kitchen', dining: 'dining', bathroom: 'bathrooms' } as const;
   for (const r of a.rooms ?? []) out.push(`${r.size === 'large' ? 'bigger' : r.size === 'small' ? 'smaller' : 'normal'} ${ROOM[r.room]}${r.bhk === 9 ? ' in the suites' : r.bhk !== undefined ? ` in ${r.bhk}BHK` : ''}`);
   return out;

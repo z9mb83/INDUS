@@ -31,6 +31,7 @@ export const ProjectRules = z.object({
   floorHeight: z.number().min(2.8).max(4.5), // m, floor to floor
   /** [height up to (m), setback on every side (m)], ascending. NBC 2016 Part 4 table. */
   setbacks: z.array(z.tuple([z.number(), z.number()])).min(1),
+  balconyOver: z.number().min(0).max(2).optional(), // m, how far balconies may hang over the setback; left out = not at all
   minTowerGap: z.number().min(3).max(30), // m, never closer than this
   fireRoad: z.number().min(3.5).max(12), // m, fire tender road width
   openSpacePct: z.number().min(0).max(40), // recreational open space on the ground, % of land

@@ -28,6 +28,7 @@ const STRATEGY_TEXT: Record<Strategy, string> = {
 const ECS_SURFACE_W = 2.5; // m of kerb per surface car space
 const ECS_BASEMENT_M2 = 32; // m² per car in a basement, aisles and ramps included
 const ECS_STILT_M2 = 30;
+const PARK_STRIP = 3; // open strip between the park and the towers
 const ENTRY_GAP = 6; // internal road between the entry strip and the towers
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -155,6 +156,8 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
     const H = F * fh + (stilt ? fh : 0);
     const s = setbackFor(H, rules);
     const m = Math.max(s, rules.fireRoad);
+    // Where the city lets balconies hang over the setback, the fire road moves out by as much, if the setback is deep enough for both.
+    const over = Math.max(0, Math.min(reach, rules.balconyOver ?? 0, m - rules.fireRoad));
     const B = box(m, m, L - 2 * m, Dp - 2 * m);
     if (B.w < 15 || B.h < 25) {
       watch?.skip('setbacks leave too little land');
@@ -207,20 +210,38 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
           if (strat === 'back') {
             const pd = Math.min(R.h * 0.6, parkArea / R.w);
             park = box(R.x, R.y + R.h - pd, R.w, pd);
-            zones = [box(R.x, R.y, R.w, R.h - pd - 3)];
+            zones = [box(R.x, R.y, R.w, R.h - pd - PARK_STRIP)];
           } else if (strat === 'middle') {
             const pd = Math.min(R.h * 0.5, parkArea / R.w);
-            const zh = (R.h - pd - 6) / 2;
-            park = box(R.x, R.y + zh + 3, R.w, pd);
-            zones = [box(R.x, R.y, R.w, zh), box(R.x, R.y + zh + pd + 6, R.w, zh)];
+            const zh = (R.h - pd - 2 * PARK_STRIP) / 2;
+            park = box(R.x, R.y + zh + PARK_STRIP, R.w, pd);
+            zones = [box(R.x, R.y, R.w, zh), box(R.x, R.y + zh + pd + 2 * PARK_STRIP, R.w, zh)];
           } else {
             const pw = Math.min(R.w * 0.5, parkArea / R.h);
             park = box(R.x + R.w - pw, R.y, pw, R.h);
-            zones = [box(R.x, R.y, R.w - pw - 3, R.h)];
+            zones = [box(R.x, R.y, R.w - pw - PARK_STRIP, R.h)];
           }
           if (zones.some((z) => z.w <= 0 || z.h <= 0)) {
             watch?.skip('park leaves no room for towers');
             continue;
+          }
+
+          // Balconies may hang over the strip kept beside the park and, where allowed, over the setback; never over the
+          // entry road. The zone grows only on the sides the balconies are on, by no more than they reach, so the
+          // tower itself stays inside it.
+          if (reach) {
+            const strip = Math.min(reach, PARK_STRIP - 1);
+            const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+            zones = zones.map((z) => {
+              if (orient === 'across') {
+                const lo = near(z.x, B.x) ? over : 0;
+                const hi = near(z.x + z.w, B.x + B.w) ? over : near(z.x + z.w + PARK_STRIP, park.x) ? strip : 0;
+                return box(z.x - lo, z.y, z.w + lo + hi, z.h);
+              }
+              const lo = near(z.y - PARK_STRIP, park.y + park.h) ? strip : 0;
+              const hi = near(z.y + z.h, B.y + B.h) ? over : near(z.y + z.h + PARK_STRIP, park.y) ? strip : 0;
+              return box(z.x, z.y - lo, z.w, z.h + lo + hi);
+            });
           }
 
           const fw = (p: { length: number; depth: number }) => (orient === 'along' ? [p.length, p.depth + 2 * reach] : [p.depth + 2 * reach, p.length]);
@@ -340,8 +361,10 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
 
           // Fire road: a loop hugging the buildable area.
           const fr = rules.fireRoad;
-          const ringH = B.y + B.h - top;
-          const ring = [box(B.x - fr, top - fr, B.w + 2 * fr, fr), box(B.x - fr, B.y + B.h, B.w + 2 * fr, fr), box(B.x - fr, top, fr, ringH), box(B.x + B.w, top, fr, ringH)];
+          const ringH = B.y + B.h + over - top;
+          const rx = B.x - over;
+          const rw = B.w + 2 * over;
+          const ring = [box(rx - fr, top - fr, rw + 2 * fr, fr), box(rx - fr, top + ringH, rw + 2 * fr, fr), box(rx - fr, top, fr, ringH), box(rx + rw, top, fr, ringH)];
 
           // Flats built, parking.
           const built = new Map<string, number>();
@@ -453,7 +476,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flat
             checks.push({
               ok: true,
               label: 'Balconies',
-              detail: `${input.balcony!.depth} ft deep, ${balconies.toLocaleString('en-IN')} sq ft in all, clear of the fire road and the gaps between towers; not counted in FSI or coverage here, so confirm your city's rule`,
+              detail: `${input.balcony!.depth} ft deep, ${balconies.toLocaleString('en-IN')} sq ft in all, clear of the fire road and the gaps between towers${rules.balconyOver ? (over ? `, hanging up to ${r2(over)} m over the setback` : ', and of the setback, which has no room to spare beside the fire road') : ''}; not counted in FSI or coverage here, so confirm your city's rule`,
             });
           if (shopsCfg) {
             const cap = rules.maxCommercialPct ?? 20;

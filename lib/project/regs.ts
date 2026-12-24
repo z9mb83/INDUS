@@ -26,6 +26,7 @@ export const GENERIC_INDIA: ProjectRules = {
     [50, 14],
     [9999, 16],
   ],
+  balconyOver: 0,
   minTowerGap: 6,
   fireRoad: 6,
   openSpacePct: 10,
@@ -46,6 +47,9 @@ export const GENERIC_INDIA: ProjectRules = {
 /** Suites are off unless the builder asks; these are the values offered when they switch them on. */
 export const DEFAULT_SUITES: Suites = { perTower: 0, carpet: 4000, bhk: 4, premiumPct: 20 };
 export const DEFAULT_SHOPS: Shops = { on: false, sharePct: 10, minShop: 300, maxShop: 800, anchor: 8000, floors: 3, saleRate: 15000, buildRate: 3200 };
+
+/** "Let balconies hang over the setback" with no distance given: the whole balcony, up to the most the rule takes (m). */
+export const BALCONY_OVER = 2;
 
 /** Balcony depth offered for new projects, ft. */
 export const DEFAULT_BALCONY = { depth: 5 };

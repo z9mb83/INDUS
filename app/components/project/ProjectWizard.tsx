@@ -254,7 +254,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
                   </Choice>
                 ))}
               </div>
-              <p className="mt-1.5 text-xs text-ink-3">One off the living room, and one off the master bedroom from 3BHK up. Kept outside carpet area and FSI, with their own building cost.</p>
+              <p className="mt-1.5 text-xs text-ink-3">One off the living room, and one off the master bedroom from 3BHK up. Kept outside carpet area and FSI, with their own building cost. If your city lets them hang over the setback, set how far in the Rules step.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -421,6 +421,7 @@ export default function ProjectWizard({ value, onChange, onGenerate, onCancel, e
               <Field label="Visitor parking" suffix="%" value={i.rules.visitorPct} max={30} onChange={(n) => setIn({ rules: { ...i.rules, visitorPct: n } })} />
               <Field label="Basements up to" value={i.rules.maxBasements} max={5} onChange={(n) => setIn({ rules: { ...i.rules, maxBasements: Math.round(n) } })} />
               <Field label="Gap between towers ≥" suffix="m" value={i.rules.minTowerGap} min={3} max={30} onChange={(n) => setIn({ rules: { ...i.rules, minTowerGap: n } })} />
+              <Field label="Balcony over setback" suffix="m" value={i.rules.balconyOver ?? 0} max={2} step={0.1} onChange={(n) => setIn({ rules: { ...i.rules, balconyOver: n } })} />
               <Field label="Fire road" suffix="m" value={i.rules.fireRoad} min={3.5} max={12} step={0.5} onChange={(n) => setIn({ rules: { ...i.rules, fireRoad: n } })} />
               <Field label="Built-up ÷ carpet" value={i.rules.wallFactor} min={1} max={1.5} step={0.01} onChange={(n) => setIn({ rules: { ...i.rules, wallFactor: n } })} />
               <Field label="Saleable ÷ carpet" value={i.rules.superFactor} min={1} max={1.8} step={0.01} onChange={(n) => setIn({ rules: { ...i.rules, superFactor: n } })} />

@@ -85,6 +85,48 @@ describe('balconies in a project', () => {
     }
   });
 
+  it('lets them hang over the setback only when the city allows it, with the fire road still clear', () => {
+    const d = 5 * M_PER_FT;
+    const off = (l: (typeof layouts)[0]) => Math.min(...l.towers.map((t) => reach(t, d)).flatMap((b) => [b.x, b.y, l.land.W - b.x - b.w, l.land.D - b.y - b.h]));
+    let used = 0;
+    for (const side of ['N', 'E', 'S', 'W'] as const)
+      for (const [width, depth] of [[100, 101], [45, 140], [150, 135]]) {
+        const land = { width, depth, roads: [{ side, width: 18 }] };
+        for (const l of solveProject(base({ land }))) expect(off(l)).toBeGreaterThanOrEqual(l.setback - 0.05);
+        for (const l of solveProject(base({ land, rules: { ...GENERIC_INDIA, balconyOver: 1.2 } }))) {
+          // Towers stay inside the setback line; balconies pass it by 1.2 m at most.
+          for (const t of l.towers) expect(Math.min(t.box.x, t.box.y, l.land.W - t.box.x - t.box.w, l.land.D - t.box.y - t.box.h)).toBeGreaterThanOrEqual(l.setback - 0.05);
+          expect(off(l)).toBeGreaterThanOrEqual(l.setback - 1.25);
+          if (off(l) < l.setback - 0.1) used++;
+          for (const o of l.fireRoad) {
+            for (const t of l.towers) expect(hits(reach(t, d), o)).toBe(false);
+            expect(Math.min(o.x, o.y, l.land.W - o.x - o.w, l.land.D - o.y - o.h)).toBeGreaterThanOrEqual(-0.01);
+            expect(Math.min(o.w, o.h)).toBeCloseTo(GENERIC_INDIA.fireRoad, 1);
+          }
+          const boxes = l.towers.map((t) => reach(t, d));
+          boxes.forEach((a, i) =>
+            boxes.slice(i + 1).forEach((b) => expect(Math.hypot(Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w)), Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h)))).toBeGreaterThanOrEqual(l.setback - 0.05)),
+          );
+        }
+      }
+    expect(used).toBeGreaterThan(0);
+  });
+
+  it('wins back flats on a narrow site when allowed over the setback', () => {
+    const at = (balconyOver: number) => solveProject(base({ land: { width: 45, depth: 140, roads: [{ side: 'N', width: 12 }] }, rules: { ...GENERIC_INDIA, balconyOver } }))[0];
+    expect(at(2).areas.totalFlats).toBeGreaterThan(at(0).areas.totalFlats);
+    expect(at(2).checks.find((c) => c.label === 'Balconies')!.detail).toContain('over the setback');
+    expect(at(0).checks.find((c) => c.label === 'Balconies')!.detail).not.toContain('setback');
+  });
+
+  it('does not cost a compact site its flats', () => {
+    // The tower stands between the entry road and the park here: the balconies use part of the strip beside the park.
+    const at = (over: Partial<ProjectInput>) => solveProject(base({ land: { width: 100, depth: 101, roads: [{ side: 'N', width: 12 }] }, ...over }))[0];
+    const l = at({});
+    expect(l.areas.totalFlats).toBe(at({ balcony: undefined }).areas.totalFlats);
+    for (const t of l.towers) for (const o of [...l.park, ...l.fireRoad]) expect(hits(reach(t, 5 * M_PER_FT + 0.9), { ...o })).toBe(false);
+  });
+
   it('counts them apart from carpet and FSI, with their own cost', () => {
     const a = layouts[0].areas;
     expect(a.balconySqft).toBe(a.flats.reduce((s, f) => s + f.built * f.balcony!, 0));
@@ -107,8 +149,7 @@ describe('balconies in a project', () => {
   });
 
   it('still plans a site too tight for them, and says so', () => {
-    const amenities = { clubhouse: false, pool: false, park: false, play: false, jogging: false };
-    const [l] = solveProject(base({ land: { width: 42, depth: 77, roads: [{ side: 'N', width: 12 }] }, amenities, floors: 4, balcony: { depth: 8 } }));
+    const [l] = solveProject(base({ land: { width: 64, depth: 63, roads: [{ side: 'N', width: 12 }] } }));
     const c = l.checks.find((x) => x.label === 'Balconies')!;
     expect(c.ok).toBe(false);
     expect(c.detail).toContain('left out');
@@ -129,6 +170,25 @@ describe('asking for balconies', () => {
     expect(read('bigger balconies')).toBe(6);
     expect(read('smaller balconies')).toBe(4);
     expect(read('one more tower')).toBe(5);
+  });
+  it('reads the setback rule apart from the depth', () => {
+    const both = (t: string, from = base()) => {
+      const n = applyAdjust(from, heuristicAdjust(t));
+      return [n.balcony?.depth, n.rules.balconyOver];
+    };
+    const none = base({ balcony: undefined });
+    expect(both('let balconies hang over the setback')).toEqual([5, 2]);
+    expect(both('Balconies over the setback', none)).toEqual([5, 2]);
+    expect(both('balconies can go 1.2 m into the setback')).toEqual([5, 1.2]);
+    expect(both('add 6 ft balconies over the setback by 1 m', none)).toEqual([6, 1]);
+    expect(both('balconies over the setback by up to 4 ft')).toEqual([5, 1.22]);
+    expect(both('no pool, balconies over the setback')).toEqual([5, 2]);
+    const on = base({ rules: { ...GENERIC_INDIA, balconyOver: 1.5 } });
+    expect(both('keep the balconies out of the setback', on)).toEqual([5, 0]);
+    expect(both('no balconies over the setback', on)).toEqual([5, 0]);
+    expect(both('keep the balconies inside the setback', none)).toEqual([undefined, 0]);
+    expect(both('6 ft balconies', on)).toEqual([6, 1.5]);
+    expect(describeAdjust(heuristicAdjust('let balconies hang over the setback'))).toEqual(['balconies allowed over the setback']);
   });
   it('reads nothing else into them, and drops a model’s guess', () => {
     expect(Object.keys(heuristicAdjust('add balconies'))).toEqual(['balcony']);
