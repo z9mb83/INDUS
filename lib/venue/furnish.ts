@@ -5,6 +5,7 @@ import { NOUN } from './explain';
 import { layoutVenue, type FlowCheck, type VenueLayout, type VenueZone } from './layout';
 import { BAY, BIKE, inPlacementOrder, isDrawn, LINE_ZONES, parkingPlan, planProgram, zoneFor, type Program } from './program';
 import type { VenueBrief, ZoneType } from './types';
+import { ASSEMBLY, firePlan, hasFireStair, stairWidth } from './stairs';
 
 /**
  * The equipment, seating and parking agents (docs/phase-3-hospitality-plan.md, 3a.7 to 3a.9).
@@ -577,6 +578,30 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     const what = L.upper.kind === 'mezzanine' ? 'mezzanine' : 'first floor';
     add('upper_floor', `Seats on the ${what}`, upstairs > 0 && zonesOf('stair').length > 1, `${upstairs} seats on the ${what}, up the stair by the entrance${b.site.lift ? ', with a lift beside it' : ''}.`, zonesOf('stair').length > 1 ? `No tables fit on the ${what}.` : `The ${what} has no stair.`);
   }
+  if (L.upper?.kind === 'first' && asked > 0) {
+    // Fire exits from the first floor (see stairs.ts for the rule).
+    const staff = b.kitchen.staffPerShift;
+    const people = placedSeats + pd + staff;
+    const two = hasFireStair(b);
+    const own = zonesOf('stair').find((z) => z.floor);
+    const fire = zonesOf('fire_stair').find((z) => z.floor);
+    const door = zonesOf('fire_exit').find((z) => z.floor);
+    const size = firePlan(b, L.building.h);
+    const wide = stairWidth(asked + staff);
+    let no = '';
+    if (!two) {
+      const most = ASSEMBLY - 1 - staff - pd;
+      no = `${placedSeats + pd} guests and ${staff} staff with one stair, drawn smaller than a fire exit needs. India's building code (NBC 2016) asks for two stairs, each at least ${stairWidth(people) > 5 ? 6.5 : 5} ft wide, where 50 or more people gather. ${most >= 12 ? `Planning ${most} seats or fewer also stays under that.` : ''}`.trim();
+    } else if (!own || !fire || !door || own.w < size.guest.w - 0.3 || own.h < size.guest.len - 0.3 || fire.h < size.fire.len - 0.3) no = 'Two full-size stairs do not fit in this space.';
+    else if (stairWidth(people) > wide) no = `${people} people need stairs 6.5 ft wide.`;
+    else if (!zonesOf('dining').some((z) => z.floor && z.x < door.x + door.w + 0.2 && z.x + z.w > door.x - 0.2 && z.y < door.y + door.h + 0.2 && z.y + z.h > door.y - 0.2 && Math.min(z.w, z.h) >= 3)) no = 'The fire stair cannot be reached from the dining room upstairs.';
+    else {
+      const apart = Math.hypot(own.x + own.w / 2 - (door.x + door.w / 2), own.y + own.h - (door.y + door.h / 2));
+      const least = Math.hypot(L.upper.rect.w, L.upper.rect.h) / 2;
+      if (apart < least) no = `The two stairs are ${Math.round(apart)} ft apart upstairs; they should be at least ${Math.round(least)} ft apart, so one fire cannot block both.`;
+    }
+    add('fire_exits', 'Fire exits from the first floor', two ? !no : people < ASSEMBLY, two ? `Two stairs, each ${wide > 5 ? 6.5 : 5} ft wide and far apart; the fire stair has its own way out to the road. The fire department still has to approve it.` : `Under ${ASSEMBLY} people in the building, so India's building code (NBC 2016) does not ask for a second stair. The local fire department may, and the one stair is drawn small: an architect should size it.`, no);
+  }
   if (b.site.kind === 'plot') {
     const min = pr.parking.carsMin;
     if (b.guests.parking.on) add('parking', 'Parking as asked', !parkReason, `${cars} car and ${bikes} two-wheeler bays.`, parkReason ?? '');
@@ -623,7 +648,8 @@ function planFor(b: VenueBrief): VenuePlan {
   const full = planAsAsked(b);
   const goal = seatGoal(b);
   const parking = parkingGoal(b);
-  if (!seatsGuests(b) || full.program.seats >= goal) return full;
+  // (Two full-size stairs take so much floor that a plan with enough seats can still squeeze its rooms: keep looking then.)
+  if (!seatsGuests(b) || (full.program.seats >= goal && !(hasFireStair(b) && faults(full)))) return full;
 
   const take = (steps: CompactStep[]): VenuePlan => {
     let brief = b;
@@ -635,13 +661,15 @@ function planFor(b: VenueBrief): VenuePlan {
       brief = next;
     }
     if (said.has('upstairs') && said.has('rooms')) {
-      said.set('upstairs', 'one room on the first floor is both office and staff room, up the same stair as the guests');
+      said.set('upstairs', `one room on the first floor is both office and staff room${b.site.fireStairs ? '' : ', up the same stair as the guests'}`);
       said.delete('rooms');
     }
     return { ...planAsAsked(brief, { mergeRooms: steps.some((s) => s.mergeRooms), staffUp: steps.some((s) => s.staffUp) }), gaveUp: [...said.values()] };
   };
   // Seats up to the goal come first, then a plan with nothing failing.
-  const faults = (p: VenuePlan) => p.furnished.unplaced.length + [...p.layout.checks, ...p.furnished.checks].filter((c) => !c.ok && c.id !== 'seat_target' && c.id !== 'parking').length;
+  function faults(p: VenuePlan): number {
+    return p.furnished.unplaced.length + [...p.layout.checks, ...p.furnished.checks].filter((c) => !c.ok && c.id !== 'seat_target' && c.id !== 'parking' && (c.id !== 'fire_exits' || b.site.fireStairs)).length;
+  }
   const better = (p: VenuePlan, q: VenuePlan) => Math.min(p.program.seats, goal) - Math.min(q.program.seats, goal) || faults(q) - faults(p);
   const search = (all: CompactStep[]): VenuePlan => {
     let best = full;

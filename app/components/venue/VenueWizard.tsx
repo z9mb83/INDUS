@@ -247,6 +247,11 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
                     Lift <YesNo value={site.lift} onChange={(lift) => set('site', { lift })} />
                   </div>
                 )}
+                {site.floors === 'G+1' && (
+                  <div className="mt-2 flex items-center gap-2 text-xs text-ink-2">
+                    Second stair (fire exit) <YesNo value={site.fireStairs} onChange={(fireStairs) => set('site', { fireStairs })} />
+                  </div>
+                )}
               </div>
               <div>
                 <Label>Ceiling height</Label>

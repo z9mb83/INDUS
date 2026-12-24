@@ -12,6 +12,7 @@ import PlanCanvas from '../components/PlanCanvas';
 import { planVenue } from '@/lib/venue/furnish';
 import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjust, readBrief } from '@/lib/venue/adjust';
 import { explainVenue, gaveUpText, venueProblems } from '@/lib/venue/explain';
+import { fireChoice } from '@/lib/venue/fire';
 import { menuChoice } from '@/lib/venue/menu';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
@@ -60,6 +61,8 @@ export default function VenueStudio() {
   const gaveUp = useMemo(() => (venue ? gaveUpText(venue) : null), [venue]);
   // When the menu was shrunk to fit seats, or kept at their cost, what the other choice would give.
   const choice = useMemo(() => (venue ? menuChoice(brief, venue) : null), [venue, brief]);
+  // One stair or two, when enough guests come for the fire rules to ask.
+  const stairs = useMemo(() => (venue ? fireChoice(brief, venue) : null), [venue, brief]);
   const warnings = problems.filter((x) => !checks.some((c) => !c.ok && c.label === x.label));
   const [showFlow, setShowFlow] = useState(true);
   const [showItems, setShowItems] = useState(true);
@@ -194,6 +197,13 @@ export default function VenueStudio() {
     setHistory((h) => [...h.slice(-19), brief]);
     setBrief(choice.brief);
     setSaid({ text: choice.kept ? 'Let the menu shrink' : `Keep a ${choice.menu} menu`, changes: [choice.kept ? 'a smaller menu, for more seats' : `a ${choice.menu} menu, kept`], source: 'rules' });
+  };
+
+  const switchStairs = (next: VenueBrief | null | undefined, text: string, change: string) => {
+    if (!next) return;
+    setHistory((h) => [...h.slice(-19), brief]);
+    setBrief(next);
+    setSaid({ text, changes: [change], source: 'rules' });
   };
 
   const showWizard = !planned || editing;
@@ -409,6 +419,28 @@ export default function VenueStudio() {
                       </span>
                     </div>
                   )}
+                  {stairs && (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-2">
+                      {stairs.brief && (
+                        <button type="button" onClick={() => switchStairs(stairs.brief, stairs.on ? 'Go back to one stair' : 'Add a second stair', stairs.on ? 'one stair' : 'a second stair as a fire exit')} className="tap rounded-md border border-accent/60 px-3 py-1.5 font-medium text-ink hover:bg-accent-soft">
+                          {stairs.on ? 'Go back to one stair' : 'Add a second stair'}
+                        </button>
+                      )}
+                      <span className="min-w-0 flex-1 basis-64">
+                        {stairs.on && `Two stairs are planned as fire exits. One stair gives ${stairs.gives}.`}
+                        {!stairs.on && stairs.brief && `A second stair is a fire exit; both are then full size. That gives ${stairs.gives}.`}
+                        {!stairs.on && !stairs.brief && `A second stair doesn’t work in this space: ${stairs.why?.replace(/^(A|The|Its|Too|Two) /, (w) => w.toLowerCase())}`}
+                      </span>
+                    </div>
+                  )}
+                  {stairs?.fewer && (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-2">
+                      <button type="button" onClick={() => switchStairs(stairs.fewer?.brief, `Plan ${stairs.fewer?.seats} seats`, `${stairs.fewer?.seats} seats`)} className="tap rounded-md border border-accent/60 px-3 py-1.5 font-medium text-ink hover:bg-accent-soft">
+                        Plan {stairs.fewer.seats} seats
+                      </button>
+                      <span className="min-w-0 flex-1 basis-64">That keeps the building under 50 people, where the building code does not ask for a second stair. It gives {stairs.fewer.gives}.</span>
+                    </div>
+                  )}
                   {problems.length > 0 && (
                     <div role="status" className="mt-3 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-ink-2">
                       {problems.slice(0, 2).map((x) => (
@@ -595,7 +627,7 @@ export default function VenueStudio() {
                           </div>
                         )}
                         <p className="mt-4 text-[11px] text-ink-3">
-                          {shownFloor === 1 && upper ? `The ${upper.kind === 'mezzanine' ? 'mezzanine (dashed edge: railing)' : 'first floor'}, over a faint ground floor; the stair comes up by the entrance.` : 'The ground floor.'} Kitchen rooms are sized
+                          {shownFloor === 1 && upper ? `The ${upper.kind === 'mezzanine' ? 'mezzanine (dashed edge: railing)' : 'first floor'}, over a faint ground floor; the stair comes up by the entrance${layout.doors.some((d) => d.kind === 'exit') ? ', the fire stair along the side wall' : ''}.` : 'The ground floor.'} Kitchen rooms are sized
                           from their equipment; the hood (dashed) hangs over the cooking line. Hover an item for its name and size.
                         </p>
                       </>

@@ -18,7 +18,7 @@ coldStore ("walk_in" | "reach_in"), dishwash ("machine" | "manual"), gas ("lpg" 
 parking {on, cars, twoWheelers, where ("front" | "side" | "back" | "basement"), valet},
 privateDining {on, seats}, outdoor {on, seats}, waiting,
 mix {more: [...], none: [...]} from: two, four, six, booth, bar, high, communal,
-floors ("G" | "G+M" (mezzanine) | "G+1"), lift, size {width, depth} in feet,
+floors ("G" | "G+M" (mezzanine) | "G+1"), lift, fireStairs (true: a second stair as a fire exit), size {width, depth} in feet,
 fitout ("economy" | "standard" | "premium"), avgBill (rupees a head), rentPerMonth, budget (rupees), vastu ("off" | "soft" | "strict").
 Only include what the request clearly asks for. Numbers must be plain numbers.`;
 

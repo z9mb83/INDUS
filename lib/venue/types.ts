@@ -66,6 +66,8 @@ export const ZONE_TYPES = [
   'washroom_accessible',
   'outdoor_seating',
   'stair',
+  'fire_stair',
+  'fire_exit',
   // Kitchen
   'hot_line',
   'tandoor',
@@ -109,6 +111,8 @@ export const ZONES: Record<ZoneType, { label: string; group: ZoneGroup }> = {
   washroom_accessible: { label: 'Accessible toilet', group: 'front' },
   outdoor_seating: { label: 'Outdoor seating', group: 'site' },
   stair: { label: 'Stair', group: 'front' },
+  fire_stair: { label: 'Fire stair', group: 'front' },
+  fire_exit: { label: 'Fire exit', group: 'front' },
   hot_line: { label: 'Hot line', group: 'kitchen' },
   tandoor: { label: 'Tandoor', group: 'kitchen' },
   bakery: { label: 'Bakery', group: 'kitchen' },
@@ -148,6 +152,7 @@ export const VenueBrief = z.object({
     serviceSide: SideZ.nullable(), // null: no separate service entrance possible
     floors: z.enum(['G', 'G+M', 'G+1']),
     lift: yes,
+    fireStairs: yes.default(false), // a second, enclosed stair to the first floor, and both at full fire-exit size
     ceilingFt: z.number().min(8).max(30),
     existing: z.object({ gas: yes, drain: yes, exhaust: yes }), // services already in a space
   }),
@@ -235,7 +240,7 @@ export function defaultBrief(venue: VenueType): VenueBrief {
   // Cafés, quick service and cloud kitchens usually rent a space in a building; restaurants and bars stand on a plot with parking.
   const inSpace = venue === 'cafe' || venue === 'qsr' || venue === 'cloud_kitchen' || venue === 'food_court';
   return {
-    site: { kind: inSpace ? 'space' : 'plot', width, depth, roads: [{ side: 'N', width: 12 }], guestSide: 'N', serviceSide: venue === 'food_court' ? null : 'S', floors: 'G', lift: false, ceilingFt: 12, existing: { gas: false, drain: inSpace, exhaust: inSpace } },
+    site: { kind: inSpace ? 'space' : 'plot', width, depth, roads: [{ side: 'N', width: 12 }], guestSide: 'N', serviceSide: venue === 'food_court' ? null : 'S', floors: 'G', lift: false, fireStairs: false, ceilingFt: 12, existing: { gas: false, drain: inSpace, exhaust: inSpace } },
     concept: {
       venue,
       cuisines: cuisines[venue],

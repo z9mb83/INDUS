@@ -22,7 +22,20 @@ export interface MenuChoice {
 
 /** Checks a plan must not start failing for a menu to be worth offering. (Others are only things to look at.) */
 const HARD = new Set(['no_guest_in_kitchen', 'dish_return', 'food_flow', 'rooms_fit', 'equipment_fits', 'cold_store', 'veg_split', 'hood_vents', 'gas_bank', 'under_hood']);
+/** The first check `p` fails that `now` does not and that rules a plan out. */
+export const breaks = (p: VenuePlan, now: VenuePlan) => {
+  const already = new Set(failing(now).map((c) => c.id));
+  return failing(p).find((c) => HARD.has(c.id) && !already.has(c.id));
+};
 const failing = (p: VenuePlan) => [...p.layout.checks, ...p.furnished.checks].filter((c) => !c.ok && c.id !== 'seat_target');
+
+/** "45 seats and payback in 14 months, but there is no separate waiting area" */
+export function givesText(p: VenuePlan, now: VenuePlan): string {
+  const { paybackMonths } = p.program.money;
+  const worse = failing(p).length - failing(now).length;
+  const more = p.gaveUp.filter((g) => !now.gaveUp.includes(g) && !g.startsWith('the menu') && !g.includes('first floor'));
+  return `${p.furnished.seats.placed} seats and ${paybackMonths ? `payback in ${paybackMonths} months` : 'no payback yet'}${more.length ? `, but ${more.join('; ')}` : ''}${worse > 0 ? `. It also has ${worse} more ${worse === 1 ? 'thing' : 'things'} to check` : ''}`;
+}
 
 const with_ = (b: VenueBrief, k: Partial<VenueBrief['kitchen']>): VenueBrief => ({ ...b, kitchen: { ...b.kitchen, ...k } });
 
@@ -36,12 +49,7 @@ export function menuChoice(b: VenueBrief, now: VenuePlan): MenuChoice | null {
     const r = readBrief(x).brief;
     return r.kitchen.keepMenu === x.kitchen.keepMenu && r.kitchen.menu === x.kitchen.menu ? planVenue(r) : null;
   };
-  const gives = (p: VenuePlan) => {
-    const { paybackMonths } = p.program.money;
-    const worse = failing(p).length - failing(now).length;
-    const more = p.gaveUp.filter((g) => !now.gaveUp.includes(g) && !g.startsWith('the menu'));
-    return `${p.furnished.seats.placed} seats and ${paybackMonths ? `payback in ${paybackMonths} months` : 'no payback yet'}${more.length ? `, but ${more.join('; ')}` : ''}${worse > 0 ? `. It also has ${worse} more ${worse === 1 ? 'thing' : 'things'} to check` : ''}`;
-  };
+  const gives = (p: VenuePlan) => givesText(p, now);
 
   if (kept) {
     const brief = with_(b, { menu: k.menu, keepMenu: false });
@@ -50,14 +58,13 @@ export function menuChoice(b: VenueBrief, now: VenuePlan): MenuChoice | null {
   }
   const tries: VenueBrief[] = [with_(b, { menu: k.menu, keepMenu: true })];
   if (k.menu === 'large' && now.brief.kitchen.menu === 'small') tries.push(with_(b, { menu: 'medium', keepMenu: true, staffPerShift: Math.min(k.staffPerShift, 8) }));
-  const already = new Set(failing(now).map((c) => c.id));
   let read = false;
   let why = '';
   for (const brief of tries) {
     const p = plan(brief);
     if (!p) continue;
     read = true;
-    const broken = failing(p).find((c) => HARD.has(c.id) && !already.has(c.id));
+    const broken = breaks(p, now);
     if (p.furnished.seats.placed > 0 && !broken) return { kept, asked: k.menu, menu: brief.kitchen.menu, brief, gives: gives(p), why };
     why ||= p.furnished.seats.placed > 0 ? broken!.detail : 'Its kitchen leaves no room for tables.';
   }

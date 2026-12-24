@@ -43,7 +43,7 @@ const ownParking = (b: VenueBrief) => b.site.kind === 'plot' && b.guests.parking
 export const COMPACT_STEPS: CompactStep[] = [
   {
     id: 'upstairs',
-    says: (b) => `the ${b.concept.venue === 'cafe' ? 'staff room is' : 'office and staff room are'} on the first floor, up the same stair as the guests`,
+    says: (b) => `the ${b.concept.venue === 'cafe' ? 'staff room is' : 'office and staff room are'} on the first floor${b.site.fireStairs ? '' : ', up the same stair as the guests'}`,
     take: (b) => (b.site.floors === 'G+1' ? b : null),
     staffUp: true,
   },

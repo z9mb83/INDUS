@@ -245,7 +245,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
             <title>{`${z.label}: ${Math.round(z.w * z.h)} sq ft (${z.w} × ${z.h} ft)`}</title>
           </rect>
         ))}
-        {here.filter((z) => z.zone === 'stair').map((z) => (
+        {here.filter((z) => z.zone === 'stair' || z.zone === 'fire_stair').map((z) => (
           <Treads key={`treads-${z.id}`} z={z} />
         ))}
         {/* Building outline; on the upper floor, a mezzanine's open edges have a railing (dashed). */}
@@ -257,7 +257,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
           const len = d.width * S;
           const x = along ? d.x * S - len / 2 : d.x * S - 4;
           const y = along ? d.y * S - 4 : d.y * S - len / 2;
-          const color = d.kind === 'guest' ? '#e0962a' : '#6b7a72';
+          const color = d.kind === 'guest' ? '#e0962a' : d.kind === 'exit' ? '#c2452d' : '#6b7a72';
           const lx = d.edge === 'left' ? d.x * S - 8 : d.edge === 'right' ? d.x * S + 8 : d.x * S;
           const ly = d.edge === 'top' ? d.y * S - 9 : d.edge === 'bottom' ? d.y * S + 16 : d.y * S + 4;
           return (
@@ -265,7 +265,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
               <rect x={x} y={y} width={along ? len : 8} height={along ? 8 : len} fill="#fbfbf8" />
               <rect x={x} y={y + (along ? 2.5 : 0)} width={along ? len : 3} height={along ? 3 : len} fill={color} transform={along ? undefined : `translate(${2.5} 0)`} />
               <text x={lx} y={ly} textAnchor={d.edge === 'left' ? 'end' : d.edge === 'right' ? 'start' : 'middle'} fontSize={10 * fontScale} fontWeight={600} fill={color}>
-                {d.kind === 'guest' ? 'Guests' : 'Service'}
+                {d.kind === 'guest' ? 'Guests' : d.kind === 'exit' ? 'Fire exit' : 'Service'}
               </text>
             </g>
           );

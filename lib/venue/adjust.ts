@@ -45,6 +45,7 @@ export const VenueAdjust = z.object({
   mix: z.object({ more: z.array(MixKey).optional(), none: z.array(MixKey).optional() }).optional(),
   floors: z.enum(['G', 'G+M', 'G+1']).optional(),
   lift: z.boolean().optional(),
+  fireStairs: z.boolean().optional(),
   size: z.object({ width: z.number().min(8).max(600), depth: z.number().min(8).max(600) }).optional(),
   fitout: z.enum(['economy', 'standard', 'premium']).optional(),
   avgBill: z.number().min(0).max(100000).optional(),
@@ -84,6 +85,7 @@ const TOPICS: Record<keyof VenueAdjust, RegExp> = {
   mix: /booth|two-?seat|2-?seat|four-?seat|4-?seat|six-?seat|6-?seat|stool|high table|communal|bar seat/i,
   floors: /floor|mezzanine|upstairs|storey|story|level|g\s*\+/i,
   lift: /lift|elevator/i,
+  fireStairs: /stair|fire (?:exit|escape)/i,
   size: /\d\s*(x|×|by)\s*\d|size|sq\.? ?ft|feet|wide|deep/i,
   fitout: /fit-?out|economy|budget fit|premium|luxury|standard|finish/i,
   avgBill: /bill|per head|a head|ticket|spend|price/i,
@@ -280,6 +282,8 @@ export function heuristicVenueAdjust(text: string): VenueAdjust {
   else if (/ground floor only|only the ground floor|single (?:floor|storey|level)|one floor|no (?:mezzanine|upper floor|first floor|upstairs)/.test(t)) a.floors = 'G';
   if (new RegExp(`${NEG}\\s+(?:the\\s+|a\\s+)?(?:lift|elevator)`).test(t)) a.lift = false;
   else if (/\b(?:lift|elevator)\b/.test(t)) a.lift = true;
+  if (/\b(?:only one|one|single) stair/.test(t) || new RegExp(`${NEG}\\s+(?:the\\s+|a\\s+)?(?:second|2nd|fire|extra|emergency) (?:stair|exit|escape)`).test(t)) a.fireStairs = false;
+  else if (/\b(?:second|2nd|two|2|fire|extra|another|emergency|escape) stair|\bfire (?:exit|escape)|\bemergency exit/.test(t)) a.fireStairs = true;
 
   // Money and rules.
   if (/\b(?:premium|luxury|high-end|upscale)\b/.test(t)) a.fitout = 'premium';
@@ -366,6 +370,7 @@ export function applyVenueAdjust(b: VenueBrief, a: VenueAdjust, seatsNow?: numbe
     if (a.floors === 'G+M') n.site.ceilingFt = Math.max(n.site.ceilingFt, 14);
   }
   if (a.lift !== undefined) n.site.lift = a.lift;
+  if (a.fireStairs !== undefined) n.site.fireStairs = a.fireStairs;
   if (a.size) ((n.site.width = a.size.width), (n.site.depth = a.size.depth));
   if (a.fitout) n.money.fitout = a.fitout;
   if (a.avgBill !== undefined) n.money.avgBill = a.avgBill;
@@ -424,6 +429,7 @@ export function describeVenueAdjust(a: VenueAdjust): string[] {
   for (const k of a.mix?.none ?? []) out.push(`no ${MIX_LABEL[k]}`);
   if (a.floors) out.push(a.floors === 'G' ? 'ground floor only' : a.floors === 'G+M' ? 'a mezzanine' : 'a first floor');
   yn(a.lift, 'a lift', 'no lift');
+  yn(a.fireStairs, 'a second stair as a fire exit', 'one stair');
   if (a.size) out.push(`${a.size.width} × ${a.size.depth} ft`);
   if (a.fitout) out.push(`${a.fitout} fit-out`);
   if (a.avgBill !== undefined) out.push(`₹${a.avgBill.toLocaleString('en-IN')} a head`);
