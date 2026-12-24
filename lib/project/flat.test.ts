@@ -53,3 +53,23 @@ describe('flats of three bedrooms and more', () => {
     expect(flat(4.59, 0, 'N', ['S'], 8.5).plan.scores.placement).toBe(100);
   });
 });
+
+describe('studios, 1BHK and 2BHK flats', () => {
+  // Bedrooms, width and depth in metres, at the sizes towers usually give them.
+  const cases = [[0, 4.59, 8.5], [0, 5.5, 8], [1, 5.8, 10.5], [1, 6.56, 8.5], [1, 7.2, 7.7], [1, 7.9, 8.5], [2, 8.1, 10.5], [2, 9.15, 9.14], [2, 11.15, 10.5], [2, 10.1, 11.9]] as const;
+  it.each(cases)('%iBHK of %f x %f m: private, connected and without waste', (bhk, w, h) => {
+    for (const [entry, open] of [['N', ['S']], ['S', ['N']], ['S', ['N', 'E']], ['N', ['S', 'W']]] as ['N' | 'S', Job['open']][]) {
+      const { plan } = flat(w, bhk, entry, open, h);
+      const [f] = plan.floors;
+      const { w: W, h: H } = plan.building;
+      expect(plan.issues.filter((i) => i.severity !== 'info' && !(i.code === 'no-window' && i.rooms?.[0] === 'kitchen-1'))).toEqual([]);
+      expect(f.rooms.filter((r) => r.type.endsWith('bedroom'))).toHaveLength(bhk);
+      expect(f.rooms.filter((r) => r.type === 'bathroom')).toHaveLength(bhk ? 2 : 1);
+      expect(Math.abs(f.rooms.reduce((s, r) => s + r.w * r.h, 0) - W * H)).toBeLessThan(W * H * 0.005);
+      // A store or utility room is there to tidy up what is over, not to swallow a room's worth of floor.
+      for (const r of f.rooms) if (r.type === 'store' || r.type === 'utility') expect(r.w * r.h).toBeLessThanOrEqual(75);
+      expect(plan.scores.placement).toBe(100);
+      expect(plan.scores.overall).toBeGreaterThanOrEqual(92);
+    }
+  });
+});

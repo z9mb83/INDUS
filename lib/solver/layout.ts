@@ -307,7 +307,8 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
       if (/^(lobby|terrace|duct)-/.test(r.id)) continue;
       const d = ROOM_DEFAULTS[r.type];
       const short = Math.min(r.w, r.h);
-      if (short < d.minSide) thin += 6 + ((d.minSide - short) / d.minSide) * 20;
+      // Planned arrangements may be cut to the exact minimum: allow the rounding the score allows.
+      if (short < d.minSide - (given ? 0.05 : 0)) thin += 6 + ((d.minSide - short) / d.minSide) * 20;
       // Long, narrow rooms are hard to furnish.
       const asp = Math.max(r.w, r.h) / Math.max(short, 0.1);
       // A room well past its proportions (a corridor-shaped bathroom, a lounge that is a passage) costs a lot
