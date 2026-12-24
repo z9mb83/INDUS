@@ -19,6 +19,7 @@ import { plotSize } from '@/lib/solver/geometry';
 import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
+import { isTerrace } from '@/lib/solver/roof';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
 import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
@@ -57,7 +58,7 @@ export default function Studio() {
   // The measured drawing or the 3D house; `turn` walks the 3D camera round it a quarter at a time.
   const [dim, setDim] = useState<'plan' | '3d'>('plan');
   const [turn, setTurn] = useState(0);
-  const [outside, setOutside] = useState(false); // in 3D: the finished house, instead of one open floor
+  const [outside, setOutside] = useState(false); // instead of one floor: in 3D the finished house, on the plan its roof
   const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
   // Agent cursors replaying the build of a fresh plan: rooms, openings, furniture and decor dragged in from the toolbar.
   const [build, setBuild] = useState<{ layout: Layout; floor: number; key: number } | null>(null);
@@ -88,6 +89,7 @@ export default function Studio() {
     setCurrent(s.current);
     setVariant(0);
     setFloor(0);
+    setOutside(false);
     setSelected(null);
     setCompare(false);
     setTrace([]);
@@ -161,6 +163,7 @@ export default function Studio() {
         });
         setVariant(0);
         setFloor(0);
+        setOutside(false);
         setSearch((s) => s && { ...s, finished: true });
         if (mode === 'plan') setForm({ width: ev.requirements.plot.width, depth: ev.requirements.plot.depth, roadSide: ev.requirements.plot.roadSide, floors: ev.requirements.plot.floors });
         setMessages((m) => [...m, { role: 'agent', text: ev.explanation }]);
@@ -296,12 +299,17 @@ export default function Studio() {
   }, [goTo, current, busy]);
 
   const submit = () => run(input, hasPlan ? 'refine' : 'plan');
-  const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
   const solid = dim === '3d' && !building; // the agents build on the drawing
-  const fromOutside = solid && outside && !compare;
-  const imageBase = fromOutside ? fileBase.replace(/-(ground|floor\d+)$/, '-outside') : `${fileBase}${solid ? '-3d' : ''}`;
+  // A floor planned as an open terrace is already drawn as the roof.
+  const hasRoof = !!layout && !compare && !building && (solid || !layout.floors.some((_, i) => isTerrace(layout, i)));
+  const onTop = outside && hasRoof;
+  const fromOutside = solid && onTop;
+  const planFloor = onTop ? layout.floors.length : floorIdx; // one past the last floor is the roof
+  const planName = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}` : 'indus';
+  const fileBase = layout ? `${planName}-${onTop ? 'roof' : floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : planName;
+  const imageBase = fromOutside ? `${planName}-outside` : `${fileBase}${solid ? '-3d' : ''}`;
   // The side panels only appear once there is a plan; the setup questions and the live search get the full width.
   const focus = building || !!search || (!hasPlan && !busy) || (editing && hasPlan && !busy);
   const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
@@ -493,7 +501,7 @@ export default function Studio() {
                       <RotateCw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Turn</span>
                     </button>
                   )}
-                  {(layout.floors.length > 1 || (solid && !compare)) && (
+                  {(layout.floors.length > 1 || hasRoof) && (
                     <div className="flex rounded-md border border-line bg-card p-0.5">
                       {layout.floors.map((f) => (
                         <button
@@ -503,23 +511,23 @@ export default function Studio() {
                             setOutside(false);
                             setSelected(null);
                           }}
-                          aria-pressed={!fromOutside && floorIdx === f.level}
-                          className={`tap rounded-md px-2.5 py-1 text-xs ${!fromOutside && floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                          aria-pressed={!onTop && floorIdx === f.level}
+                          className={`tap rounded-md px-2.5 py-1 text-xs ${!onTop && floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                         >
                           {f.level === 0 ? 'Ground' : `Floor ${f.level}`}
                         </button>
                       ))}
-                      {solid && !compare && (
+                      {hasRoof && (
                         <button
                           onClick={() => {
                             setOutside(true);
                             setSelected(null);
                           }}
-                          aria-pressed={fromOutside}
-                          className={`tap rounded-md px-2.5 py-1 text-xs ${fromOutside ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
-                          title="The finished house, with its roof terrace"
+                          aria-pressed={onTop}
+                          className={`tap rounded-md px-2.5 py-1 text-xs ${onTop ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                          title={solid ? 'The finished house, with its roof terrace' : 'The roof terrace, stair room and water tank'}
                         >
-                          Outside
+                          {solid ? 'Outside' : 'Roof'}
                         </button>
                       )}
                     </div>
@@ -541,8 +549,8 @@ export default function Studio() {
                   <Versions versions={versions} current={current} onGo={goTo} disabled={busy} />
                   <ExportMenu
                     items={[
-                      { group: 'CAD drawing (DXF)', label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, floorIdx, 'in', `${fileBase}.dxf`) },
-                      { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, floorIdx, 'mm', `${fileBase}-mm.dxf`) },
+                      { group: `CAD drawing (DXF)${onTop ? ', roof plan' : ''}`, label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, planFloor, 'in', `${fileBase}.dxf`) },
+                      { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, planFloor, 'mm', `${fileBase}-mm.dxf`) },
                       { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${imageBase}.png`) },
                       ...(solid && !compare ? [] : [{ label: 'Blueprint PNG', hint: 'White on blue', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}-blueprint.png`, true) }]),
                       { label: 'SVG', hint: 'Vector, as shown', fn: () => svgRef.current && downloadSvg(svgRef.current, `${imageBase}.svg`) },
@@ -565,7 +573,7 @@ export default function Studio() {
               ) : (
                 <div className="paper blueprint-grid relative flex-1 lg:min-h-0">
                   <PlanCanvas
-                    resetKey={`${current}-${variant}-${fromOutside ? 'outside' : floorIdx}-${dim}`}
+                    resetKey={`${current}-${variant}-${onTop ? 'top' : floorIdx}-${dim}`}
                     overlay={
                       <>
                         {building && (
@@ -580,8 +588,8 @@ export default function Studio() {
                           />
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
-                        {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
-                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">{fromOutside ? 'Pinch to zoom' : 'Tap a room · pinch to zoom'}</span><span className="hidden sm:inline">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft{fromOutside ? ' · ' : ' · click a room for details, '}scroll to zoom, drag to pan</span></p>}
+                        {selected && !building && <RoomDetails layout={layout} floor={onTop ? layout.floors.length - 1 : floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
+                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">{onTop ? 'Pinch to zoom' : 'Tap a room · pinch to zoom'}</span><span className="hidden sm:inline">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft{onTop ? ' · ' : ' · click a room for details, '}scroll to zoom, drag to pan</span></p>}
                       </>
                     }
                   >
@@ -605,7 +613,7 @@ export default function Studio() {
                       <PlanView
                         ref={svgRef}
                         layout={layout}
-                        floor={floorIdx}
+                        floor={planFloor}
                         highlight={hover}
                         onHover={setHover}
                         showFurniture={showFurniture}

@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import type { Layout } from '@/lib/schema';
 import { plotSize } from '@/lib/solver/geometry';
+import { isTerrace, roofLevel } from '@/lib/solver/roof';
 import { BlockShape, ease, fit, makeView, r2, sortBlocks, Tree, turnSide, useClock, type Rect } from '../iso/engine';
-import { homeScene, isTerrace, roofLevel, roofScene, STOREY, storeyShell } from '../iso/home';
+import { homeScene, roofScene, STOREY, storeyShell } from '../iso/home';
 
 /**
  * A real INDUS home in 3D: a cut-away "doll's house" view of one floor, with the road (or, for a

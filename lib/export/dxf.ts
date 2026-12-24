@@ -1,11 +1,12 @@
-import type { Door, Furniture, Layout, Rect, Window } from '../schema';
+import type { Door, FloorPlan, Furniture, Layout, Rect, Window } from '../schema';
 import { CATALOG_BY_ID } from '../catalog/items';
 import { WALL } from '../schema';
 import { interior } from '../solver/furniture';
 import { plotSize } from '../solver/geometry';
+import { isRoof, PARAPET, roofOf } from '../solver/roof';
 
 /**
- * DXF (AutoCAD R12, ASCII) export of one floor. R12 is the most widely readable flavour:
+ * DXF (AutoCAD R12, ASCII) export of one floor, or of a home's roof (the floor one past the last). R12 is the most widely readable flavour:
  * AutoCAD, LibreCAD, DraftSight, QCAD, BricsCAD, FreeCAD and online viewers all open it.
  *
  * Units: 'in' draws 1 unit = 1 inch with architectural units ($LUNITS 4), so CAD shows 12'-4";
@@ -26,6 +27,7 @@ const LAYERS: [name: string, color: number, ltype: string][] = [
   ['A-GLAZ', 5, 'CONTINUOUS'],
   ['A-STAIR', 7, 'CONTINUOUS'],
   ['A-FURN', 8, 'CONTINUOUS'],
+  ['A-ROOF', 6, 'CONTINUOUS'],
   ['A-ANNO-TEXT', 7, 'CONTINUOUS'],
   ['A-ANNO-DIMS', 1, 'CONTINUOUS'],
 ];
@@ -180,10 +182,14 @@ function faceSegments(horiz: boolean, at: number, a0: number, a1: number, gaps: 
   return segs.filter(([s, e]) => e - s > 0.01);
 }
 
-export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits = 'in', generatedAt = new Date()): string {
+export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits = 'in', generatedAt = new Date(), roadLabel = 'ROAD'): string {
   const s = units === 'in' ? 12 : 304.8;
   const { W, D } = plotSize(layout.plot);
-  const f = layout.floors[floorIndex] ?? layout.floors[0];
+  const own = roadLabel === 'ROAD'; // a house with its own roof, not a flat
+  const roof = own && isRoof(layout, floorIndex) ? roofOf(layout) : null;
+  const f: FloorPlan = roof
+    ? { level: roof.level, rooms: [], doors: roof.stair?.door ? [roof.stair.door] : [], windows: [], furniture: [], balconies: layout.floors[roof.level - 1].balconies }
+    : (layout.floors[floorIndex] ?? layout.floors[0]);
   const ground = f.level === 0;
   const w = new Writer(s, D);
   const b = layout.building;
@@ -276,7 +282,7 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
   const ox = rs === 'W' ? -off : rs === 'E' ? off : 0;
   const oy = rs === 'N' ? -off : rs === 'S' ? off : 0;
   w.line('A-ROAD', rx1 + ox, ry1 + oy, rx2 + ox, ry2 + oy, 'DASHED');
-  w.text('A-ROAD', (rx1 + rx2) / 2 + ox / 2, (ry1 + ry2) / 2 + oy / 2, 0.9, 'ROAD', rs === 'E' || rs === 'W' ? 90 : 0);
+  w.text('A-ROAD', (rx1 + rx2) / 2 + ox / 2, (ry1 + ry2) / 2 + oy / 2, 0.9, roadLabel, rs === 'E' || rs === 'W' ? 90 : 0);
   if (ground) {
     for (const o of layout.open) {
       w.rect('A-SITE', o);
@@ -287,7 +293,7 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
 
   // Walls: building outline and every room's clear floor, cut at openings.
   const gaps = [...f.doors.map(doorGap), ...f.windows.map(windowGap)];
-  const faces: Rect[] = [b, ...f.rooms.map((r) => interior(r, b))];
+  const faces: Rect[] = roof ? (roof.stair ? [roof.stair.outer, roof.stair.inside] : []) : [b, ...f.rooms.map((r) => interior(r, b))];
   for (const r of faces) {
     for (const [y, x0, x1] of [
       [r.y, r.x, r.x + r.w],
@@ -299,6 +305,37 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
       [r.x + r.w, r.y, r.y + r.h],
     ])
       for (const [a, c] of faceSegments(false, x, y0, y1, gaps)) w.line('A-WALL', x, a, x, c);
+  }
+
+  // Roof: both faces of the parapet, up to the stair room, and the tank above it.
+  if (roof) {
+    const o = roof.stair?.outer;
+    for (const r of [b, roof.inner]) {
+      const cut = (horiz: boolean): Gap[] => (o ? [horiz ? { horiz, a0: o.x, a1: o.x + o.w, b0: o.y, b1: o.y + o.h } : { horiz, a0: o.y, a1: o.y + o.h, b0: o.x, b1: o.x + o.w }] : []);
+      for (const y of [r.y, r.y + r.h]) for (const [a, c] of faceSegments(true, y, r.x, r.x + r.w, cut(true))) w.line('A-ROOF', a, y, c, y);
+      for (const x of [r.x, r.x + r.w]) for (const [a, c] of faceSegments(false, x, r.y, r.y + r.h, cut(false))) w.line('A-ROOF', x, a, x, c);
+    }
+    const size = (r: Rect) => (units === 'in' ? `${ftIn(r.w)} x ${ftIn(r.h)}` : `${mm(r.w)} x ${mm(r.h)}`);
+    const { x, y, w: fw, h: fh } = roof.free;
+    const h = Math.min(0.75, fw / 14);
+    w.text('A-ANNO-TEXT', x + fw / 2, y + fh / 2 - h * 1.6, h, 'OPEN TERRACE');
+    w.text('A-ANNO-TEXT', x + fw / 2, y + fh / 2, h * 0.75, `${Math.round(roof.area)} SQ FT`);
+    w.text('A-ANNO-TEXT', x + fw / 2, y + fh / 2 + h * 1.4, h * 0.75, `PARAPET ${units === 'in' ? ftIn(PARAPET) : `${mm(PARAPET)} mm`} HIGH`);
+    if (roof.stair) {
+      const { tank, inside } = roof.stair;
+      const [x0, y0, x1, y1] = [tank.x, tank.y, tank.x + tank.w, tank.y + tank.h];
+      for (const s4 of [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]] as const) w.line('A-ROOF', ...s4, 'DASHED');
+      const [cx, cy] = [x0 + tank.w / 2, y0 + tank.h / 2];
+      w.text('A-ANNO-TEXT', cx, cy - 0.8, 0.45, 'WATER TANK');
+      w.text('A-ANNO-TEXT', cx, cy, 0.45, 'ABOVE');
+      w.text('A-ANNO-TEXT', cx, cy + 0.8, 0.4, size(tank));
+      // The room's name, in the longer free end beside the tank.
+      const lying = inside.w > inside.h;
+      const [nx, ny] = lying ? [(x1 + inside.x + inside.w) / 2, cy] : [cx, (y1 + inside.y + inside.h) / 2];
+      w.text('A-ANNO-TEXT', nx, ny - 0.4, 0.45, 'STAIR ROOM');
+      w.text('A-ANNO-TEXT', nx, ny + 0.45, 0.4, size(inside));
+      drawStair(w, inside, false, true);
+    }
   }
 
   // Balconies: slab edge and railing, open towards the building.
@@ -314,8 +351,13 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
       if (x.side !== 'E') w.line('A-WALL', x0, y0, x0, y1);
       if (x.side !== 'W') w.line('A-WALL', x1, y0, x1, y1);
     }
-    w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 - 0.45, 0.55, 'BALCONY');
-    w.text('A-ANNO-TEXT', x.x + x.w / 2, x.y + x.h / 2 + 0.55, 0.45, units === 'in' ? `${ftIn(x.w)} x ${ftIn(x.h)}` : `${mm(x.w)} x ${mm(x.h)}`);
+    // The name and size run along the balcony, small enough to stay inside its railing.
+    const lying = x.side === 'N' || x.side === 'S';
+    const [long, short] = lying ? [x.w, x.h] : [x.h, x.w];
+    const size = units === 'in' ? `${ftIn(long)} x ${ftIn(short)}` : `${mm(long)} x ${mm(short)}`;
+    for (const [off, h, t] of [[-0.45, 0.55, roof ? 'BALCONY BELOW' : 'BALCONY'], [0.55, 0.45, size]] as const) {
+      w.text('A-ANNO-TEXT', x.x + x.w / 2 + (lying ? 0 : off), x.y + x.h / 2 + (lying ? off : 0), Math.min(h, (long - 1) / t.length), t, lying ? 0 : 90);
+    }
   }
 
   // Doors: jambs, leaves and swing arcs (archways as a dashed line).
@@ -359,7 +401,7 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
   }
 
   // Stairs.
-  for (const r of f.rooms.filter((x) => x.type === 'staircase')) drawStair(w, interior(r, b), r.id.includes('@'));
+  for (const r of f.rooms.filter((x) => x.type === 'staircase')) drawStair(w, interior(r, b), own || !r.id.includes('@'), r.id.includes('@'));
 
   // Furniture and fixtures.
   for (const it of f.furniture) drawFurniture(w, it, 'A-FURN');
@@ -398,7 +440,7 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
     [nx - 0.6, ny + 0.6],
   ], true);
   w.text('A-ANNO-TEXT', nx, ny - 2.2, 0.8, 'N');
-  const floorName = f.level === 0 ? 'GROUND FLOOR PLAN' : `FLOOR ${f.level} PLAN`;
+  const floorName = roof ? 'ROOF PLAN' : f.level === 0 ? 'GROUND FLOOR PLAN' : `FLOOR ${f.level} PLAN`;
   const ty = D + (top ? 7.5 : 3);
   const tx = W / 2;
   w.text('A-ANNO-TEXT', tx, ty, 0.9, `INDUS - ${layout.name.toUpperCase()} - ${floorName}`);
@@ -437,7 +479,7 @@ function dimension(w: Writer, x1: number, y1: number, x2: number, y2: number, of
   else w.text('A-ANNO-DIMS', a[0] - 0.55, (a[1] + c[1]) / 2, 0.55, text, 90);
 }
 
-function drawStair(w: Writer, r: Rect, down: boolean) {
+function drawStair(w: Writer, r: Rect, up: boolean, down: boolean) {
   const horiz = r.w >= r.h;
   const L = horiz ? r.w : r.h;
   const S = horiz ? r.h : r.w;
@@ -448,15 +490,16 @@ function drawStair(w: Writer, r: Rect, down: boolean) {
   for (let i = 1; i <= n; i++) w.line('A-STAIR', ...P((flight / n) * i, 0), ...P((flight / n) * i, S));
   w.line('A-STAIR', ...P(0, S / 2), ...P(flight, S / 2));
   const q = S / 4;
-  const walk = [P(0.4, q), P(flight + landing / 2, q), P(flight + landing / 2, S - q), P(0.9, S - q)];
+  const [from, to] = up ? [q, S - q] : [S - q, q]; // where the stair ends, the arrow goes down from the last step
+  const walk = [P(0.4, from), P(flight + landing / 2, from), P(flight + landing / 2, to), P(0.9, to)];
   w.poly('A-STAIR', walk, false);
   const [ax, ay] = walk[3];
-  const [bx, by] = P(1.5, S - q);
+  const [bx, by] = P(1.5, to);
   const ang = Math.atan2(ay - by, ax - bx);
   for (const da of [-0.45, 0.45]) w.line('A-STAIR', ax, ay, ax - 0.45 * Math.cos(ang + da), ay - 0.45 * Math.sin(ang + da));
-  w.line('A-STAIR', ...P(flight * 0.55, 0), ...P(flight * 0.4, S / 2));
-  const [tx, ty] = P(0.9, q - 0.5);
-  w.text('A-STAIR', tx, ty, 0.45, down ? 'DN' : 'UP');
+  if (up) w.line('A-STAIR', ...P(flight * 0.55, 0), ...P(flight * 0.4, S / 2));
+  if (up) w.text('A-STAIR', ...P(0.9, q - 0.5), 0.45, 'UP');
+  if (down) w.text('A-STAIR', ...P(0.9, S - q + 0.5), 0.45, 'DN');
 }
 
 /** Furniture outlines with the details that make them readable in CAD. */

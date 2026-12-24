@@ -448,7 +448,7 @@ export function WindowSymbol({ w }: { w: Window }) {
 }
 
 /** Dog-leg staircase: two flights with a mid-landing, treads at 10", UP/DN arrow. */
-export function StairSymbol({ r, down }: { r: Rect; down: boolean }) {
+export function StairSymbol({ r, up = true, down = false }: { r: Rect; up?: boolean; down?: boolean }) {
   const horiz = r.w >= r.h; // flights run along the long axis
   const L = horiz ? r.w : r.h;
   const S = horiz ? r.h : r.w;
@@ -470,11 +470,13 @@ export function StairSymbol({ r, down }: { r: Rect; down: boolean }) {
   els.push(<line key="mid" x1={m1x} y1={m1y} x2={m2x} y2={m2y} stroke={INK} strokeWidth={0.2} />);
   // walking line with arrow: up flight 1, across landing, down flight 2
   const q = S / 4;
-  const pts = [P(0.4, q), P(flightLen + landing / 2, q), P(flightLen + landing / 2, S - q), P(0.9, S - q)];
+  // (where the stair ends, the other way: down from the last step).
+  const [from, to] = up ? [q, S - q] : [S - q, q];
+  const pts = [P(0.4, from), P(flightLen + landing / 2, from), P(flightLen + landing / 2, to), P(0.9, to)];
   const d = `M ${pts.map((p) => p.join(' ')).join(' L ')}`;
   els.push(<path key="walk" d={d} fill="none" stroke={INK} strokeWidth={FINE} />);
   const [ax, ay] = pts[3];
-  const [bx, by] = P(1.5, S - q);
+  const [bx, by] = P(1.5, to);
   const ang = Math.atan2(ay - by, ax - bx);
   const ah = 0.45;
   els.push(
@@ -486,15 +488,19 @@ export function StairSymbol({ r, down }: { r: Rect; down: boolean }) {
       fill="none"
     />,
   );
-  // break line across the first flight (cut plane)
+  // break line across the first flight (cut plane); a stair that only goes down is seen whole
   const [c1x, c1y] = P(flightLen * 0.55, -0.01);
   const [c2x, c2y] = P(flightLen * 0.4, S / 2);
-  els.push(<line key="break" x1={c1x} y1={c1y} x2={c2x} y2={c2y} stroke={INK} strokeWidth={LINE} />);
-  const [tx, ty] = P(0.5, q);
-  els.push(
-    <text key="t" x={tx} y={ty} dx={horiz ? 0.2 : 0.3} dy={horiz ? -0.35 : 0} fontSize={0.6} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
-      {down ? 'DN' : 'UP'}
-    </text>,
-  );
+  if (up) els.push(<line key="break" x1={c1x} y1={c1y} x2={c2x} y2={c2y} stroke={INK} strokeWidth={LINE} />);
+  const label = (text: string, across: number) => {
+    const [tx, ty] = P(0.5, across);
+    els.push(
+      <text key={text} x={tx} y={ty} dx={horiz ? 0.2 : 0.3} dy={horiz ? -0.35 : 0} fontSize={0.6} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
+        {text}
+      </text>,
+    );
+  };
+  if (up) label('UP', q);
+  if (down) label('DN', S - q);
   return <g>{els}</g>;
 }

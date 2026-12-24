@@ -1,6 +1,7 @@
 import { WALL, type Furniture, type Layout, type RoomType } from '@/lib/schema';
 import { CATALOG_BY_ID, type Shape } from '@/lib/catalog/items';
 import { interior } from '@/lib/solver/furniture';
+import { PARAPET, roofOf, STAIR_ROOM } from '@/lib/solver/roof';
 import type { Block, Rect } from './engine';
 
 /**
@@ -299,53 +300,38 @@ export function storeyShell(l: Layout, floorIdx: number, { t0 = 0, grow = 0 } = 
   return { slabs: up.slabs.map((b) => ({ ...b, start: t0 })), walls, balconies: up.blocks };
 }
 
-/** Whether a floor is an open terrace round the stair (the planner had no rooms left to put there). */
-export const isTerrace = (l: Layout, floorIdx: number) => !!l.floors[floorIdx]?.rooms.some((r) => r.id.startsWith('terrace-'));
-/** How many storeys of the house have rooms: the terrace is on top of them. */
-export const roofLevel = (l: Layout) => {
-  const k = l.floors.findIndex((_, i) => isTerrace(l, i));
-  return k > 0 ? k : l.floors.length;
-};
-
-const PARAPET = 3;
-const CABIN = 8;
 const WHOLE: Colors = [WALL_C[0], WALL_C[1], '#d6c8b4'];
 
 /** The flat roof of a house: a terrace with a parapet, and over the stair a cabin with a door and the water tank. */
 export function roofScene(l: Layout, t0 = 0): { rim: Block[]; cabin: Block[]; door?: Block; top: Block[] } {
-  const B = l.building;
-  const level = roofLevel(l);
+  const { level, stair } = roofOf(l);
   const z = level * STOREY;
   const th = WALL.ext;
-  const stair = l.floors[level - 1]?.rooms.find((r) => r.type === 'staircase');
   const start = t0 + 0.1;
   const rim: Block[] = [];
-  for (const [o, at, from, to] of outline(B)) {
+  const c = stair?.outer;
+  for (const [o, at, from, to] of outline(l.building)) {
     const add = (a: number, b: number) => {
       if (b - a > 0.02) rim.push({ key: `rim${o}${at}:${a}`, r: o === 'h' ? { x: a, y: at - th / 2, w: b - a, h: th } : { x: at - th / 2, y: a, w: th, h: b - a }, z0: z, z1: z + PARAPET, colors: WHOLE, start, grow: 0.4 });
     };
     // The cabin's own wall stands where the stair is on the outside wall.
-    const [p, q, lo, hi] = !stair ? [NaN, NaN, 0, 0] : o === 'h' ? [stair.y, stair.y + stair.h, stair.x, stair.x + stair.w] : [stair.x, stair.x + stair.w, stair.y, stair.y + stair.h];
+    const [p, q, lo, hi] = !c ? [NaN, NaN, 0, 0] : o === 'h' ? [c.y, c.y + c.h, c.x, c.x + c.w] : [c.x, c.x + c.w, c.y, c.y + c.h];
     if (Math.abs(p - at) < 0.3 || Math.abs(q - at) < 0.3) {
       add(from, lo);
       add(hi, to);
     } else add(from, to);
   }
-  if (!stair) return { rim, cabin: [], top: [] };
-  // The door opens to the side with the most terrace in front of it.
-  const gaps = { N: stair.y - B.y, S: B.y + B.h - stair.y - stair.h, W: stair.x - B.x, E: B.x + B.w - stair.x - stair.w };
-  const side = (Object.keys(gaps) as (keyof typeof gaps)[]).sort((a, b) => gaps[b] - gaps[a])[0];
-  const cx = stair.x + stair.w / 2 - 1.5;
-  const cy = stair.y + stair.h / 2 - 1.5;
-  const leaf = { N: { x: cx, y: stair.y - 0.3, w: 3, h: 0.3 }, S: { x: cx, y: stair.y + stair.h, w: 3, h: 0.3 }, W: { x: stair.x - 0.3, y: cy, w: 0.3, h: 3 }, E: { x: stair.x + stair.w, y: cy, w: 0.3, h: 3 } }[side];
-  const tank = Math.min(5, Math.min(stair.w, stair.h) - 2);
+  if (!stair || !c) return { rim, cabin: [], top: [] };
+  const d = stair.door;
+  // The leaf on the wall's outer face.
+  const leaf = d && (d.orientation === 'h' ? { x: d.x - d.width / 2, y: d.swing > 0 ? c.y + c.h : c.y - 0.3, w: d.width, h: 0.3 } : { x: d.swing > 0 ? c.x + c.w : c.x - 0.3, y: d.y - d.width / 2, w: 0.3, h: d.width });
   return {
     rim,
-    cabin: [{ key: 'cabin', r: { x: stair.x, y: stair.y, w: stair.w, h: stair.h }, z0: z, z1: z + CABIN, colors: WHOLE, start: start + 0.2, grow: 0.5 }],
-    door: gaps[side] > 2 ? { key: 'cabindoor', r: leaf, z0: z, z1: z + 6.8, colors: DARK_WOOD, start: start + 0.7 } : undefined,
+    cabin: [{ key: 'cabin', r: c, z0: z, z1: z + STAIR_ROOM, colors: WHOLE, start: start + 0.2, grow: 0.5 }],
+    door: leaf && { key: 'cabindoor', r: leaf, z0: z, z1: z + 6.8, colors: DARK_WOOD, start: start + 0.7 },
     top: [
-      { key: 'cabinroof', r: { x: stair.x - 0.5, y: stair.y - 0.5, w: stair.w + 1, h: stair.h + 1 }, z0: z + CABIN, z1: z + CABIN + 0.5, colors: ['#bfae97', '#ad9b82', '#f3eadc'], start: start + 0.7 },
-      { key: 'tank', r: { x: stair.x + (stair.w - tank) / 2, y: stair.y + (stair.h - tank) / 2, w: tank, h: tank }, z0: z + CABIN + 0.5, z1: z + CABIN + 4, colors: ['#5d6b73', '#4f5b63', '#75848c'], start: start + 0.8, grow: 0.3 },
+      { key: 'cabinroof', r: { x: c.x - 0.5, y: c.y - 0.5, w: c.w + 1, h: c.h + 1 }, z0: z + STAIR_ROOM, z1: z + STAIR_ROOM + 0.5, colors: ['#bfae97', '#ad9b82', '#f3eadc'], start: start + 0.7 },
+      { key: 'tank', r: stair.tank, z0: z + STAIR_ROOM + 0.5, z1: z + STAIR_ROOM + 4, colors: ['#5d6b73', '#4f5b63', '#75848c'], start: start + 0.8, grow: 0.3 },
     ],
   };
 }

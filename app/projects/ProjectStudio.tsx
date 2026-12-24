@@ -536,7 +536,7 @@ export default function ProjectStudio() {
                               {
                                 label: `${unit.label} flat plan`,
                                 hint: unit.levels > 1 ? `level ${unitFloor + 1}` : 'Furnished',
-                                fn: async () => downloadText((await import('@/lib/export/dxf')).layoutToDxf(unit.plan, unitFloor, 'mm'), `${base}-${unit.label.replace(/\s+/g, '-').toLowerCase()}-plan.dxf`, 'application/dxf'),
+                                fn: async () => downloadText((await import('@/lib/export/dxf')).layoutToDxf(unit.plan, unitFloor, 'mm', undefined, 'CORRIDOR'), `${base}-${unit.label.replace(/\s+/g, '-').toLowerCase()}-plan.dxf`, 'application/dxf'),
                               },
                             ]
                           : []),

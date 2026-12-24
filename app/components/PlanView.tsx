@@ -3,9 +3,10 @@
 import { useAccent } from './mode/ModeToggle';
 
 import { forwardRef } from 'react';
-import type { Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
+import type { FloorPlan, Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
 import { interior } from '@/lib/solver/furniture';
 import { plotSize } from '@/lib/solver/geometry';
+import { isRoof, PARAPET, roofOf, type Roof } from '@/lib/solver/roof';
 import { ftIn } from './format';
 import { DoorSymbol, FurnitureSymbol, INK, StairSymbol, WindowSymbol } from './symbols';
 
@@ -107,6 +108,29 @@ function Dim({ x1, y1, x2, y2, label, offset }: { x1: number; y1: number; x2: nu
   );
 }
 
+/** The roof from above: the parapet as two lines, the terrace inside it with its name, and the stair room's cut walls. */
+function RoofSurface({ layout: { building: b }, roof }: { layout: Layout; roof: Roof }) {
+  const { inner, free, stair } = roof;
+  const font = Math.min(0.95, free.w / 10);
+  const [cx, cy] = [free.x + free.w / 2, free.y + free.h / 2];
+  return (
+    <>
+      <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="#e4e1d8" stroke={INK} strokeWidth={0.1} />
+      <rect x={inner.x} y={inner.y} width={inner.w} height={inner.h} fill="#f5f3ec" stroke={INK} strokeWidth={0.06} />
+      {stair && <rect x={stair.outer.x} y={stair.outer.y} width={stair.outer.w} height={stair.outer.h} fill={WALL_FILL} />}
+      <text x={cx} y={cy - font * 0.6} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={font * 0.06} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
+        OPEN TERRACE
+        <tspan x={cx} dy={font * 1.25} fontSize={font * 0.78} fontWeight={400} letterSpacing={0} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
+          {Math.round(roof.area)} sq ft
+        </tspan>
+        <tspan x={cx} dy={font * 1.15} fontSize={font * 0.78} fontWeight={400} letterSpacing={0} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
+          Parapet {ftIn(PARAPET)} high
+        </tspan>
+      </text>
+    </>
+  );
+}
+
 interface Props {
   layout: Layout;
   floor: number;
@@ -125,11 +149,23 @@ interface Props {
   roadLabel?: string;
 }
 
-/** Scaled architectural plan; 1 SVG unit = 1 foot, north up. */
+/** Scaled architectural plan; 1 SVG unit = 1 foot, north up. A home's `floor` one past the last is its roof. */
 const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed, embed, roadLabel = 'ROAD' }, ref) {
   const ACCENT = useAccent();
   const { plot, building } = layout;
-  const f = layout.floors[floor] ?? layout.floors[0];
+  const own = roadLabel === 'ROAD'; // a house with its own roof, not a flat
+  const roof = own && !placed && isRoof(layout, floor) ? roofOf(layout) : null;
+  const under = layout.floors[(roof?.level ?? 0) - 1]; // the storey below the roof
+  const f: FloorPlan = roof
+    ? {
+        level: roof.level,
+        rooms: under.rooms.filter((r) => r.id === roof.stair?.id).map((r) => ({ ...r, label: 'Stair Room' })),
+        doors: roof.stair?.door ? [roof.stair.door] : [],
+        windows: [],
+        furniture: [],
+        balconies: under.balconies,
+      }
+    : (layout.floors[floor] ?? layout.floors[0]);
   const ground = f.level === 0;
   const pad = 8;
   const { W, D } = plotSize(plot);
@@ -161,7 +197,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       viewBox={embed ? `0 0 ${W} ${D}` : vb}
       {...(embed ? { x: embed.x, y: embed.y, width: embed.w, height: embed.h, preserveAspectRatio: 'none', overflow: 'visible' } : { className: 'h-full w-full' })}
       role="img"
-      aria-label={`${layout.name} floor plan, ${ground ? 'ground floor' : `floor ${f.level}`}`}
+      aria-label={`${layout.name} ${roof ? 'roof plan' : `floor plan, ${ground ? 'ground floor' : `floor ${f.level}`}`}`}
     >
       <defs>
         <pattern id="lawn" width="0.9" height="0.9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
@@ -230,7 +266,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         const rail = 0.3;
         if (placed && !placed.has(`r:${x.roomId}`)) return null;
         const lying = x.side === 'N' || x.side === 'S';
-        const font = Math.min(0.75, (lying ? x.h : x.w) / 4.5);
+        const font = Math.min(0.75, (lying ? x.h : x.w) / 4.5, (lying ? x.w : x.h) / 10);
         const cx = x.x + x.w / 2;
         const cy = x.y + x.h / 2;
         // The railing, set in by k, from the wall round the three open sides.
@@ -247,7 +283,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
             <path d={railing(0)} fill="none" stroke={INK} strokeWidth={0.1} />
             <path d={railing(rail)} fill="none" stroke={INK} strokeWidth={0.05} />
             <text x={cx} y={cy} transform={lying ? undefined : `rotate(-90 ${cx} ${cy})`} textAnchor="middle" fontSize={font} fontWeight={700} letterSpacing={0.05} fill={INK} pointerEvents="none" style={{ fontFamily: 'var(--font-sans)' }}>
-              BALCONY
+              {roof ? 'BALCONY BELOW' : 'BALCONY'}
               <tspan x={cx} dy={font * 1.2} fontSize={font * 0.85} fontWeight={400} fill="#3c4250" style={{ fontFamily: 'var(--font-mono)' }}>
                 {ftIn(lying ? x.w : x.h)} × {ftIn(lying ? x.h : x.w)}
               </tspan>
@@ -257,7 +293,9 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       })}
 
       {/* walls as solid poche: the building is filled, then each room's clear floor is cut out */}
-      {placed ? (
+      {roof ? (
+        <RoofSurface layout={layout} roof={roof} />
+      ) : placed ? (
         // While agents build: a dashed footprint, then each room's walls appear as it is drawn.
         <>
           <rect x={building.x} y={building.y} width={building.w} height={building.h} fill="none" stroke="#9aa0ab" strokeWidth={0.08} strokeDasharray="0.6 0.4" />
@@ -294,13 +332,24 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       {shownRooms
         .filter((r) => r.type === 'staircase')
         .map((r) => (
-          <StairSymbol key={r.id} r={interiors.get(r.id)!} down={r.id.includes('@')} />
+          <StairSymbol key={r.id} r={interiors.get(r.id)!} up={!roof && (own || !r.id.includes('@'))} down={!!roof || r.id.includes('@')} />
         ))}
       {(showFurniture || placed) && f.furniture.map((item, i) => (!placed || placed.has(`f${i}`)) && <FurnitureSymbol key={i} f={item} />)}
 
+      {roof?.stair && (
+        <g pointerEvents="none">
+          <rect x={roof.stair.tank.x} y={roof.stair.tank.y} width={roof.stair.tank.w} height={roof.stair.tank.h} fill="#ffffff" fillOpacity={0.8} stroke={INK} strokeWidth={0.08} strokeDasharray="0.5 0.3" />
+          {['WATER', 'TANK', 'ABOVE'].map((word, i) => (
+            <text key={word} x={roof.stair!.tank.x + roof.stair!.tank.w / 2} y={roof.stair!.tank.y + roof.stair!.tank.h / 2 + (i - 0.75) * 0.95} textAnchor="middle" fontSize={0.7} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
+              {word}
+            </text>
+          ))}
+        </g>
+      )}
+
       {/* labels and hover */}
       {shownRooms.map((r) => (
-        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={showFurniture ? f.furniture.filter((x) => x.roomId === r.id && x.kind !== 'decor') : []} />
+        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={roof?.stair ? [roof.stair.tank] : showFurniture ? f.furniture.filter((x) => x.roomId === r.id && x.kind !== 'decor') : []} />
       ))}
       {highlight &&
         f.rooms

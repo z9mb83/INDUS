@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { homeScene, isTerrace, roofLevel, roofScene, STOREY, storeyShell } from '../app/components/iso/home';
+import { homeScene, roofScene, STOREY, storeyShell } from '../app/components/iso/home';
 import { parseHeuristic } from './agents/heuristic';
 import type { Layout } from './schema';
 import { requirementsToConstraints } from './solver/constraints';
 import { solve } from './solver/layout';
+import { isTerrace, roofLevel } from './solver/roof';
 
 const base = { plot: { width: 30, depth: 40, roadSide: 'E' as const, floors: 1 }, vastu: 'off' as const };
 const plan = (t: string): Layout => solve(requirementsToConstraints(parseHeuristic(t, base)), 1, 60)[0];
