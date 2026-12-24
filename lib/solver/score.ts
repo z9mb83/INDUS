@@ -110,6 +110,14 @@ export function evaluate(
   const coverage = (site.building.w * site.building.h) / site.plotArea;
   let spaceUse = 100 - Math.max(0, Math.abs(coverage - 0.62) - 0.08) * 250;
   if (site.openArea <= 0) spaceUse -= 10;
+  // A flat has no ground of its own: what counts is how much of its floor is rooms. Passages, landings and
+  // ducts up to a tenth of it are normal; the score falls as they take more.
+  if (c.openSides) {
+    const placed = floors.flatMap((f) => f.rooms);
+    const sum = (list: PlacedRoom[]) => list.reduce((s, r) => s + r.w * r.h, 0);
+    const lost = sum(placed.filter((r) => r.type === 'hallway')) / Math.max(1, sum(placed));
+    spaceUse = 100 - Math.max(0, lost - 0.1) * 300;
+  }
   spaceUse = Math.max(0, Math.min(100, spaceUse));
 
   // Daylight: living rooms, bedrooms and kitchens with a window. Baths can use a shaft, so they are only a note.

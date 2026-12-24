@@ -48,6 +48,15 @@ describe('windows only where there is light', () => {
   });
 });
 
+describe('space use of houses', () => {
+  it('still goes by ground coverage and open space', () => {
+    const { c, best } = plan('30x40 north facing 2BHK');
+    const cover = (best.building.w * best.building.h) / (c.plot.width * c.plot.depth);
+    const open = best.open.reduce((s, o) => s + o.area, 0);
+    expect(best.scores.spaceUse).toBeCloseTo(Math.max(0, Math.min(100, 100 - Math.max(0, Math.abs(cover - 0.62) - 0.08) * 250 - (open > 0 ? 0 : 10))), -0.5);
+  });
+});
+
 describe('kitchens that work', () => {
   it.each(['30x40 north facing 2BHK', '30x50 west facing 3BHK G+1', '40x60 north facing 4BHK G+1', '50x80 south facing 3BHK', '20x40 east facing 2BHK G+1'])('%s: sink and cooker, clear of each other', (p) => {
     const { best } = plan(p);

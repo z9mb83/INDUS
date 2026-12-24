@@ -37,6 +37,14 @@ describe('duplex suites', () => {
     }
   });
 
+  it('scores space use by how much floor passages take, not by garden space', () => {
+    const { plan } = suite(15.4, 4, 'N', ['S']);
+    const all = plan.floors.flatMap((f) => f.rooms);
+    const lost = all.filter((r) => r.type === 'hallway').reduce((s, r) => s + r.w * r.h, 0) / all.reduce((s, r) => s + r.w * r.h, 0);
+    expect(plan.scores.spaceUse).toBe(Math.round(100 - Math.max(0, lost - 0.1) * 300));
+    expect(plan.scores.overall).toBeGreaterThanOrEqual(88);
+  });
+
   it('listens to size wishes', () => {
     const size = (s: 'small' | 'large') => {
       const { plan } = suite(22.3, 4, 'N', ['S'], suiteRooms(4).map((r) => (r.type === 'master_bedroom' ? { ...r, size: s } : r)));
