@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import type { Layout } from '@/lib/schema';
 import { plotSize } from '@/lib/solver/geometry';
-import { BlockShape, ease, fit, makeView, r2, sortBlocks, Tree, turnSide, useClock } from '../iso/engine';
-import { homeScene } from '../iso/home';
+import { BlockShape, ease, fit, makeView, r2, sortBlocks, Tree, turnSide, useClock, type Rect } from '../iso/engine';
+import { homeScene, STOREY, storeyShell } from '../iso/home';
 
 /**
  * A real INDUS home in 3D: a cut-away "doll's house" view of one floor, with the road (or, for a
  * flat, the corridor) at the front. The walls rise, then the furniture, the car and the trees
  * appear. 1 unit = 1 foot. `turn` walks the camera round the house a quarter at a time.
+ * `stacked` stands an upper floor on the storeys below it, with the parking and garden around them.
  */
 export default function House3D({
   layout: l,
@@ -17,6 +18,10 @@ export default function House3D({
   turn = 0,
   roadLabel = 'ROAD',
   start = 'view',
+  stacked = false,
+  furniture = true,
+  marked,
+  onSelect,
   className = '',
   ref,
 }: {
@@ -26,6 +31,11 @@ export default function House3D({
   roadLabel?: string;
   /** 'view': build when scrolled into view (landing page); 'now': build at once (studio). */
   start?: 'view' | 'now';
+  stacked?: boolean;
+  furniture?: boolean;
+  /** Room ids shown in the accent colour. */
+  marked?: (string | null)[];
+  onSelect?: (roomId: string) => void;
   className?: string;
   ref?: Ref<SVGSVGElement>;
 }) {
@@ -43,15 +53,42 @@ export default function House3D({
 
   const { W, D } = plotSize(l.plot);
   const front = turnSide(l.plot.roadSide, turn);
-  const view = makeView(W, D, front);
-  const scene = homeScene(l, floor, { site: true });
-  const blocks = sortBlocks(view, scene.blocks);
+  const lift = stacked ? floor * STOREY : 0;
+  // Kept between frames, so pieces that have finished growing are not drawn again.
+  const { view, scene, blocks, below, cars, near } = useMemo(() => {
+    const view = makeView(W, D, front);
+    const scene = homeScene(l, floor, { site: true, lift, furniture });
+    const house = view.span(l.building);
+    return {
+      view,
+      scene,
+      blocks: sortBlocks(view, scene.blocks),
+      below: Array.from({ length: lift > 0 ? floor : 0 }, (_, k) => storeyShell(l, k)).map((s) => ({ slabs: s.slabs, blocks: sortBlocks(view, s.blocks) })),
+      cars: sortBlocks(view, scene.cars),
+      // On the camera's side of the house: drawn over it. Everything else outside is behind it.
+      near: (r: Rect) => {
+        const s = view.span(r);
+        return (s.w0 + s.w1) / 2 < house.w0 || (s.u0 + s.u1) / 2 > house.u1;
+      },
+    };
+  }, [l, floor, front, lift, furniture, W, D]);
   const road = { N: { x: -6, y: -9, w: W + 12, h: 8.5 }, S: { x: -6, y: D + 0.5, w: W + 12, h: 8.5 }, E: { x: W + 0.5, y: -6, w: 8.5, h: D + 12 }, W: { x: -9, y: -6, w: 8.5, h: D + 12 } }[l.plot.roadSide];
-  const vb = fit(view, [road, ...scene.outside], 8);
-  const fs = Math.max(W, D) / 46;
+  const vb = fit(view, [road, ...scene.outside], 8 + lift);
+  const fs = (Math.max(W, D) / 46) * (1 + lift / 50); // a taller picture is shown smaller
   const [lx, ly] = view.at(road.x + road.w / 2, road.y + road.h / 2);
   // Is the road running across the picture (x across when looking from north or south)?
   const roadAlongView = (l.plot.roadSide === 'N' || l.plot.roadSide === 'S') === (front === 'N' || front === 'S');
+
+  const outdoors = (front: boolean) => (
+    <>
+      {cars.filter((b) => near(b.r) === front).map((b) => (
+        <BlockShape key={b.key} view={view} b={b} t={now} />
+      ))}
+      {scene.greens.map((g, i) =>
+        near({ x: g.x, y: g.y, w: 0, h: 0 }) === front ? <Tree key={`g${i}`} view={view} x={g.x} y={g.y} r={g.r} h={g.h} grow={ease((now - g.start) / 0.6)} /> : null,
+      )}
+    </>
+  );
 
   return (
     <svg
@@ -79,23 +116,43 @@ export default function House3D({
       >
         {roadLabel}
       </text>
-      {floor === 0 &&
+      {(floor === 0 || lift > 0) &&
         l.open.map((o, i) => (
           <polygon key={`o${i}`} points={view.flat(o)} fill={o.kind === 'lawn' ? '#b9c9a0' : '#d6cfc3'} stroke={o.kind === 'lawn' ? '#9fb487' : '#c2b9ab'} strokeWidth={0.12} />
         ))}
-      {scene.floors.map((f) => (
-        <polygon key={f.key} points={view.flat(f.r)} fill={f.fill} />
+      {outdoors(false)}
+      {below.map((s, k) => (
+        <g key={`below${k}`}>
+          {[...s.slabs, ...s.blocks].map((b) => (
+            <BlockShape key={b.key} view={view} b={b} t={now} />
+          ))}
+        </g>
       ))}
-      {blocks.map((b) => (
+      {/* With storeys below, what stands in front of the house is lower than this floor and its balconies. */}
+      {lift > 0 && outdoors(true)}
+      {scene.slabs.map((b) => (
         <BlockShape key={b.key} view={view} b={b} t={now} />
       ))}
-      {scene.greens.map((g, i) => (
-        <Tree key={`g${i}`} view={view} x={g.x} y={g.y} r={g.r} h={g.h} grow={ease((now - g.start) / 0.6)} />
+      {scene.floors.map((f) => (
+        <polygon
+          key={f.key}
+          points={view.flat(f.r, lift)}
+          fill={f.room && marked?.includes(f.room) ? '#ff9a6b' : f.fill}
+          onClick={f.room && onSelect ? () => onSelect(f.room!) : undefined}
+          style={f.room && onSelect ? { cursor: 'pointer' } : undefined}
+        />
       ))}
+      {/* Clicks go through furniture and walls to the room they stand in. */}
+      <g style={onSelect ? { pointerEvents: 'none' } : undefined}>
+        {blocks.map((b) => (
+          <BlockShape key={b.key} view={view} b={b} t={now} />
+        ))}
+      </g>
+      {lift === 0 && outdoors(true)}
       {scene.labels.map((lb) => {
         const [x, y] = view.at(lb.x, lb.y, lb.z);
         return (
-          <text key={lb.key} x={x} y={y} textAnchor="middle" fontSize={fs} fill="#3a2e26" stroke="#fbf6ee" strokeWidth={r2(fs * 0.28)} paintOrder="stroke" opacity={ease((now - 1.8) / 0.6)} style={{ fontFamily: 'var(--font-sans)', letterSpacing: '0.06em', fontWeight: 600 }}>
+          <text key={lb.key} x={x} y={y} textAnchor="middle" fontSize={fs} fill="#3a2e26" stroke="#fbf6ee" strokeWidth={r2(fs * 0.28)} paintOrder="stroke" opacity={ease((now - 1.8) / 0.6)} style={{ pointerEvents: 'none', fontFamily: 'var(--font-sans)', letterSpacing: '0.06em', fontWeight: 600 }}>
             {lb.text}
           </text>
         );

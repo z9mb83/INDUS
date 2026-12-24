@@ -2,8 +2,9 @@
 
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, Undo2 } from 'lucide-react';
+import { Columns3, History, Library, Loader2, Pencil, Plus, Redo2, RotateCw, Undo2 } from 'lucide-react';
 import PlanView from '../components/PlanView';
+import House3D from '../components/landing/House3D';
 import PlanCanvas from '../components/PlanCanvas';
 import RoomDetails from '../components/RoomDetails';
 import PlotSummary, { type FormState } from '../components/PlotForm';
@@ -53,6 +54,9 @@ export default function Studio() {
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
   const [showFurniture, setShowFurniture] = useState(true);
+  // The measured drawing or the 3D house; `turn` walks the 3D camera round it a quarter at a time.
+  const [dim, setDim] = useState<'plan' | '3d'>('plan');
+  const [turn, setTurn] = useState(0);
   const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
   // Agent cursors replaying the build of a fresh plan: rooms, openings, furniture and decor dragged in from the toolbar.
   const [build, setBuild] = useState<{ layout: Layout; floor: number; key: number } | null>(null);
@@ -294,6 +298,8 @@ export default function Studio() {
   const fileBase = layout ? `indus-${layout.name.replace(/\s+/g, '-').toLowerCase()}-${floorIdx === 0 ? 'ground' : `floor${floorIdx}`}` : 'indus';
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
+  const solid = dim === '3d' && !building; // the agents build on the drawing
+  const imageBase = `${fileBase}${solid ? '-3d' : ''}`;
   // The side panels only appear once there is a plan; the setup questions and the live search get the full width.
   const focus = building || !!search || (!hasPlan && !busy) || (editing && hasPlan && !busy);
   const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
@@ -471,6 +477,20 @@ export default function Studio() {
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {!compare && (
+                    <div className="flex rounded-md border border-line bg-card p-0.5" role="group" aria-label="Drawing or 3D view">
+                      {(['plan', '3d'] as const).map((k) => (
+                        <button key={k} onClick={() => setDim(k)} aria-pressed={dim === k} className={`tap rounded-md px-2.5 py-1 text-xs ${dim === k ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                          {k === 'plan' ? 'Plan' : '3D'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!compare && dim === '3d' && (
+                    <button onClick={() => setTurn((t) => (t + 1) % 4)} className="tap inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink-2 hover:border-ink/30" title="Walk round to the next side" aria-label="Turn">
+                      <RotateCw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Turn</span>
+                    </button>
+                  )}
                   {layout.floors.length > 1 && (
                     <div className="flex rounded-md border border-line bg-card p-0.5">
                       {layout.floors.map((f) => (
@@ -507,10 +527,10 @@ export default function Studio() {
                     items={[
                       { group: 'CAD drawing (DXF)', label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, floorIdx, 'in', `${fileBase}.dxf`) },
                       { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, floorIdx, 'mm', `${fileBase}-mm.dxf`) },
-                      { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}.png`) },
-                      { label: 'Blueprint PNG', hint: 'White on blue', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}-blueprint.png`, true) },
-                      { label: 'SVG', hint: 'Vector, as shown', fn: () => svgRef.current && downloadSvg(svgRef.current, `${fileBase}.svg`) },
-                      { label: 'Blueprint SVG', hint: 'Vector, white on blue', fn: () => svgRef.current && downloadSvg(svgRef.current, `${fileBase}-blueprint.svg`, true) },
+                      { group: 'Image', label: 'PNG', hint: 'As shown', fn: () => svgRef.current && downloadPng(svgRef.current, `${imageBase}.png`) },
+                      ...(solid && !compare ? [] : [{ label: 'Blueprint PNG', hint: 'White on blue', fn: () => svgRef.current && downloadPng(svgRef.current, `${fileBase}-blueprint.png`, true) }]),
+                      { label: 'SVG', hint: 'Vector, as shown', fn: () => svgRef.current && downloadSvg(svgRef.current, `${imageBase}.svg`) },
+                      ...(solid && !compare ? [] : [{ label: 'Blueprint SVG', hint: 'Vector, white on blue', fn: () => svgRef.current && downloadSvg(svgRef.current, `${fileBase}-blueprint.svg`, true) }]),
                       { group: 'Data', label: 'JSON', hint: 'Rooms, doors, scores', fn: () => downloadJson({ requirements: version.requirements, constraints: version.constraints, layout, citations: version.citations }, `${fileBase}.json`) },
                     ]}
                   />
@@ -529,7 +549,7 @@ export default function Studio() {
               ) : (
                 <div className="paper blueprint-grid relative flex-1 lg:min-h-0">
                   <PlanCanvas
-                    resetKey={`${current}-${variant}-${floorIdx}`}
+                    resetKey={`${current}-${variant}-${floorIdx}-${dim}`}
                     overlay={
                       <>
                         {building && (
@@ -550,6 +570,21 @@ export default function Studio() {
                     }
                   >
                     <div className={`h-full w-full p-3 pb-14 transition-[opacity,padding] duration-300 ${busy ? 'opacity-40' : ''} ${building ? 'pt-40 sm:pl-64 sm:pt-3' : catalogOpen ? 'sm:pl-60' : ''}`}>
+                      {solid ? (
+                        <House3D
+                          key={`${current}-${variant}`}
+                          ref={svgRef}
+                          layout={layout}
+                          floor={floorIdx}
+                          turn={turn}
+                          start="now"
+                          stacked
+                          furniture={showFurniture}
+                          marked={[hover, selected]}
+                          onSelect={(id) => setSelected((s) => (s === id ? null : id))}
+                          className="h-full w-full"
+                        />
+                      ) : (
                       <PlanView
                         ref={svgRef}
                         layout={layout}
@@ -561,6 +596,7 @@ export default function Studio() {
                         selected={selected}
                         onSelect={(id) => setSelected((s) => (s === id ? null : id))}
                       />
+                      )}
                     </div>
                   </PlanCanvas>
                 </div>

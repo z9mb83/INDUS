@@ -45,14 +45,19 @@ export interface ExportItem {
 
 export function ExportMenu({ items }: { items: ExportItem[] }) {
   const [open, setOpen] = useState(false);
+  const [rightward, setRightward] = useState(false); // on a phone the button can wrap to the left edge
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  const toggle = () => {
+    setRightward((box.current?.getBoundingClientRect().right ?? 999) < 268); // the menu is 256 px wide
+    setOpen((o) => !o);
+  };
   return (
     <div ref={box} className="relative shrink-0">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Export" className="tap inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
+      <button onClick={toggle} aria-expanded={open} aria-label="Export" className="tap inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
         <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Export</span>
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-popover py-1 shadow-2xl">
+        <div className={`absolute z-20 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-popover py-1 shadow-2xl ${rightward ? 'left-0' : 'right-0'}`}>
           {items.map((it) => (
             <div key={it.label}>
               {it.group && <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-3">{it.group}</p>}

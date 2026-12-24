@@ -77,6 +77,11 @@ function shades(hex: string): Colors {
 const WALL_C: Colors = ['#efe4d4', '#dccbb5', '#3b2f27'];
 const GLASS: Colors = ['#bcd6da', '#a9c6cb', '#5b7a80'];
 
+/** One storey, floor to floor, and the slab between two, ft. */
+export const STOREY = 10;
+const SLAB = 0.7;
+const SLAB_C: Colors = ['#cdbda8', '#bba98f', '#ddd0bd'];
+
 /** Plan feet to drawing units: x' = ox + x * sx, y' = oy + y * sy, heights * sz. */
 export interface Place {
   ox: number;
@@ -88,8 +93,10 @@ export interface Place {
 export const SAME: Place = { ox: 0, oy: 0, sx: 1, sy: 1, sz: 1 };
 
 export interface HomeScene {
-  floors: { key: string; r: Rect; fill: string }[];
+  slabs: Block[]; // what a raised floor stands on; drawn first
+  floors: { key: string; r: Rect; fill: string; room?: string }[];
   blocks: Block[];
+  cars: Block[]; // outside the house, on the ground
   greens: { x: number; y: number; r: number; h: number; start: number }[];
   outside: Rect[]; // balconies, beyond the building's own rectangle
   labels: { key: string; x: number; y: number; z: number; text: string }[];
@@ -99,13 +106,18 @@ export interface HomeScene {
  * @param wallH cut-away wall height, ft
  * @param t0 when this home starts to build (s), so several flats can follow each other
  * @param site include the car, trees and shrubs outside the house
+ * @param lift height of this floor above the ground, ft: an upper floor standing on the storeys below
+ * @param furniture leave out to see the rooms empty
  */
-export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4.5, t0 = 0, site = true, key = 'h' }: { place?: Place; wallH?: number; t0?: number; site?: boolean; key?: string } = {}): HomeScene {
+export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4.5, t0 = 0, site = true, key = 'h', lift = 0, furniture = true }: { place?: Place; wallH?: number; t0?: number; site?: boolean; key?: string; lift?: number; furniture?: boolean } = {}): HomeScene {
   const floor = l.floors[floorIdx] ?? l.floors[0];
   const B = l.building;
   const R = (r: Rect): Rect => ({ x: place.ox + r.x * place.sx, y: place.oy + r.y * place.sy, w: r.w * place.sx, h: r.h * place.sy });
-  const Z = (z: number) => z * place.sz;
+  const ground = (z: number) => z * place.sz;
+  const Z = (z: number) => ground(z + lift);
+  const outdoors = site && (floorIdx === 0 || lift > 0);
   const blocks: Block[] = [];
+  const cars: Block[] = [];
   const span = Math.max(B.w, B.h) || 1;
 
   // Walls, cut into short pieces so they sort correctly; doors leave gaps, outside windows show glass.
@@ -126,11 +138,11 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
       if (door && door.kind !== 'sliding') continue;
       const r = R(o === 'h' ? { x: s, y: at - th / 2, w: e - s, h: th } : { x: at - th / 2, y: s, w: th, h: e - s });
       const start = t0 + 0.2 + ((o === 'h' ? c - B.x : at - B.x) / span) * 0.35 + ((o === 'h' ? at - B.y : c - B.y) / span) * 0.35;
-      if (door) blocks.push({ key: `${key}${k}d`, r, z0: 0, z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.45 });
+      if (door) blocks.push({ key: `${key}${k}d`, r, z0: Z(0), z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.45 });
       else if (ext && hit(floor.windows)) {
-        blocks.push({ key: `${key}${k}s`, r, z0: 0, z1: Z(2.4), colors: WALL_C, start, grow: 0.8 });
+        blocks.push({ key: `${key}${k}s`, r, z0: Z(0), z1: Z(2.4), colors: WALL_C, start, grow: 0.8 });
         blocks.push({ key: `${key}${k}g`, r, z0: Z(2.4), z1: Z(wallH), colors: GLASS, start, grow: 0.8, opacity: 0.7 });
-      } else blocks.push({ key: `${key}${k}`, r, z0: 0, z1: Z(wallH), colors: WALL_C, start, grow: 0.8 });
+      } else blocks.push({ key: `${key}${k}`, r, z0: Z(0), z1: Z(wallH), colors: WALL_C, start, grow: 0.8 });
     }
   };
   for (const r of floor.rooms) {
@@ -144,25 +156,25 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   const balconies = floor.balconies ?? [];
   balconies.forEach((b, i) => {
     const th = 0.2;
-    const rail = (r: Rect, n: string) => blocks.push({ key: `${key}b${i}${n}`, r: R(r), z0: 0, z1: Z(2.8), colors: GLASS, start: t0 + 0.9, grow: 0.5, opacity: 0.6 });
+    const rail = (r: Rect, n: string) => blocks.push({ key: `${key}b${i}${n}`, r: R(r), z0: Z(0), z1: Z(2.8), colors: GLASS, start: t0 + 0.9, grow: 0.5, opacity: 0.6 });
     for (let s = 0; s < b.w - 0.05; s += 1) for (const [y, n, wall] of [[b.y, 't', 'S'], [b.y + b.h - th, 'b', 'N']] as const) if (b.side !== wall) rail({ x: b.x + s, y, w: Math.min(1, b.w - s), h: th }, `${n}${s}`);
     for (let s = 0; s < b.h - 0.05; s += 1) for (const [x, n, wall] of [[b.x, 'l', 'E'], [b.x + b.w - th, 'r', 'W']] as const) if (b.side !== wall) rail({ x, y: b.y + s, w: th, h: Math.min(1, b.h - s) }, `${n}${s}`);
   });
 
   const rugs: HomeScene['floors'] = [];
   // Furniture inside, and the car outside (a body and a smaller glass cabin).
-  const things = [...floor.furniture, ...(site && floorIdx === 0 ? l.site.filter((f) => f.kind === 'car') : [])];
+  const things = [...(furniture ? floor.furniture : []), ...(outdoors ? l.site.filter((f) => f.kind === 'car') : [])];
   things.forEach((f, i) => {
     const spec = FURN[f.kind];
     if (!spec) return;
     const start = t0 + 1 + (i % 14) * 0.05;
     if (f.kind === 'car') {
-      blocks.push({ key: `${key}f${i}`, r: R(f), z0: Z(0.4), z1: Z(2.3), colors: spec[1], start, grow: 0.5 });
+      cars.push({ key: `${key}f${i}`, r: R(f), z0: ground(0.4), z1: ground(2.3), colors: spec[1], start, grow: 0.5 });
       const long = f.w > f.h;
       const ins = (a: number, len: number, k: number) => [a + len * k, len * (1 - 2 * k)] as const;
       const [x, w] = ins(f.x, f.w, long ? 0.24 : 0.08);
       const [y, h] = ins(f.y, f.h, long ? 0.08 : 0.24);
-      blocks.push({ key: `${key}f${i}c`, r: R({ x, y, w, h }), z0: Z(2.3), z1: Z(3.9), colors: ['#9fb3bd', '#8aa0ab', '#4e5a66'], start: start + 0.2, grow: 0.4 });
+      cars.push({ key: `${key}f${i}c`, r: R({ x, y, w, h }), z0: ground(2.3), z1: ground(3.9), colors: ['#9fb3bd', '#8aa0ab', '#4e5a66'], start: start + 0.2, grow: 0.4 });
       return;
     }
     if (f.kind === 'decor') {
@@ -181,19 +193,21 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
         return;
       }
     }
-    blocks.push({ key: `${key}f${i}`, r: R(f), z0: 0, z1: Z(Math.min(spec[0], wallH - 0.3)), colors: spec[1], start, grow: 0.45 });
+    blocks.push({ key: `${key}f${i}`, r: R(f), z0: Z(0), z1: Z(Math.min(spec[0], wallH - 0.3)), colors: spec[1], start, grow: 0.45 });
   });
 
-  const greens = (site && floorIdx === 0 ? l.site.filter((f) => f.kind === 'tree' || f.kind === 'shrub' || f.kind === 'planter') : []).map((g, i) => {
+  const greens = (outdoors ? l.site.filter((f) => f.kind === 'tree' || f.kind === 'shrub' || f.kind === 'planter') : []).map((g, i) => {
     const big = g.kind === 'tree';
     const rr = big ? Math.max(1.6, Math.min(g.w, g.h) / 2) : Math.max(0.7, Math.min(g.w, g.h) / 2);
     const c = R({ x: g.x + g.w / 2, y: g.y + g.h / 2, w: 0, h: 0 });
-    return { x: c.x, y: c.y, r: rr * place.sx, h: Z(big ? 6 : 1.2), start: t0 + 1.4 + (i % 10) * 0.08 };
+    return { x: c.x, y: c.y, r: rr * place.sx, h: ground(big ? 6 : 1.2), start: t0 + 1.4 + (i % 10) * 0.08 };
   });
 
   return {
-    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf' })), ...balconies.map((b, i) => ({ key: `${key}bal${i}`, r: R(b), fill: '#d9d5c8' })), ...rugs],
+    slabs: lift > 0 ? [{ x: B.x - WALL.ext / 2, y: B.y - WALL.ext / 2, w: B.w + WALL.ext, h: B.h + WALL.ext }, ...balconies].map((r, i) => ({ key: `${key}slab${i}`, r: R(r), z0: Z(-SLAB), z1: Z(0), colors: SLAB_C })) : [],
+    floors: [{ key: `${key}fp`, r: R(B), fill: '#d9c7ad' }, ...floor.rooms.map((r) => ({ key: `${key}${r.id}`, r: R(r), fill: FLOOR[r.type] ?? '#e6d6bf', room: r.id })), ...balconies.map((b, i) => ({ key: `${key}bal${i}`, r: R(b), fill: '#d9d5c8' })), ...rugs],
     blocks,
+    cars,
     greens,
     outside: balconies.map(R),
     labels: floor.rooms
@@ -203,4 +217,39 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
         return { key: `${key}l${r.id}`, x: c.x, y: c.y, z: Z(wallH + 0.6), text: r.label.replace(/\s*\(.*\)/, '').toUpperCase() };
       }),
   };
+}
+
+/** A whole storey from outside, under the floor being looked at: walls with windows and doors, and its balconies. */
+export function storeyShell(l: Layout, floorIdx: number, key = `s${floorIdx}`): { slabs: Block[]; blocks: Block[] } {
+  const floor = l.floors[floorIdx];
+  const B = l.building;
+  const lift = floorIdx * STOREY;
+  const top = lift + STOREY - SLAB;
+  const blocks: Block[] = [];
+  const th = WALL.ext;
+  const wall: Colors = [WALL_C[0], WALL_C[1], WALL_C[1]]; // no dark cut line: these walls are whole
+  for (const [o, at, from, to] of [
+    ['h', B.y, B.x, B.x + B.w],
+    ['h', B.y + B.h, B.x, B.x + B.w],
+    ['v', B.x, B.y, B.y + B.h],
+    ['v', B.x + B.w, B.y, B.y + B.h],
+  ] as const)
+    for (let s = from, i = 0; s < to - 0.05; s += 1, i++) {
+      const e = Math.min(to, s + 1);
+      const c = (s + e) / 2;
+      const hit = <T extends { x: number; y: number; orientation: 'h' | 'v'; width: number }>(list: T[]) =>
+        list.find((d) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7 && Math.abs((o === 'h' ? d.x : d.y) - c) < d.width / 2);
+      const r = o === 'h' ? { x: s, y: at - th / 2, w: e - s, h: th } : { x: at - th / 2, y: s, w: th, h: e - s };
+      const door = hit(floor.doors);
+      const window = !door && hit(floor.windows);
+      // Bottom to top: the sill, the opening, the wall over it.
+      const parts: [number, number, Colors][] = door
+        ? [[lift, lift + 7, door.kind === 'sliding' ? GLASS : DARK_WOOD], [lift + 7, top, wall]]
+        : window
+          ? [[lift, lift + 2.6, wall], [lift + 2.6, lift + 7, GLASS], [lift + 7, top, wall]]
+          : [[lift, top, wall]];
+      parts.forEach(([z0, z1, colors], n) => blocks.push({ key: `${key}${o}${at}:${i}:${n}`, r, z0, z1, colors, start: 0.1, grow: 0 }));
+    }
+  const up = homeScene({ ...l, floors: [{ ...floor, rooms: [], furniture: [] }] }, 0, { site: false, lift, key, t0: -1 });
+  return { slabs: up.slabs, blocks: [...blocks, ...up.blocks] };
 }
