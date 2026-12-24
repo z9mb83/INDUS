@@ -22,10 +22,16 @@ export const LOBBY = { w: 4, d: 5 } as const;
 /** Is a second, enclosed stair planned? Only a first floor where guests sit gets one. */
 export const hasFireStair = (b: VenueBrief) => b.site.fireStairs && b.site.floors === 'G+1' && VENUES[b.concept.venue].sqftPerSeat[0] > 0 && b.concept.service !== 'delivery';
 
-/** Real stair footprints for this ceiling height, ft: two flights side by side, or one straight run with a landing half way. */
-export function stairSizes(b: VenueBrief): { double: { w: number; len: number }; straight: { w: number; len: number } } {
-  const WIDE = stairWidth((b.seating.seats ?? 0) + b.kitchen.staffPerShift);
-  const risers = Math.ceil((b.site.ceilingFt + 1) / RISER); // + the slab
+/**
+ * How many people the stairs are sized for: the seats asked for, or as many as were found to fit, and the staff.
+ */
+export const stairPeople = (b: VenueBrief, seatsCap = Infinity) => Math.min(b.seating.seats ?? 0, seatsCap) + b.kitchen.staffPerShift;
+
+/** Real stair footprints for this ceiling height and this many people, ft: two flights side by side, or one straight run with a landing half way. */
+export function stairSizes(b: VenueBrief, people = stairPeople(b)): { double: { w: number; len: number }; straight: { w: number; len: number } } {
+  const WIDE = stairWidth(people);
+  // Up to a first floor: the ceiling and the slab. A mezzanine's deck sits about half way up a tall shop.
+  const risers = Math.ceil((b.site.floors === 'G+M' ? b.site.ceilingFt / 2 + 0.5 : b.site.ceilingFt + 1) / RISER);
   const up1 = (n: number) => Math.round(n * 10) / 10;
   return {
     double: { w: 2 * WIDE + WALL, len: up1((Math.ceil(risers / 2) - 1) * TREAD + WIDE) },
@@ -33,9 +39,23 @@ export function stairSizes(b: VenueBrief): { double: { w: number; len: number };
   };
 }
 
-/** The guests' stair at its real size (with the lift beside it), and the fire stair that suits a building this deep. */
-export function firePlan(b: VenueBrief, depth: number): { guest: { w: number; len: number }; fire: { w: number; len: number; straight: boolean } } {
-  const s = stairSizes(b);
+/** The fire stair that suits a building this deep. */
+export function fireStair(b: VenueBrief, depth: number, people?: number): { w: number; len: number; straight: boolean } {
+  const s = stairSizes(b, people);
   const straight = depth >= s.straight.len + 3;
-  return { guest: { w: s.double.w + (b.site.lift ? 5 : 0), len: s.double.len }, fire: { ...(straight ? s.straight : s.double), straight } };
+  return { ...(straight ? s.straight : s.double), straight };
+}
+
+/** Clear floor at the open end of the guests' stair, on both floors, ft. */
+export const LANDING = 3.5;
+
+/**
+ * The guests' stair at its real size (with the lift beside it) for a building `W` × `H` ft, less any fire
+ * stair. It runs back from the road; in a shallow, wide building it is turned to run along it.
+ */
+export function guestStair(b: VenueBrief, W: number, H: number, people?: number): { w: number; h: number; turned: boolean } {
+  const { w, len } = stairSizes(b, people).double;
+  const wide = w + (b.site.lift ? 5 : 0);
+  const turned = H < 2 * len && W - len - LANDING >= 14;
+  return turned ? { w: len, h: wide, turned } : { w: wide, h: len, turned };
 }

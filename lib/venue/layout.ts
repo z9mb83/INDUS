@@ -3,7 +3,7 @@ import { area, center, subtract, EPS } from '../solver/geometry';
 import { slice, type SliceItem, type Strategy } from '../solver/slicing';
 import { parkingPlan, parkingWhere, planProgram, type Program } from './program';
 import { ZONES, type VenueBrief, type ZoneGroup, type ZoneType } from './types';
-import { firePlan, LOBBY } from './stairs';
+import { fireStair, guestStair, LANDING, LOBBY } from './stairs';
 
 /**
  * The layout agent for food outlets (docs/phase-3-hospitality-plan.md, 3a.4): places the zones
@@ -63,6 +63,8 @@ export interface VenueLayout {
   service: 'back' | 'left' | 'right' | null;
   variant: string;
   score: number;
+  /** The people the stairs are sized for. */
+  stairPeople: number;
   /** The upper floor: a mezzanine over part of the front of house, or a full first floor. Its zones are in `zones` with floor 1. */
   upper: { kind: 'mezzanine' | 'first'; rect: Rect } | null;
 }
@@ -218,15 +220,19 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   // guests' stair as it can be, and its own passage runs from it to a door on the road. The rest is
   // planned in what is left of the building.
   const whole = B;
-  const stairs = v.fireAt ? firePlan(b, B.h) : null;
-  if (stairs) {
-    const { w, len } = stairs.fire;
+  if (v.fireAt) {
+    const { w, len } = fireStair(b, B.h, pr.stairPeople);
     const x = v.fireAt === 'left' ? B.x : B.x + B.w - w;
     const l = Math.min(len, B.h);
     zones.push(zone('fire_stair', 'fire_stair', { x, y: B.y + B.h - l, w, h: l }));
     if (B.h - l > 0.5) zones.push(zone('fire_exit', 'fire_exit', { x, y: B.y, w, h: B.h - l }));
     B = { ...B, x: v.fireAt === 'left' ? B.x + w : B.x, w: B.w - w };
   }
+
+  // The guests' stair, at its real size, and the depth of front of house it needs.
+  const guest = has('stair') ? guestStair(b, B.w, B.h, pr.stairPeople) : null;
+  // (Never more than most of the building: in one too shallow for the stair, the check below says so.)
+  const frontMin = guest ? Math.min(Math.max(12, guest.turned ? guest.h : guest.h + LANDING), Math.max(12, B.h * 0.65)) : 12;
 
   // ── The kitchen and back-of-house block, against the service wall.
   const orient: Rel = svc ?? 'back';
@@ -236,7 +242,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const backItems = backZones.filter((z) => z.zone !== 'service_corridor').map((z) => ({ zone: z.zone, sqft: z.sqft }));
   const backArea = backItems.reduce((s, z) => s + z.sqft, 0);
   const spanMax = orient === 'back' ? B.w : B.h;
-  const deepMax = Math.min((orient === 'back' ? B.h : B.w) * (dines ? 0.62 : 0.85), stairs && orient === 'back' ? B.h - stairs.guest.len : Infinity);
+  const deepMax = Math.min((orient === 'back' ? B.h : B.w) * (dines ? 0.62 : 0.85), guest && orient === 'back' ? B.h - frontMin : Infinity);
   // Each kitchen row is as deep as its deepest room's equipment needs, and as long as its rooms' wall runs.
   const kitchenAll = backItems.filter((z) => ZONES[z.zone].group === 'kitchen');
   const bohAll = backItems.filter((z) => ZONES[z.zone].group === 'back');
@@ -274,7 +280,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
     const bohA = backArea - kArea;
     const cw0 = Math.max(...packed.map(rowLen), kArea / Math.max(rowsDeep, 1));
     const hb0 = bohA > 0 ? Math.max(hbNeed, bohA / cw0) : 0;
-    const deepCap = Math.max(deepMax, Math.min(rowsDeep + hbNeed, across - (stairs && orient === 'back' ? stairs.guest.len : 12)));
+    const deepCap = Math.max(deepMax, Math.min(rowsDeep + hbNeed, across - (orient === 'back' ? frontMin : 12)));
     ch = Math.min(deepCap, Math.max(hb0 + rowsDeep, backArea / spanMax));
     cw = Math.min(spanMax, Math.max(cw0, backArea / ch));
     if (spanMax - cw < 8) cw = spanMax; // no sliver beside the kitchen
@@ -378,19 +384,32 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const frontRects = subtract(B, R, 2).sort((p, q) => area(q) - area(p));
   let T = frontRects.find((r) => Math.abs(r.y - B.y) < 0.2) ?? frontRects[0];
   const Sd = frontRects.find((r) => r !== T);
-  // Beside a second stair, the guests' stair takes its real size in the corner of the front furthest from it.
+  // The kitchen block's side of the building; the entrance goes to the other side, or the same side in the
+  // other variant, and always away from a fire stair.
+  const kRight = R.x + R.w / 2 > B.x + B.w / 2;
+  const entryRight = v.fireAt ? v.fireAt === 'left' : v.entranceAway ? !kRight : kRight;
+  // The guests' stair stands in the front corner beside the entrance, with a landing at its open end.
   let behindStair: Rect | null = null;
-  if (stairs && T) {
-    const w = Math.min(stairs.guest.w, T.w * 0.6);
-    const len = Math.min(stairs.guest.len, T.h);
-    const x = v.fireAt === 'left' ? T.x + T.w - w : T.x;
-    zones.push(zone('stair', 'stair', { x, y: T.y, w, h: len }));
-    if (T.h - len >= 0.3) behindStair = { x, y: T.y + len, w, h: T.h - len };
-    T = { ...T, x: v.fireAt === 'left' ? T.x : T.x + w, w: T.w - w };
+  if (guest && T) {
+    const w = Math.min(guest.w, T.w * 0.6);
+    const h = Math.min(guest.h, T.h);
+    const land = guest.turned ? Math.min(LANDING, T.w - w) : 0;
+    const x = entryRight ? T.x + T.w - w : T.x;
+    zones.push(zone('stair', 'stair', { x, y: T.y, w, h }));
+    const cx = entryRight ? x - land : x;
+    const rest = T.h - h;
+    if (guest.turned) {
+      if (land > 0.3) zones.push(zone('landing', 'landing', { x: entryRight ? x - land : x + w, y: T.y, w: land, h }));
+      if (rest >= 0.3) behindStair = { x: cx, y: T.y + h, w: w + land, h: rest };
+    } else if (rest >= 0.3) {
+      const l = Math.min(LANDING, rest);
+      zones.push(zone('landing', 'landing', { x, y: T.y + h, w, h: l }));
+      if (rest - l >= 0.3) behindStair = { x, y: T.y + h + l, w, h: rest - l };
+    }
+    T = { ...T, x: entryRight ? T.x : T.x + w + land, w: T.w - w - land };
   }
   const fz = (z: ZoneType) => ground.filter((x) => x.zone === z).reduce((t, x) => t + x.sqft, 0);
-  // The stair rises by the entrance, so guests going up never cross the dining room.
-  const ENTRY: ZoneType[] = dines ? ['entrance', ...(stairs ? [] : ['stair' as const]), 'billing', 'waiting', 'bar'] : ['entrance', 'rider_waiting', 'billing'];
+  const ENTRY: ZoneType[] = dines ? ['entrance', 'billing', 'waiting', 'bar'] : ['entrance', 'rider_waiting', 'billing'];
   const REAR: ZoneType[] = ['washroom_men', 'washroom_accessible', 'washroom_women', 'private_dining'];
   const entry = ENTRY.filter((z) => fz(z) > 0 || (z === 'rider_waiting' && frontOnly.has(z) && has(z)));
   const rear = REAR.filter((z) => fz(z) > 0);
@@ -400,9 +419,6 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
     for (const [id, q] of strip(r, ids.map((z) => ({ id: z as string, area: fz(z) })), min, r.h > r.w * 1.2)) put(id, id as ZoneType, q);
   };
   if (T) {
-    // The kitchen block's side of the building; the entrance goes to the other side, or the same side in the other variant.
-    const kRight = R.x + R.w / 2 > B.x + B.w / 2;
-    const entryRight = stairs ? v.fireAt === 'left' : v.entranceAway ? !kRight : kRight; // by the guests' stair
     const entryArea = entry.reduce((t, z) => t + fz(z), 0);
     let dineRects: Rect[] = [T];
     if (!dines) {
@@ -462,7 +478,7 @@ function build(b: VenueBrief, pr: Program, v: Variant): Build {
   const routeZones = [find('receiving'), find('cold_store') ?? find('dry_store'), find('prep') ?? find('prep_veg'), find('hot_line'), find('pass') ?? find('packing'), find('dining') ?? find('entrance')];
   const foodRoute = routeZones.map(c).filter(Boolean) as [number, number][];
   const dishRoute = dines ? ([c(find('dining')), c(find('dishwash'))].filter(Boolean) as [number, number][]) : [];
-  const layout: VenueLayout = { plot: { W, D }, building: { x: round1(whole.x), y: round1(whole.y), w: round1(whole.w), h: round1(whole.h) }, zones, doors, checks: [], foodRoute, dishRoute, service: svc, variant: `${v.frontStrategy}-${v.blockAt}${v.receivingAt}${v.entranceAway ? 'a' : 'c'}`, score: 0, upper: null };
+  const layout: VenueLayout = { plot: { W, D }, building: { x: round1(whole.x), y: round1(whole.y), w: round1(whole.w), h: round1(whole.h) }, zones, doors, checks: [], foodRoute, dishRoute, service: svc, variant: `${v.frontStrategy}-${v.blockAt}${v.receivingAt}${v.entranceAway ? 'a' : 'c'}`, score: 0, stairPeople: pr.stairPeople, upper: null };
   layout.checks = flowChecks(b, layout, canon);
   layout.score = scoreOf(layout);
   return { layout, canon };
@@ -519,7 +535,7 @@ export function flowChecks(b: VenueBrief, L: VenueLayout, canon: Map<string, num
   }
 
   if (dines) {
-    const guestRooms = new Set<ZoneType>(['dining', 'waiting', 'entrance', 'bar', 'billing', 'private_dining']);
+    const guestRooms = new Set<ZoneType>(['dining', 'waiting', 'entrance', 'bar', 'billing', 'private_dining', 'landing']);
     const fronts = inside.filter((z) => guestRooms.has(z.zone));
     const wcs = [...all('washroom_men'), ...all('washroom_women'), ...all('washroom_accessible')];
     // A washroom is reached from a guest room, or through other washrooms that are (a shared lobby).
@@ -567,6 +583,15 @@ export function flowChecks(b: VenueBrief, L: VenueLayout, canon: Map<string, num
   // (The dining room is one open room drawn as several pieces: a thin piece is just its edge.)
   const cramped = inside.filter((z) => z.zone !== 'dining' && Math.min(z.w, z.h) < (z.zone === 'electrical' ? 2.5 : 3));
   add('rooms_fit', 'Every room is usable', cramped.length === 0, 'Every room is at least 3 ft across.', `Too tight for ${cramped.map((z) => z.label.toLowerCase()).join(', ')}: fewer seats or a bigger space would free room.`);
+
+  const stair = one('stair');
+  if (stair) {
+    const size = guestStair(b, L.building.w - (one('fire_stair')?.w ?? 0), L.building.h, L.stairPeople);
+    const land = one('landing');
+    const full = stair.w >= size.w - 0.3 && stair.h >= size.h - 0.3;
+    const clear = !!land && Math.min(land.w, land.h) >= 3 && inside.some((z) => (['dining', 'entrance', 'waiting', 'billing', 'bar'] as ZoneType[]).includes(z.zone) && touches(z, land));
+    add('stair_fits', 'The stair is full size', full && clear, `The guest stair is ${Math.round(stair.w)} × ${Math.round(stair.h)} ft${b.site.lift ? ' with the lift' : ''}: two flights with 6 inch steps, and clear floor at its foot.`, full ? 'There is no clear floor at the foot of the stair.' : `A stair to this height needs about ${Math.round(size.w)} × ${Math.round(size.h)} ft; there is only room for ${Math.round(stair.w)} × ${Math.round(stair.h)}.`);
+  }
 
   if (b.concept.food === 'both' && b.concept.separateVegNonveg) {
     const veg = one('prep_veg');
@@ -689,6 +714,17 @@ function staffBlock(U: Rect, holes: Rect[], rooms: { zone: ZoneType; sqft: numbe
   return best?.placed ?? new Map();
 }
 
+/** Is there a clear 3 × 3 ft step off one side of `r`, inside the floor `U` and clear of its rooms? */
+function opensOnto(r: Rect, U: Rect, rooms: Rect[]): boolean {
+  const D = 3;
+  const free = (q: Rect) => q.x >= U.x - EPS && q.y >= U.y - EPS && q.x + q.w <= U.x + U.w + EPS && q.y + q.h <= U.y + U.h + EPS && !rooms.some((k) => clip(k, q));
+  const along = (from: number, len: number) => Array.from({ length: Math.floor(Math.max(0, len - D) * 2) + 1 }, (_, i) => from + i / 2);
+  return (
+    along(r.x, r.w).some((x) => free({ x, y: r.y - D, w: D, h: D }) || free({ x, y: r.y + r.h, w: D, h: D })) ||
+    along(r.y, r.h).some((y) => free({ x: r.x - D, y, w: D, h: D }) || free({ x: r.x + r.w, y, w: D, h: D }))
+  );
+}
+
 /**
  * The upper floor (3a-5). The stair comes up where it starts, by the entrance; the first floor's
  * washrooms stack over the ones below (one drain stack); the dining room takes the rest. A mezzanine
@@ -710,19 +746,23 @@ function upperFloor(b: VenueBrief, pr: Program, L: VenueLayout): VenueLayout {
     }
     const fronts = (R ? subtract(B, R, 2) : [B]).sort((p, q) => area(q) - area(p));
     const T = fronts.find((r) => Math.abs(r.y - B.y) < 0.2) ?? fronts[0];
+    if (!T) return L;
     const left = stair.x + stair.w / 2 < T.x + T.w / 2;
     const reach = left ? stair.x + stair.w - T.x : T.x + T.w - stair.x; // the deck must take in the stair
     const w = Math.min(T.w, Math.max(reach, Math.min(T.w * 0.6, pr.upper.sqft / T.h)));
     U = { x: left ? T.x : T.x + T.w - w, y: T.y, w, h: T.h };
-  } else if (!fire) U = firstFloorBlock(B, up, [stair, ...up.flatMap((w) => L.zones.filter((z) => z.zone === w.zone && !z.floor && (w.zone === 'washroom_men' || w.zone === 'washroom_women')))]);
+  } else if (!fire) U = firstFloorBlock(B, up, [stair, ...L.zones.filter((z) => z.zone === 'landing'), ...up.flatMap((w) => L.zones.filter((z) => z.zone === w.zone && !z.floor && (w.zone === 'washroom_men' || w.zone === 'washroom_women')))]);
   const zones: VenueZone[] = [];
   const add = (id: string, z: ZoneType, r: Rect) => zones.push({ ...zone(id, z, r), floor: 1 });
   const holes: Rect[] = [];
   const st = clip(stair, U);
   if (st) (add('up-stair', 'stair', st), holes.push(st));
+  const foot = L.zones.find((z) => z.zone === 'landing');
+  const top = foot && clip(foot, U);
+  if (top) (add('up-landing', 'landing', top), holes.push(top));
   if (fire) {
     // Its door upstairs: at the back for a straight stair (the top), at the front end for a double one.
-    const straight = firePlan(b, B.h).fire.straight;
+    const straight = fireStair(b, B.h, pr.stairPeople).straight;
     const left = fire.x < B.x + 0.2;
     const d = Math.min(LOBBY.d, fire.h);
     const lobby: Rect = { x: left ? fire.x + fire.w : fire.x - LOBBY.w, y: straight ? fire.y + fire.h - d : fire.y, w: LOBBY.w, h: d };
@@ -736,12 +776,14 @@ function upperFloor(b: VenueBrief, pr: Program, L: VenueLayout): VenueLayout {
   }
   const staff = up.filter((z) => z.zone === 'staff_room' || z.zone === 'office');
   if (staff.length) for (const [z, r] of staffBlock(U, holes, staff)) (add(`up-${z}`, z, r), holes.push(r));
-  // (Between two full-size stairs the pieces can be thin: keep them, they are the way through.)
-  cutOut(U, holes, fire ? 0.3 : 3)
+  // (Around the stairs the pieces can be thin: keep them, they are the way through.)
+  cutOut(U, holes, 0.3)
     .sort((p, q) => area(q) - area(p))
     .forEach((r, i) => add(i === 0 ? 'up-dining' : `up-dining-${i + 1}`, 'dining', r));
   const r1 = (r: Rect): Rect => ({ x: round1(r.x), y: round1(r.y), w: round1(r.w), h: round1(r.h) });
   const missing = staff.filter((s) => !zones.some((z) => z.zone === s.zone));
-  const checks = missing.length ? L.checks.map((c) => (c.id === 'rooms_fit' ? { ...c, ok: false, detail: `No room upstairs for the ${missing.map((m) => m.zone.replace('_', ' ')).join(' and ')}.` } : c)) : L.checks;
+  const blocked = !top || !opensOnto(top, U, zones.filter((z) => z.zone !== 'dining' && z.zone !== 'landing'));
+  let checks = missing.length ? L.checks.map((c) => (c.id === 'rooms_fit' ? { ...c, ok: false, detail: `No room upstairs for the ${missing.map((m) => m.zone.replace('_', ' ')).join(' and ')}.` } : c)) : L.checks;
+  if (blocked) checks = checks.map((c) => (c.id === 'stair_fits' && c.ok ? { ...c, ok: false, detail: 'The top of the stair does not open onto the dining room upstairs.' } : c));
   return { ...L, checks, zones: [...L.zones, ...zones], upper: { kind: pr.upper.kind, rect: r1(U) } };
 }

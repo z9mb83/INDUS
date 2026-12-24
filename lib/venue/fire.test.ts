@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyVenueAdjust, heuristicVenueAdjust } from './adjust';
 import { fireChoice } from './fire';
 import { chairRects, planVenue, type VenuePlan } from './furnish';
-import { firePlan, stairSizes } from './stairs';
+import { fireStair, guestStair, LANDING, stairSizes } from './stairs';
 import { defaultBrief, VenueBrief as VenueBriefShape, type VenueBrief } from './types';
 
 const at = (width: number, depth: number, f: (b: VenueBrief) => void = () => {}, kind: 'plot' | 'space' = 'space') => {
@@ -42,20 +42,21 @@ describe('fire exits', () => {
       expect(exits(p), name).toMatchObject({ ok: true });
       expect(p.furnished.seats.upstairs, name).toBeGreaterThan(0);
       const L = p.layout;
-      const size = firePlan(p.brief, L.building.h);
+      const fires = fireStair(p.brief, L.building.h);
+      const guests = guestStair(p.brief, L.building.w - fires.w, L.building.h);
       for (const floor of [undefined, 1] as const) {
         const here = L.zones.filter((z) => z.floor === floor && !z.outside);
         const guest = here.find((z) => z.zone === 'stair')!;
         const fire = here.find((z) => z.zone === 'fire_stair')!;
-        expect(guest.w, name).toBeCloseTo(size.guest.w, 0);
-        expect(guest.h, name).toBeCloseTo(size.guest.len, 0);
-        expect(fire.h, name).toBeCloseTo(size.fire.len, 0);
+        expect(guest.w, name).toBeCloseTo(guests.w, 0);
+        expect(guest.h, name).toBeCloseTo(guests.h, 0);
+        expect(fire.h, name).toBeCloseTo(fires.len, 0);
         here.forEach((a, i) => here.slice(i + 1).forEach((c) => expect(over(a, c), `${name}: ${a.id} over ${c.id}`).toBe(false)));
         // Every part of the floor is drawn.
         const slab = floor ? L.upper!.rect : L.building;
         expect(here.reduce((t, z) => t + z.w * z.h, 0) / (slab.w * slab.h), `${name} floor ${floor ?? 0}`).toBeGreaterThan(0.985);
         // Nothing stands in the stairs or in front of the fire stair's door.
-        const clear = here.filter((z) => ['stair', 'fire_stair', 'fire_exit'].includes(z.zone));
+        const clear = here.filter((z) => ['stair', 'landing', 'fire_stair', 'fire_exit'].includes(z.zone));
         for (const it of p.furnished.items.filter((i) => i.floor === floor)) for (const r of [it, ...chairRects(it)]) for (const z of clear) expect(over(r, z), `${name}: ${it.name} in ${z.id}`).toBe(false);
       }
       const door = L.doors.find((x) => x.kind === 'exit')!;
@@ -63,6 +64,52 @@ describe('fire exits', () => {
       expect(door.edge).toBe('top');
       expect(door.x > out.x && door.x < out.x + out.w).toBe(true);
     }
+  });
+
+  it('draws the only stair full size too, with clear floor to step off it', () => {
+    const sized = (v: VenueBrief['concept']['venue'], w: number, d: number, f: (b: VenueBrief) => void = () => {}) => {
+      const b = structuredClone(defaultBrief(v));
+      Object.assign(b.site, { width: w, depth: d, kind: 'space', floors: 'G+1' });
+      f(b);
+      return b;
+    };
+    const mezzanine = (b: VenueBrief) => void Object.assign(b.site, { floors: 'G+M', ceilingFt: 16 });
+    for (const b of [sized('casual_dining', 30, 50), sized('casual_dining', 40, 50), sized('cafe', 40, 50), sized('qsr', 50, 30), sized('banquet', 50, 80), sized('casual_dining', 40, 60, (x) => void (x.site.lift = true)), sized('casual_dining', 40, 50, mezzanine), sized('bar', 40, 60, mezzanine)]) {
+      const p = planVenue(b);
+      const L = p.layout;
+      const name = `${b.concept.venue} ${b.site.width}x${b.site.depth} ${b.site.floors}`;
+      const size = guestStair(p.brief, L.building.w, L.building.h, L.stairPeople);
+      expect(L.checks.find((c) => c.id === 'stair_fits'), name).toMatchObject({ ok: true });
+      expect(p.furnished.seats.upstairs, name).toBeGreaterThan(0);
+      for (const floor of [undefined, 1] as const) {
+        const here = L.zones.filter((z) => z.floor === floor && !z.outside);
+        const stair = here.find((z) => z.zone === 'stair')!;
+        const land = here.find((z) => z.zone === 'landing')!;
+        expect(stair.w, name).toBeCloseTo(size.w, 0);
+        expect(stair.h, name).toBeCloseTo(size.h, 0);
+        expect(Math.min(land.w, land.h), name).toBeGreaterThan(LANDING - 0.6);
+        here.forEach((a, i) => here.slice(i + 1).forEach((c) => expect(over(a, c), `${name}: ${a.id} over ${c.id}`).toBe(false)));
+        const slab = floor ? L.upper!.rect : L.building;
+        expect(here.reduce((t, z) => t + z.w * z.h, 0) / (slab.w * slab.h), `${name} floor ${floor ?? 0}`).toBeGreaterThan(0.985);
+        for (const it of p.furnished.items.filter((i) => i.floor === floor)) for (const r of [it, ...chairRects(it)]) for (const z of [stair, land]) expect(over(r, z), `${name}: ${it.name} in ${z.id}`).toBe(false);
+      }
+    }
+  });
+
+  it('sizes the stairs for the guests planned, not the guests asked for', () => {
+    const hall = (w: number, d: number) => {
+      const b = structuredClone(defaultBrief('banquet')); // asks for 200
+      Object.assign(b.site, { width: w, depth: d, kind: 'space', floors: 'G+1' });
+      return planVenue(b).layout.zones.find((z) => z.zone === 'stair')!;
+    };
+    expect(hall(40, 50).w).toBeCloseTo(10.5, 0);
+    expect(hall(70, 100).w).toBeCloseTo(13.7, 0);
+  });
+
+  it('says when the stair is what leaves no room', () => {
+    const p = planVenue(at(30, 40));
+    expect(p.furnished.seats.placed).toBe(0);
+    expect(p.program.warnings[0]).toMatch(/stair and its landing take about \d+ sq ft/);
   });
 
   it('offers the second stair, and the way back', () => {

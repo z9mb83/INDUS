@@ -123,7 +123,7 @@ describe('restaurants in small spaces', () => {
   });
 
   it('offers a medium menu when a large one does not work', () => {
-    const b = at('casual_dining', 30, 50, 'space', (x) => (x.site.floors = 'G+1'));
+    const b = at('casual_dining', 30, 50, 'space');
     const c = menuChoice(b, planVenue(b))!;
     expect(c).toMatchObject({ asked: 'large', menu: 'medium' });
     expect(c.why).toBeTruthy();
@@ -134,7 +134,7 @@ describe('restaurants in small spaces', () => {
   });
 
   it('moves the office and staff room to the first floor when the ground floor is short', () => {
-    const b = at('casual_dining', 30, 50, 'space', (x) => (x.site.floors = 'G+1'));
+    const b = at('casual_dining', 35, 45, 'space', (x) => (x.site.floors = 'G+1'));
     const { layout, furnished, gaveUp } = planVenue(b);
     expect(furnished.seats.placed).toBeGreaterThan(51); // what fitted with them downstairs
     expect(gaveUp[0]).toContain('first floor');

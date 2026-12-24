@@ -99,6 +99,7 @@ const FLOOR: Partial<Record<ZoneType, string>> = {
   waiting: '#e6d8bf',
   billing: '#e6d8bf',
   stair: '#d6ccbe',
+  landing: '#e2cfae',
   fire_stair: '#d9c3b8',
   fire_exit: '#ead9cf',
   washroom_men: '#dde7e9',
@@ -114,12 +115,13 @@ const FLOOR: Partial<Record<ZoneType, string>> = {
 const floorFill = (z: VenueZone) => FLOOR[z.zone] ?? (z.group === 'kitchen' ? '#e8eae5' : z.group === 'back' ? '#dfe1db' : '#e6d8bf');
 
 /** Rooms that open into each other with no wall: the guests' side of the front of house. */
-const OPEN = new Set<ZoneType>(['dining', 'entrance', 'waiting', 'billing', 'bar']);
+const OPEN = new Set<ZoneType>(['dining', 'entrance', 'waiting', 'billing', 'bar', 'landing']);
 /** Does a door belong between these two rooms? (Washrooms open only to the guests' side; kitchens to the back of house and the pass.) */
 function doorBetween(a: VenueZone, b: VenueZone): boolean {
   const wash = (z: VenueZone) => z.zone.startsWith('washroom');
   // The fire stair opens only onto its own exit, and that only onto the dining room.
   const zs = [a.zone, b.zone];
+  if (zs.includes('stair')) return zs.includes('landing');
   if (zs.includes('fire_stair')) return zs.includes('fire_exit');
   if (zs.includes('fire_exit')) return zs.includes('dining');
   if (wash(a) || wash(b)) return OPEN.has(a.zone) || OPEN.has(b.zone);

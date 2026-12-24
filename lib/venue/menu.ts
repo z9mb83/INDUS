@@ -21,7 +21,7 @@ export interface MenuChoice {
 }
 
 /** Checks a plan must not start failing for a menu to be worth offering. (Others are only things to look at.) */
-const HARD = new Set(['no_guest_in_kitchen', 'dish_return', 'food_flow', 'rooms_fit', 'equipment_fits', 'cold_store', 'veg_split', 'hood_vents', 'gas_bank', 'under_hood']);
+const HARD = new Set(['no_guest_in_kitchen', 'dish_return', 'food_flow', 'rooms_fit', 'equipment_fits', 'cold_store', 'veg_split', 'hood_vents', 'gas_bank', 'under_hood', 'stair_fits']);
 /** The first check `p` fails that `now` does not and that rules a plan out. */
 export const breaks = (p: VenuePlan, now: VenuePlan) => {
   const already = new Set(failing(now).map((c) => c.id));

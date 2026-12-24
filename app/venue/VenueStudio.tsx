@@ -428,7 +428,7 @@ export default function VenueStudio() {
                       )}
                       <span className="min-w-0 flex-1 basis-64">
                         {stairs.on && `Two stairs are planned as fire exits. One stair gives ${stairs.gives}.`}
-                        {!stairs.on && stairs.brief && `A second stair is a fire exit; both are then full size. That gives ${stairs.gives}.`}
+                        {!stairs.on && stairs.brief && `A second stair is a fire exit. That gives ${stairs.gives}.`}
                         {!stairs.on && !stairs.brief && `A second stair doesn’t work in this space: ${stairs.why?.replace(/^(A|The|Its|Too|Two) /, (w) => w.toLowerCase())}`}
                       </span>
                     </div>

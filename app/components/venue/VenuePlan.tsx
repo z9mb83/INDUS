@@ -184,6 +184,9 @@ function Arrowed({ pts, color, dash, id }: { pts: [number, number][]; color: str
   );
 }
 
+/** Drawn as one open room: the dining room's pieces and the stair's landing. */
+const open = (z: VenueZone) => z.zone === 'dining' || z.zone === 'landing';
+
 /** Stair treads, so the stair reads as a stair on both floors. */
 function Treads({ z }: { z: VenueZone }) {
   const alongX = z.w >= z.h;
@@ -240,8 +243,8 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
           <rect key={`below-${z.id}`} x={z.x * S} y={z.y * S} width={z.w * S} height={z.h * S} fill={z.outside ? '#f4f5f2' : '#eef0ec'} stroke="#d5dad5" strokeWidth={0.8} />
         ))}
         {/* Zones */}
-        {[...here].sort((a, b) => Number(b.zone === 'dining') - Number(a.zone === 'dining')).map((z) => (
-          <rect key={z.id} x={z.x * S} y={z.y * S} width={z.w * S} height={z.h * S} fill={z.outside ? (SITE_FILL[z.zone] ?? FILL.site) : FILL[z.group]} stroke={z.outside ? '#c6ccc6' : z.zone === 'dining' ? FILL.front : '#7d8a82'} strokeWidth={z.outside ? 1 : 1.2}>
+        {[...here].sort((a, b) => Number(open(b)) - Number(open(a))).map((z) => (
+          <rect key={z.id} x={z.x * S} y={z.y * S} width={z.w * S} height={z.h * S} fill={z.outside ? (SITE_FILL[z.zone] ?? FILL.site) : FILL[z.group]} stroke={z.outside ? '#c6ccc6' : open(z) ? FILL.front : '#7d8a82'} strokeWidth={z.outside ? 1 : 1.2}>
             <title>{`${z.label}: ${Math.round(z.w * z.h)} sq ft (${z.w} × ${z.h} ft)`}</title>
           </rect>
         ))}
@@ -272,7 +275,7 @@ export default function VenuePlan({ layout, guestSide, showFlow = true, roadLabe
         })}
         {furnished && showItems && <Furniture f={furnished} fontScale={fontScale} floor={up ? 1 : 0} />}
         {/* Labels on top */}
-        {here.filter((z) => z.zone !== 'dining' || z.id === mainDining).map((z) => (
+        {here.filter((z) => !open(z) || z.id === mainDining).map((z) => (
           <Label key={z.id} z={z} fontScale={fontScale} sqft={z.id === mainDining ? diningTotal : undefined} things={furnished && showItems ? furnished.items.filter((it) => (it.floor ?? 0) === (up ? 1 : 0) && it.kind !== 'car' && it.kind !== 'bike').flatMap((it): Rect[] => (it.kind === 'table' && it.top ? [it.top, ...chairRects(it)] : [it])) : []} />
         ))}
         {/* Routes */}

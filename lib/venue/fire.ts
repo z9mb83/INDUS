@@ -22,7 +22,9 @@ const with_ = (b: VenueBrief, fireStairs: boolean): VenueBrief => ({ ...b, site:
 /** The plan with as many guests as one stair allows. */
 function underFifty(b: VenueBrief, now: VenuePlan): FireChoice['fewer'] {
   let seats = ASSEMBLY - 1 - now.brief.kitchen.staffPerShift - now.furnished.seats.privateDining;
-  for (let k = 0; k < 4 && seats >= 12; k++) {
+  let best: FireChoice['fewer'];
+  // A small space can seat more when asked for slightly fewer, so try a few numbers below the limit.
+  for (let k = 0; k < 5 && seats >= 12 && seats > (best?.seats ?? 0); k++) {
     const brief = { ...b, seating: { ...b.seating, seats } };
     const read = readBrief(brief).brief;
     if (read.seating.seats !== seats) return undefined; // the notes ask for a number
@@ -30,10 +32,11 @@ function underFifty(b: VenueBrief, now: VenuePlan): FireChoice['fewer'] {
     const { placed, privateDining } = p.furnished.seats;
     // Whole tables can seat one more than asked, and fewer guests may keep a bigger kitchen team.
     const over = placed + privateDining + p.brief.kitchen.staffPerShift - (ASSEMBLY - 1);
-    if (over <= 0) return placed > 0 && !breaks(p, now) ? { brief, seats: placed, gives: givesText(p, now) } : undefined;
-    seats -= over;
+    if (over <= 0 && placed > (best?.seats ?? 0) && !breaks(p, now)) best = { brief, seats: placed, gives: givesText(p, now) };
+    if (over <= 0 && placed >= seats - 2) break;
+    seats -= Math.max(1, over);
   }
-  return undefined;
+  return best;
 }
 
 /** `b` is the brief as answered (its notes unread); `now` is its plan. Null when one stair is enough. */

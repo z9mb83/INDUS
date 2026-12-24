@@ -5,7 +5,7 @@ import { NOUN } from './explain';
 import { layoutVenue, type FlowCheck, type VenueLayout, type VenueZone } from './layout';
 import { BAY, BIKE, inPlacementOrder, isDrawn, LINE_ZONES, parkingPlan, planProgram, zoneFor, type Program } from './program';
 import type { VenueBrief, ZoneType } from './types';
-import { ASSEMBLY, firePlan, hasFireStair, stairWidth } from './stairs';
+import { ASSEMBLY, fireStair, hasFireStair, stairWidth } from './stairs';
 
 /**
  * The equipment, seating and parking agents (docs/phase-3-hospitality-plan.md, 3a.7 to 3a.9).
@@ -149,7 +149,8 @@ export function chairRects(it: PlacedItem): Rect[] {
   const t = it.top;
   if (!t) return [];
   const n = it.seats ?? 0;
-  const alongX = t.w >= t.h;
+  // A square table's chairs go where its floor space is deeper.
+  const alongX = Math.abs(t.w - t.h) < 0.05 ? it.w <= it.h + 0.6 : t.w >= t.h;
   const len = alongX ? t.w : t.h;
   const c = BENCH;
   if (isBooth(it.ref)) return alongX ? [{ ...t, y: t.y - c, h: c }, { ...t, y: t.y + t.h, h: c }] : [{ ...t, x: t.x - c, w: c }, { ...t, x: t.x + t.w, w: c }];
@@ -583,24 +584,25 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
     const staff = b.kitchen.staffPerShift;
     const people = placedSeats + pd + staff;
     const two = hasFireStair(b);
-    const own = zonesOf('stair').find((z) => z.floor);
+    const own = zonesOf('landing').find((z) => z.floor);
+    const full = L.checks.find((c) => c.id === 'stair_fits');
     const fire = zonesOf('fire_stair').find((z) => z.floor);
     const door = zonesOf('fire_exit').find((z) => z.floor);
-    const size = firePlan(b, L.building.h);
-    const wide = stairWidth(asked + staff);
+    const size = fireStair(b, L.building.h, pr.stairPeople);
+    const wide = stairWidth(pr.stairPeople);
     let no = '';
     if (!two) {
       const most = ASSEMBLY - 1 - staff - pd;
-      no = `${placedSeats + pd} guests and ${staff} staff with one stair, drawn smaller than a fire exit needs. India's building code (NBC 2016) asks for two stairs, each at least ${stairWidth(people) > 5 ? 6.5 : 5} ft wide, where 50 or more people gather. ${most >= 12 ? `Planning ${most} seats or fewer also stays under that.` : ''}`.trim();
-    } else if (!own || !fire || !door || own.w < size.guest.w - 0.3 || own.h < size.guest.len - 0.3 || fire.h < size.fire.len - 0.3) no = 'Two full-size stairs do not fit in this space.';
+      no = `${placedSeats + pd} guests and ${staff} staff with one stair. India's building code (NBC 2016) asks for two stairs, each at least ${stairWidth(people) > 5 ? 6.5 : 5} ft wide, where 50 or more people gather. ${most >= 12 ? `Planning ${most} seats or fewer also stays under that.` : ''}`.trim();
+    } else if (!own || !fire || !door || !full?.ok || fire.h < size.len - 0.3) no = 'Two full-size stairs do not fit in this space.';
     else if (stairWidth(people) > wide) no = `${people} people need stairs 6.5 ft wide.`;
     else if (!zonesOf('dining').some((z) => z.floor && z.x < door.x + door.w + 0.2 && z.x + z.w > door.x - 0.2 && z.y < door.y + door.h + 0.2 && z.y + z.h > door.y - 0.2 && Math.min(z.w, z.h) >= 3)) no = 'The fire stair cannot be reached from the dining room upstairs.';
     else {
-      const apart = Math.hypot(own.x + own.w / 2 - (door.x + door.w / 2), own.y + own.h - (door.y + door.h / 2));
+      const apart = Math.hypot(own.x + own.w / 2 - (door.x + door.w / 2), own.y + own.h / 2 - (door.y + door.h / 2));
       const least = Math.hypot(L.upper.rect.w, L.upper.rect.h) / 2;
       if (apart < least) no = `The two stairs are ${Math.round(apart)} ft apart upstairs; they should be at least ${Math.round(least)} ft apart, so one fire cannot block both.`;
     }
-    add('fire_exits', 'Fire exits from the first floor', two ? !no : people < ASSEMBLY, two ? `Two stairs, each ${wide > 5 ? 6.5 : 5} ft wide and far apart; the fire stair has its own way out to the road. The fire department still has to approve it.` : `Under ${ASSEMBLY} people in the building, so India's building code (NBC 2016) does not ask for a second stair. The local fire department may, and the one stair is drawn small: an architect should size it.`, no);
+    add('fire_exits', 'Fire exits from the first floor', two ? !no : people < ASSEMBLY, two ? `Two stairs, each ${wide > 5 ? 6.5 : 5} ft wide and far apart; the fire stair has its own way out to the road. The fire department still has to approve it.` : `Under ${ASSEMBLY} people in the building, so India's building code (NBC 2016) does not ask for a second stair. The local fire department may.`, no);
   }
   if (b.site.kind === 'plot') {
     const min = pr.parking.carsMin;
@@ -648,8 +650,8 @@ function planFor(b: VenueBrief): VenuePlan {
   const full = planAsAsked(b);
   const goal = seatGoal(b);
   const parking = parkingGoal(b);
-  // (Two full-size stairs take so much floor that a plan with enough seats can still squeeze its rooms: keep looking then.)
-  if (!seatsGuests(b) || (full.program.seats >= goal && !(hasFireStair(b) && faults(full)))) return full;
+  // (Full-size stairs take so much floor that a plan with enough seats can still squeeze its rooms: keep looking then.)
+  if (!seatsGuests(b) || (full.program.seats >= goal && !(faults(full) && (hasFireStair(b) || full.layout.checks.some((c) => c.id === 'stair_fits' && !c.ok))))) return full;
 
   const take = (steps: CompactStep[]): VenuePlan => {
     let brief = b;
@@ -710,9 +712,10 @@ function planFor(b: VenueBrief): VenuePlan {
     );
     // Only offer a smaller menu when it really seats more.
     const menuHelps = b.kitchen.keepMenu && b.kitchen.menu !== 'small' && planVenue({ ...b, kitchen: { ...b.kitchen, keepMenu: false } }).program.seats > seats;
+    const stairs = Math.round(best.program.zones.filter((z) => !z.floor && (['stair', 'landing', 'fire_stair', 'fire_exit'] as ZoneType[]).includes(z.zone)).reduce((t, z) => t + z.sqft, 0) / 10) * 10;
     const instead = [menuHelps && 'let the menu be smaller', b.concept.cuisines.length > 1 && 'choose fewer cuisines'].filter(Boolean);
     best.program.warnings = [
-      `This space is too small for a ${NOUN[b.concept.venue]}: ${seats === 0 ? 'no seats fit' : seats === 1 ? 'only 1 seat fits' : `only ${seats} seats fit`} beside the kitchen. ${size ? `About ${size.width} × ${size.depth} ft would hold ${hold}. ` : ''}In this space, ${instead.length ? `${instead.join(', ')}, or ` : ''}plan it as a delivery kitchen.`,
+      `This space is too small for a ${NOUN[b.concept.venue]}: ${seats === 0 ? 'no seats fit' : seats === 1 ? 'only 1 seat fits' : `only ${seats} seats fit`} beside the kitchen. ${stairs ? `The stair and its landing take about ${stairs} sq ft of the ground floor. ` : ''}${size ? `About ${size.width} × ${size.depth} ft would hold ${hold}. ` : ''}In this space, ${instead.length ? `${instead.join(', ')}, or ` : ''}plan it as a delivery kitchen.`,
       ...warnings.filter((w) => !/seats asked/.test(w)),
     ];
   }

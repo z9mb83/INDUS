@@ -1,6 +1,6 @@
 import { CUISINE_STATIONS, EQUIPMENT_BY_ID, type Equipment } from './equipment';
 import { CUISINE_LABEL, VENUES, ZONES, type VenueBrief, type ZoneType } from './types';
-import { firePlan, hasFireStair, LOBBY } from './stairs';
+import { CROWD, fireStair, guestStair, hasFireStair, LANDING, LOBBY, stairPeople } from './stairs';
 
 /**
  * The space program and the money for a venue brief: what the setup shows as you type, and what
@@ -26,6 +26,8 @@ export interface Program {
   upper: { kind: 'mezzanine' | 'first'; sqft: number } | null;
   /** Seats the plan aims for: what was asked, or as many as fit. */
   seats: number;
+  /** The people the stairs are sized for (seats and staff). */
+  stairPeople: number;
   /** Most seats the space can take with this concept. */
   seatsFit: number;
   outdoorSeats: number;
@@ -277,13 +279,15 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
   if (upperShare > 0 && !b.site.lift) warnings.push('Upper-floor seats without a lift: the accessible table and toilet stay on the ground floor.');
   const upperKind = b.site.floors === 'G+M' ? ('mezzanine' as const) : ('first' as const);
   // The stair (with a lift beside it if asked) on both floors; a first floor gets its own washrooms, stacked over the ones below.
-  // With a second stair both are drawn at full fire-exit size, and the second needs its own way out to the road.
+  // Drawn at its real size, with clear floor to step off it. A second stair needs its own way out to the road.
   const twoStairs = hasFireStair(b) && upperShare > 0;
-  const guestStair = firePlan(b, b.site.depth).guest;
-  const stairSqft = twoStairs ? Math.round(guestStair.w * guestStair.len) : upperShare ? 100 + (b.site.lift ? 40 : 0) : 0;
+  const people = stairPeople(b, opts.seatsCap);
+  const own = guestStair(b, b.site.width, b.site.depth, people);
+  const stairSqft = upperShare ? Math.round(own.w * own.h) : 0;
+  const landingSqft = Math.round(LANDING * (own.turned ? own.h : own.w));
   const fireRooms = (depth: number, floor?: 1): ZoneArea[] => {
     if (!twoStairs) return [];
-    const { fire } = firePlan(b, depth);
+    const fire = fireStair(b, depth, people);
     const up = floor ? { floor } : {};
     return [
       { zone: 'fire_stair', sqft: Math.round(fire.w * Math.min(fire.len, depth)), ...up },
@@ -293,7 +297,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
   const staffUp = !!opts.staffUp && upperShare > 0 && upperKind === 'first';
   const upperRooms = (): ZoneArea[] =>
     upperShare
-      ? [...(staffUp ? staffRooms().map((z) => ({ ...z, sqft: atLeast(z.zone, z.sqft), floor: 1 as const })) : []), { zone: 'stair', sqft: stairSqft, floor: 1 }, ...fireRooms(b.site.depth, 1), ...(upperKind === 'first' ? ([{ zone: 'washroom_men', sqft: 45, floor: 1 }, { zone: 'washroom_women', sqft: 45, floor: 1 }] as ZoneArea[]) : [])]
+      ? [...(staffUp ? staffRooms().map((z) => ({ ...z, sqft: atLeast(z.zone, z.sqft), floor: 1 as const })) : []), { zone: 'stair', sqft: stairSqft, floor: 1 }, { zone: 'landing', sqft: landingSqft, floor: 1 }, ...fireRooms(b.site.depth, 1), ...(upperKind === 'first' ? ([{ zone: 'washroom_men', sqft: 45, floor: 1 }, { zone: 'washroom_women', sqft: 45, floor: 1 }] as ZoneArea[]) : [])]
       : [];
 
   const inBuilding = b.site.kind !== 'plot';
@@ -363,7 +367,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
     if (b.seating.waiting) z.push({ zone: 'waiting', sqft: Math.max(60, Math.round(seatsN * 0.8)) });
     if (b.concept.alcohol) z.push({ zone: 'bar', sqft: 200 });
     if (b.seating.privateDining.on) z.push({ zone: 'private_dining', sqft: b.seating.privateDining.seats * 20 });
-    if (stairSqft) z.push({ zone: 'stair', sqft: stairSqft }, ...fireRooms(groundFor(seatsN) / b.site.width));
+    if (stairSqft) z.push({ zone: 'stair', sqft: stairSqft }, { zone: 'landing', sqft: landingSqft }, ...fireRooms(groundFor(seatsN) / b.site.width));
     return z.map((x) => ({ ...x, sqft: atLeast(x.zone, x.sqft) }));
   };
   const sum = (z: ZoneArea[]) => z.reduce((t, x) => t + x.sqft, 0);
@@ -414,6 +418,9 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
   const asked = b.seating.seats;
   if (dines && asked !== null && asked > seatsFit) warnings.push(`${asked} seats asked, but ${capped ? '' : 'about '}${seatsFit} fit ${capped ? 'at real table sizes in the dining room this kitchen and these rooms leave' : inBuilding ? 'with this kitchen and these rooms' : 'with this kitchen, these rooms and their parking'}. The plan shows ${seatsFit} unless the space grows.`);
   const seatsPlanned = dines ? Math.min(asked ?? seatsFit, seatsFit) : 0;
+
+  // Stairs wide enough for a crowd, but the space holds fewer: plan it again with the usual width.
+  if (stairSqft && people >= CROWD && seatsPlanned + staff < CROWD) return planProgram(b, { ...opts, seatsCap: CROWD - 1 - staff });
 
   // Parking for the seats planned.
   const park = parkingFor(seatsPlanned);
@@ -500,6 +507,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
     usable,
     upper: upperShare ? { kind: upperKind, sqft: upperSqft } : null,
     seats: seatsPlanned,
+    stairPeople: people,
     seatsFit,
     outdoorSeats,
     zones,
