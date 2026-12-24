@@ -404,7 +404,7 @@ export default function VenueStudio() {
                       )}
                       <span className="min-w-0 flex-1 basis-64">
                         {choice.kept && `Your ${choice.asked} menu is kept. A smaller one gives ${choice.gives}.`}
-                        {!choice.kept && choice.menu !== choice.asked && `A ${choice.asked} menu needs a kitchen that leaves no room for tables here. `}
+                        {!choice.kept && choice.menu !== choice.asked && `A ${choice.asked} menu doesn’t work in this space: ${choice.why?.replace(/^(A|The|Its|Too) /, (w) => w.toLowerCase())} `}
                         {!choice.kept && choice.brief && `${choice.menu === choice.asked ? 'That gives' : `A ${choice.menu} one gives`} ${choice.gives}.`}
                       </span>
                     </div>

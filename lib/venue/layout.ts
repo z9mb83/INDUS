@@ -625,6 +625,38 @@ function firstFloorBlock(B: Rect, up: { sqft: number }[], keep: Rect[]): Rect {
 }
 
 /**
+ * The staff room and the office on the upper floor, side by side against one end of a free piece of it:
+ * the place that leaves the best dining room, with both opening off it and nothing else cut off.
+ */
+function staffBlock(U: Rect, holes: Rect[], rooms: { zone: ZoneType; sqft: number }[]): Map<ZoneType, Rect> {
+  const total = rooms.reduce((t, r) => t + r.sqft, 0);
+  let best: { score: number; placed: Map<ZoneType, Rect> } | null = null;
+  for (const p of cutOut(U, holes))
+    for (const alongX of [true, false]) {
+      const [long, deep] = alongX ? [p.w, p.h] : [p.h, p.w];
+      for (const d of [5, 6.5, 7, 8, 9, 10, 12, 14, deep]) {
+        const len = Math.min(long, Math.max(total / d, long - total / d < 3 ? long : 0));
+        if (d > deep + EPS || len * d < total * 0.95) continue;
+        for (const [ex, ey] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const [w, h] = alongX ? [len, d] : [d, len];
+          const block: Rect = { x: p.x + ex * (p.w - w), y: p.y + ey * (p.h - h), w, h };
+          const placed = strip(block, rooms.map((r) => ({ id: r.zone as string, area: r.sqft })), 5, h > w) as Map<ZoneType, Rect>;
+          const rs = [...placed.values()];
+          if (rs.some((r) => Math.min(r.w, r.h) < 5 - EPS)) continue;
+          const dining = cutOut(U, [...holes, ...rs]);
+          const reach = rs.filter((r) => dining.some((q) => Math.min(q.w, q.h) >= 3 && touches(q, r, 3))).length;
+          if (!reach) continue;
+          // Tables need about 8 ft; one big room beats the same floor in pieces.
+          const useful = dining.filter((q) => Math.min(q.w, q.h) >= 8).map(area);
+          const score = useful.reduce((t, a) => t + a, 0) + Math.max(0, ...useful) * 0.5 + reach * 10 - (d < 6 ? 1000 : 0); // a 5 ft deep room only when nothing better fits
+          if (!best || score > best.score + 0.01) best = { score, placed };
+        }
+      }
+    }
+  return best?.placed ?? new Map();
+}
+
+/**
  * The upper floor (3a-5). The stair comes up where it starts, by the entrance; the first floor's
  * washrooms stack over the ones below (one drain stack); the dining room takes the rest. A mezzanine
  * is a deck over the front of house along the stair's side wall, clear of the kitchen and its hood.
@@ -659,9 +691,13 @@ function upperFloor(pr: Program, L: VenueLayout): VenueLayout {
     const r = below && clip(below, U);
     if (r) (add(`up-${w.zone}`, w.zone, r), holes.push(r));
   }
+  const staff = up.filter((z) => z.zone === 'staff_room' || z.zone === 'office');
+  if (staff.length) for (const [z, r] of staffBlock(U, holes, staff)) (add(`up-${z}`, z, r), holes.push(r));
   cutOut(U, holes)
     .sort((p, q) => area(q) - area(p))
     .forEach((r, i) => add(i === 0 ? 'up-dining' : `up-dining-${i + 1}`, 'dining', r));
   const r1 = (r: Rect): Rect => ({ x: round1(r.x), y: round1(r.y), w: round1(r.w), h: round1(r.h) });
-  return { ...L, zones: [...L.zones, ...zones], upper: { kind: pr.upper.kind, rect: r1(U) } };
+  const missing = staff.filter((s) => !zones.some((z) => z.zone === s.zone));
+  const checks = missing.length ? L.checks.map((c) => (c.id === 'rooms_fit' ? { ...c, ok: false, detail: `No room upstairs for the ${missing.map((m) => m.zone.replace('_', ' ')).join(' and ')}.` } : c)) : L.checks;
+  return { ...L, checks, zones: [...L.zones, ...zones], upper: { kind: pr.upper.kind, rect: r1(U) } };
 }

@@ -18,6 +18,8 @@ export interface CompactStep {
   take: (b: VenueBrief) => VenueBrief | null;
   /** The step merges service rooms, which the brief has no word for. */
   mergeRooms?: boolean;
+  /** The step moves the staff's own rooms to the first floor. */
+  staffUp?: boolean;
   /** Cities ask for parking, so it goes only when the seats are still far short. */
   parking?: boolean;
 }
@@ -39,6 +41,12 @@ const smaller = (b: VenueBrief, from: 'large' | 'medium', to: 'medium' | 'small'
 const ownParking = (b: VenueBrief) => b.site.kind === 'plot' && b.guests.parking.on && b.guests.parking.where !== 'basement';
 
 export const COMPACT_STEPS: CompactStep[] = [
+  {
+    id: 'upstairs',
+    says: (b) => `the ${b.concept.venue === 'cafe' ? 'staff room is' : 'office and staff room are'} on the first floor, up the same stair as the guests`,
+    take: (b) => (b.site.floors === 'G+1' ? b : null),
+    staffUp: true,
+  },
   { id: 'rooms', says: () => 'the office shares the staff room', take: (b) => (b.concept.venue === 'cafe' ? null : b), mergeRooms: true },
   { id: 'waiting', says: () => 'there is no separate waiting area', take: (b) => (b.seating.waiting ? edit(b, (d) => void (d.seating.waiting = false)) : null) },
   { id: 'cold', says: () => 'upright fridges replace the walk-in cold room', take: (b) => (b.kitchen.coldStore === 'walk_in' ? edit(b, (d) => void (d.kitchen.coldStore = 'reach_in')) : null) },
@@ -64,8 +72,14 @@ export const COMPACT_STEPS: CompactStep[] = [
 /** Does this venue seat guests of its own? */
 export const seatsGuests = (b: VenueBrief) => VENUES[b.concept.venue].sqftPerSeat[0] > 0 && b.concept.service !== 'delivery' && b.seating.seats !== 0;
 
-/** Below this a restaurant is not worth opening: about a seat for every 75 sq ft of plot, and never under 12. */
-export const seatGoal = (b: VenueBrief) => Math.min(b.seating.seats ?? Infinity, Math.max(12, Math.round((b.site.width * b.site.depth) / 75)));
+/** An upper floor adds less than its size: the stair and its washrooms take some. */
+const FLOORS = { G: 1, 'G+M': 1.3, 'G+1': 1.7 } as const;
+
+/** Below this a restaurant is not worth opening: about a seat for every 75 sq ft of floor, and never under 12. */
+export const seatGoal = (b: VenueBrief) => Math.min(b.seating.seats ?? Infinity, Math.max(12, Math.round((b.site.width * b.site.depth * FLOORS[b.site.floors]) / 75)));
+
+/** Parking goes only below this many seats: cities ask for it, so an upper floor does not raise the bar. */
+export const parkingGoal = (b: VenueBrief) => 0.6 * seatGoal({ ...b, site: { ...b.site, floors: 'G' } });
 
 /** Fewer than this is a counter, not a dining room. */
 export const FEW_SEATS = 8;

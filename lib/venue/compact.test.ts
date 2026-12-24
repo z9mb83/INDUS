@@ -122,12 +122,48 @@ describe('restaurants in small spaces', () => {
     expect(menuChoice(noted, planVenue(readBrief(noted).brief))).toBeNull();
   });
 
-  it('offers a medium menu when a large one leaves no tables', () => {
+  it('offers a medium menu when a large one does not work', () => {
     const b = at('casual_dining', 30, 50, 'space', (x) => (x.site.floors = 'G+1'));
     const c = menuChoice(b, planVenue(b))!;
     expect(c).toMatchObject({ asked: 'large', menu: 'medium' });
+    expect(c.why).toBeTruthy();
     const p = planVenue(c.brief!);
     expect(p.brief.kitchen.menu).toBe('medium');
     expect(p.furnished.seats.placed).toBeGreaterThan(0);
+    expect(p.furnished.unplaced).toEqual([]);
+  });
+
+  it('moves the office and staff room to the first floor when the ground floor is short', () => {
+    const b = at('casual_dining', 30, 50, 'space', (x) => (x.site.floors = 'G+1'));
+    const { layout, furnished, gaveUp } = planVenue(b);
+    expect(furnished.seats.placed).toBeGreaterThan(51); // what fitted with them downstairs
+    expect(gaveUp[0]).toContain('first floor');
+    const staff = layout.zones.filter((z) => z.zone === 'staff_room' || z.zone === 'office');
+    expect(staff.map((z) => z.floor)).toEqual([1, 1]);
+    // Inside the floor, clear of its other rooms, and each opening off the dining room.
+    const U = layout.upper!.rect;
+    const up = layout.zones.filter((z) => z.floor);
+    for (const z of staff) {
+      expect(Math.min(z.w, z.h)).toBeGreaterThanOrEqual(4.9);
+      expect(z.x >= U.x - 0.11 && z.y >= U.y - 0.11 && z.x + z.w <= U.x + U.w + 0.11 && z.y + z.h <= U.y + U.h + 0.11).toBe(true);
+      for (const o of up) if (o !== z) expect(Math.min(z.x + z.w, o.x + o.w) - Math.max(z.x, o.x) > 0.15 && Math.min(z.y + z.h, o.y + o.h) - Math.max(z.y, o.y) > 0.15, `${z.zone} over ${o.zone}`).toBe(false);
+    }
+    // Their furniture went up with them, and no table stands in them.
+    const lockers = furnished.items.find((i) => i.ref.startsWith('lockers'))!;
+    expect(lockers.floor).toBe(1);
+    for (const t of furnished.items.filter((i) => i.floor && i.kind === 'table')) for (const z of staff) expect(Math.min(z.x + z.w, t.x + t.w) - Math.max(z.x, t.x) > 0.15 && Math.min(z.y + z.h, t.y + t.h) - Math.max(z.y, t.y) > 0.15).toBe(false);
+  });
+
+  it('keeps the staff rooms downstairs when there is room, or no first floor', () => {
+    for (const b of [at('casual_dining', 50, 80, 'space', (x) => (x.site.floors = 'G+1')), at('casual_dining', 30, 50, 'space'), at('qsr', 30, 50, 'space', (x) => ((x.site.floors = 'G+M'), (x.site.ceilingFt = 16)))]) {
+      const z = planVenue(b).layout.zones.filter((q) => q.zone === 'staff_room');
+      expect(z.length).toBe(1);
+      expect(z[0].floor).toBeUndefined();
+    }
+  });
+
+  it('counts the upper floor when judging whether enough seats fit', () => {
+    const seats = (f: 'G' | 'G+1') => planVenue(at('casual_dining', 40, 50, 'space', (x) => (x.site.floors = f))).program.seats;
+    expect(seats('G+1')).toBeGreaterThan(seats('G') + 15);
   });
 });

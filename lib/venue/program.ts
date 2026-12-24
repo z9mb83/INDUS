@@ -259,7 +259,7 @@ export function parkingPlan(len: number, cars: number, bikes: number, roadside: 
  * really fits at table sizes (see `planVenue`); the program then plans for that many. `mergeRooms` puts
  * the office in the staff room, for small spaces (see compact.ts).
  */
-export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms?: boolean } = {}): Program {
+export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms?: boolean; staffUp?: boolean } = {}): Program {
   const v = VENUES[b.concept.venue];
   const warnings: string[] = [];
   const dines = v.sqftPerSeat[0] > 0 && b.concept.service !== 'delivery';
@@ -277,9 +277,10 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
   const upperKind = b.site.floors === 'G+M' ? ('mezzanine' as const) : ('first' as const);
   // The stair (with a lift beside it if asked) on both floors; a first floor gets its own washrooms, stacked over the ones below.
   const stairSqft = upperShare ? 100 + (b.site.lift ? 40 : 0) : 0;
+  const staffUp = !!opts.staffUp && upperShare > 0 && upperKind === 'first';
   const upperRooms = (): ZoneArea[] =>
     upperShare
-      ? [{ zone: 'stair', sqft: stairSqft, floor: 1 }, ...(upperKind === 'first' ? ([{ zone: 'washroom_men', sqft: 45, floor: 1 }, { zone: 'washroom_women', sqft: 45, floor: 1 }] as ZoneArea[]) : [])]
+      ? [...(staffUp ? staffRooms().map((z) => ({ ...z, sqft: atLeast(z.zone, z.sqft), floor: 1 as const })) : []), { zone: 'stair', sqft: stairSqft, floor: 1 }, ...(upperKind === 'first' ? ([{ zone: 'washroom_men', sqft: 45, floor: 1 }, { zone: 'washroom_women', sqft: 45, floor: 1 }] as ZoneArea[]) : [])]
       : [];
 
   const inBuilding = b.site.kind !== 'plot';
@@ -316,17 +317,21 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
   // The floor the equipment needs, by zone (filled in below, once the zones are known).
   const fit: Program['fit'] = {};
   const atLeast = (z: ZoneType, sqft: number) => Math.max(sqft, fit[z]?.area ?? 0);
+  // The rooms only the staff use: beside the kitchen, or upstairs when the ground floor is short.
+  const staffRooms = (): ZoneArea[] => [
+    { zone: 'staff_room', sqft: Math.max(60, staff * 8) },
+    ...(b.concept.venue !== 'cafe' && !opts.mergeRooms ? [{ zone: 'office' as const, sqft: 50 }] : []),
+  ];
   const back = (seatsN: number): ZoneArea[] => {
     // A food-court stall shares the mall's back of house.
     if (b.concept.venue === 'food_court') return b.kitchen.gas === 'lpg' ? [{ zone: 'gas_bank', sqft: 15 }] : [];
     const w = washroomsFor(seatsN, staff);
     const z: ZoneArea[] = [
       { zone: 'receiving', sqft: 40 },
-      { zone: 'staff_room', sqft: Math.max(60, staff * 8) },
+      ...(staffUp ? [] : staffRooms()),
       { zone: 'staff_toilet', sqft: 30 * w.staff },
       { zone: 'electrical', sqft: 30 },
     ];
-    if (b.concept.venue !== 'cafe' && !opts.mergeRooms) z.push({ zone: 'office', sqft: 50 });
     if (b.kitchen.garbageRoom) z.push({ zone: 'garbage', sqft: 40 });
     if (b.kitchen.gas === 'lpg') z.push({ zone: 'gas_bank', sqft: 30 });
     if (b.kitchen.delivery) z.push({ zone: 'rider_waiting', sqft: 40 });
@@ -363,7 +368,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms
 
   // The equipment sets each room's floor: every drawn kit item goes to its zone, with its working space.
   const kit = starterKit(b);
-  const present = new Set<ZoneType>([...kShares.map(([z]) => z), ...front(0).map((z) => z.zone), ...back(0).map((z) => z.zone), ...(dines ? (['dining'] as ZoneType[]) : [])]);
+  const present = new Set<ZoneType>([...kShares.map(([z]) => z), ...front(0).map((z) => z.zone), ...back(0).map((z) => z.zone), ...(staffUp ? staffRooms().map((z) => z.zone) : []), ...(dines ? (['dining'] as ZoneType[]) : [])]);
   if (!inBuilding) present.add('service_yard');
   const byZone = new Map<ZoneType, Equipment[]>();
   let prepK = 0;

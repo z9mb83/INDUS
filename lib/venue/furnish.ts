@@ -1,4 +1,4 @@
-import { COMPACT_STEPS, FEW_SEATS, seatGoal, seatsGuests, sizeFor, type CompactStep } from './compact';
+import { COMPACT_STEPS, FEW_SEATS, parkingGoal, seatGoal, seatsGuests, sizeFor, type CompactStep } from './compact';
 import type { Rect } from '../schema';
 import { EQUIPMENT_BY_ID } from './equipment';
 import { NOUN } from './explain';
@@ -253,7 +253,7 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
       unplaced.push({ ref: x.id, name: x.name, reason: `no wall space left in the ${z.label.toLowerCase()}` });
       continue;
     }
-    const it: PlacedItem = { id: uid(x.id), ref: x.id, name: x.name, kind: 'equipment', zone: home.zone, ...r1(r), hood: !!x.hood };
+    const it: PlacedItem = { id: uid(x.id), ref: x.id, name: x.name, kind: 'equipment', zone: home.zone, ...r1(r), hood: !!x.hood, ...(home.floor ? { floor: home.floor } : {}) };
     items.push(it);
     if (x.spot === 'hood_line') line.push(it);
   }
@@ -608,8 +608,21 @@ export interface VenuePlan {
  * asked, it gives up the easiest things first (compact.ts), only as many as it takes, and lists them.
  */
 export function planVenue(b: VenueBrief): VenuePlan {
+  // The setup, its live draft and the menu choice ask for the same few plans: keep the last ones.
+  const key = JSON.stringify(b);
+  const known = recentPlans.get(key);
+  if (known) return known;
+  const plan = planFor(b);
+  recentPlans.set(key, plan);
+  if (recentPlans.size > 8) recentPlans.delete(recentPlans.keys().next().value!);
+  return plan;
+}
+const recentPlans = new Map<string, VenuePlan>();
+
+function planFor(b: VenueBrief): VenuePlan {
   const full = planAsAsked(b);
   const goal = seatGoal(b);
+  const parking = parkingGoal(b);
   if (!seatsGuests(b) || full.program.seats >= goal) return full;
 
   const take = (steps: CompactStep[]): VenuePlan => {
@@ -621,24 +634,37 @@ export function planVenue(b: VenueBrief): VenuePlan {
       said.set(s.about ?? s.id, s.says(brief, b)); // a second cut to the same thing replaces the first
       brief = next;
     }
-    return { ...planAsAsked(brief, steps.some((s) => s.mergeRooms)), gaveUp: [...said.values()] };
+    if (said.has('upstairs') && said.has('rooms')) {
+      said.set('upstairs', 'one room on the first floor is both office and staff room, up the same stair as the guests');
+      said.delete('rooms');
+    }
+    return { ...planAsAsked(brief, { mergeRooms: steps.some((s) => s.mergeRooms), staffUp: steps.some((s) => s.staffUp) }), gaveUp: [...said.values()] };
   };
   // Seats up to the goal come first, then a plan with nothing failing.
   const faults = (p: VenuePlan) => p.furnished.unplaced.length + [...p.layout.checks, ...p.furnished.checks].filter((c) => !c.ok && c.id !== 'seat_target' && c.id !== 'parking').length;
   const better = (p: VenuePlan, q: VenuePlan) => Math.min(p.program.seats, goal) - Math.min(q.program.seats, goal) || faults(q) - faults(p);
-  let best = full;
-  let steps: CompactStep[] = [];
-  for (let n = 1; n <= COMPACT_STEPS.length; n++) {
-    if (best.program.seats >= (COMPACT_STEPS[n - 1].parking ? goal * 0.6 : goal) && !faults(best)) break;
-    if (COMPACT_STEPS[n - 1].parking && best.program.seats >= goal * 0.6) break;
-    const p = take(COMPACT_STEPS.slice(0, n));
-    if (better(p, best) > 0) ((best = p), (steps = COMPACT_STEPS.slice(0, n)));
-  }
-  // Put back whatever turned out not to matter, the hardest to lose first.
-  for (const s of [...steps].reverse()) {
-    const without = steps.filter((x) => x !== s);
-    const p = take(without);
-    if (better(p, best) >= 0) ((best = p), (steps = without));
+  const search = (all: CompactStep[]): VenuePlan => {
+    let best = full;
+    let steps: CompactStep[] = [];
+    for (let n = 1; n <= all.length; n++) {
+      if (best.program.seats >= (all[n - 1].parking ? parking : goal) && !faults(best)) break;
+      if (all[n - 1].parking && best.program.seats >= parking) break;
+      const p = take(all.slice(0, n));
+      if (better(p, best) > 0) ((best = p), (steps = all.slice(0, n)));
+    }
+    // Put back whatever turned out not to matter, the hardest to lose first.
+    for (const s of [...steps].reverse()) {
+      const without = steps.filter((x) => x !== s);
+      const p = take(without);
+      if (better(p, best) >= 0) ((best = p), (steps = without));
+    }
+    return best;
+  };
+  let best = search(COMPACT_STEPS.filter((s) => !s.staffUp));
+  // On two floors, the staff's rooms can go up too; they do when that is a better plan and costs neither seats nor profit.
+  if (b.site.floors === 'G+1') {
+    const up = search(COMPACT_STEPS);
+    if (up.program.seats >= best.program.seats && up.program.money.profit >= best.program.money.profit && (better(up, best) || up.program.seats - best.program.seats) > 0) best = up;
   }
 
   // With no dining room to save, plan it as asked and say so.
@@ -651,8 +677,8 @@ export function planVenue(b: VenueBrief): VenuePlan {
     const size = sizeFor(
       b,
       hold,
-      (x) => planProgram(tight(x), { mergeRooms: true }).seats,
-      (x) => planAsAsked(tight(x), true).program.seats,
+      (x) => planProgram(tight(x), { mergeRooms: true, staffUp: true }).seats,
+      (x) => planAsAsked(tight(x), { mergeRooms: true, staffUp: true }).program.seats,
     );
     // Only offer a smaller menu when it really seats more.
     const menuHelps = b.kitchen.keepMenu && b.kitchen.menu !== 'small' && planVenue({ ...b, kitchen: { ...b.kitchen, keepMenu: false } }).program.seats > seats;
@@ -670,12 +696,12 @@ export function planVenue(b: VenueBrief): VenuePlan {
  * table sizes than the program assumed, the program is planned again for the seats that fit, so the
  * money, the washrooms and the drawing all agree (the warnings say how many were asked).
  */
-function planAsAsked(b: VenueBrief, mergeRooms = false): VenuePlan {
+function planAsAsked(b: VenueBrief, rooms: { mergeRooms?: boolean; staffUp?: boolean } = {}): VenuePlan {
   const cache = new Map<number, VenuePlan>();
   const run = (cap?: number): VenuePlan => {
     const key = cap ?? -1;
     if (!cache.has(key)) {
-      const program = planProgram(b, { seatsCap: cap, mergeRooms });
+      const program = planProgram(b, { seatsCap: cap, ...rooms });
       const layout = layoutVenue(b, program);
       cache.set(key, { brief: b, gaveUp: [], program, layout, furnished: furnishVenue(b, layout, program) });
     }
