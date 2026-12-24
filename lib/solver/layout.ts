@@ -249,7 +249,9 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
     const { doors, issues, unreachable, through } = computeDoors(floor, building, c.plot.roadSide, parents, c.entrances ?? []);
     floor.doors = doors;
     floor.windows = computeWindows(floor, building, lit);
-    floor.furniture = furnishFloor(floor, building);
+    // A flat without bedrooms is a studio: its one room needs a bed as well.
+    const studio = !!c.openSides && !c.rooms.some((r) => r.type === 'bedroom' || r.type === 'master_bedroom');
+    floor.furniture = furnishFloor(floor, building, studio);
     // Key furniture that must fit for the room to be usable.
     const KEY: Partial<Record<PlacedRoom['type'], Furniture['kind'][]>> = {
       master_bedroom: ['bed_king', 'bed_queen', 'bed_single'],
@@ -261,7 +263,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?
       toilet: ['wc'],
     };
     for (const r of rooms) {
-      const need = KEY[r.type];
+      const need = studio && r.type === 'living' ? KEY.bedroom : KEY[r.type];
       if (!need || r.id.includes('@')) continue;
       if (!floor.furniture.some((f) => f.roomId === r.id && need.includes(f.kind))) {
         unfurnished++;

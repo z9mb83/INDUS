@@ -270,6 +270,37 @@ function furnishLiving(ctx: Ctx) {
   placeOnWall(ctx, 'tv_unit', OPP[sofaSide], Math.min(5, wallLen(inner, OPP[sofaSide]) - 1), 1.5, 'center');
 }
 
+/** One room to live and sleep in: the bed by the window, a wardrobe across from it, the sofa nearer the door. */
+function furnishStudio(ctx: Ctx) {
+  const { inner } = ctx;
+  // The bed stands at the end of a side wall away from the foyer, where the windows are.
+  const top = !ctx.doorSides.has('N');
+  const at = (len: number, off: number) => (top ? off : inner.h - off - len);
+  const sides = (['W', 'E'] as WallSide[]).sort((a, b) => Number(ctx.doorSides.has(a)) - Number(ctx.doorSides.has(b)) || Number(ctx.windowSides.has(b)) - Number(ctx.windowSides.has(a)));
+  const STAND = 1.5;
+  for (const [kind, bw] of [['bed_queen', 5], ['bed_single', 3]] as [FurnitureKind, number][]) {
+    if (inner.w < 6.5 + 2.5) break;
+    const side = sides.find((s) => placeFree(ctx, kind, boxOnWall(inner, s, bw, 6.5, at(bw, STAND + 0.2)), ROT[s]));
+    if (!side) continue;
+    for (const off of [0.1, STAND + 0.3 + bw]) placeFree(ctx, 'nightstand', boxOnWall(inner, side, STAND, STAND, at(STAND, off)), ROT[side]);
+    // Wardrobe across from the bed, with room to walk between; else further along the same wall.
+    const across = OPP[side];
+    const near = top ? 'start' : 'end';
+    if (inner.w < 6.5 + 2 + 2.5 || ctx.windowSides.has(across) || !placeOnWall(ctx, 'wardrobe', across, 5, 2, near)) placeOnWall(ctx, 'wardrobe', side, 4, 2, near);
+    break;
+  }
+  // Sitting corner on what is left, sofa and television facing each other.
+  const far = top ? 'end' : 'start';
+  for (const side of sides) {
+    const sofa = placeOnWall(ctx, 'sofa2', side, 5, 3, far);
+    if (!sofa) continue;
+    const table: Rect = { x: side === 'W' ? sofa.x + sofa.w + 1.5 : sofa.x - 1.5 - 2, y: sofa.y + sofa.h / 2 - 1.5, w: 2, h: 3 };
+    placeFree(ctx, 'coffee_table', table, ROT[side]);
+    placeOnWall(ctx, 'tv_unit', OPP[side], 4, 1.5, far);
+    break;
+  }
+}
+
 function furnishDining(ctx: Ctx) {
   const { inner } = ctx;
   const long = Math.max(inner.w, inner.h);
@@ -468,7 +499,8 @@ function doorZones(room: PlacedRoom, inner: Rect, doors: Door[]): { zones: Rect[
   return { zones, sides };
 }
 
-export function furnishFloor(floor: FloorPlan, building: Rect): Furniture[] {
+/** `studio`: the living room is also the bedroom. */
+export function furnishFloor(floor: FloorPlan, building: Rect, studio = false): Furniture[] {
   const all: Furniture[] = [];
   for (const room of floor.rooms) {
     const inner = interior(room, building);
@@ -489,7 +521,8 @@ export function furnishFloor(floor: FloorPlan, building: Rect): Furniture[] {
         furnishBedroom(ctx);
         break;
       case 'living':
-        furnishLiving(ctx);
+        if (studio) furnishStudio(ctx);
+        else furnishLiving(ctx);
         break;
       case 'dining':
         furnishDining(ctx);

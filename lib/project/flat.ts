@@ -23,6 +23,8 @@ const DOOR = 3.3; // wall a door needs
 const FRONT = 4.02; // foyer just wide enough for the main door
 const LOBBY = 3.6; // width of the way in beside a bath
 const DEEP = 37; // from this depth on, dining room and kitchen fit one behind the other
+const STORE = 75; // sq ft, the most a store room may take
+const HALL = 150; // sq ft, the most a foyer may take
 const SLOT = 5.6; // depth of a bath between a bedroom and the passage
 
 /** Flat arrangements to score. Empty when the flat's shape or rooms do not suit this scheme. */
@@ -67,9 +69,9 @@ function begin(c: Constraints, entry: 'N' | 'S', k: number) {
     rooms.push(spec);
     rects.set(spec.id, { x: mirror ? W - u - w : u, y: entry === 'N' ? D - v - h : v, w, h });
   };
-  const extra = (id: string, type: RoomSpec['type'], label: string): RoomSpec => {
+  const extra = (id: string, type: RoomSpec['type'], label: string, more: Partial<RoomSpec> = {}): RoomSpec => {
     const d = ROOM_DEFAULTS[type];
-    return { id, type, label, weight: d.weight, minArea: d.minArea, minSide: d.minSide, floor: 0 };
+    return { id, type, label, weight: d.weight, minArea: d.minArea, minSide: d.minSide, floor: 0, ...more };
   };
   const finish = (): Arrangement | null => {
     const ids = new Set(rooms.map((r) => r.id));
@@ -120,11 +122,14 @@ function arrange(c: Constraints, entry: 'N' | 'S', rng: () => number, k: number)
   const left = front[0];
   const right = farEnd ? front[front.length - 1] : 0;
 
-  // Master bedroom, its bath behind it, and behind that a room that opens off the foyer.
+  // Master bedroom, and behind it its bath with a dressing room beside it, or with a room that opens off the foyer.
   put(master, 0, 0, left, end);
   const pending = commonBehind ? [utility] : rng() < 0.5 ? [common, utility] : [utility, common];
-  const cut = back >= 10.5 ? Math.min(8, Math.max(5, back * 0.52)) : back;
-  put(masterBath, 0, end, left, cut);
+  const dressing = left >= 10.5 && rng() < 0.6 ? Math.min(left * 0.45, STORE / back) : 0;
+  const cut = !dressing && back >= 10.5 ? Math.min(8, Math.max(5, back * 0.52)) : back;
+  if (dressing && (dressing < 4.2 || back / dressing > 2.5 || back / (left - dressing) > 2.4)) return null;
+  put(masterBath, 0, end, left - dressing, cut);
+  if (dressing) put(extra(`dressing-${master.id}`, 'store', 'Dressing', { parent: master.id }), left - dressing, end, dressing, back);
   if (back - cut > 0.1) put(pending.shift()!, 0, end + cut, left, back - cut);
 
   let u = left;
@@ -160,17 +165,21 @@ function arrange(c: Constraints, entry: 'N' | 'S', rng: () => number, k: number)
 
   // Against the corridor: foyer, anything still without a place, the dining room, and at the end the
   // utility room or a kitchen that found no room at the windows.
+  // The utility may instead share its place with the store, one behind the other.
+  const stack = back >= 9 && pending.includes(utility) && rng() < 0.6;
+  if (stack) pending.splice(pending.indexOf(utility), 1);
+  const storeDeep = stack ? back / 2 : back;
   const tail = farEnd ? undefined : kitchenFront ? (pending.includes(utility) ? utility : undefined) : kitchen;
   if (tail === utility) pending.splice(pending.indexOf(utility), 1);
   const band = W - left - right;
   const foyer: Share = { min: 5, max: 12, w: 3 };
   const fill = pending.map((): Share => ({ min: Math.max(4.6, back / 2.4), max: 8, w: 2 }));
-  const store: Share = { min: Math.max(4, back / 2.4), max: 12, w: 2 };
+  const store: Share = { min: Math.max(4, storeDeep / 2.4), max: STORE / storeDeep, w: 2 };
   // Not much bigger than a dining room can use; a store takes what is over.
   const dine: Share = { min: Math.max(8.5, deep / 1.9), max: Math.max(deep / 1.9 + 4, 20 * wish(dining)), w: 14 * wish(dining) };
   const last: Share[] = tail === kitchen ? [{ min: Math.max(7, deep / 2.15), max: deep * 1.1, w: 3 * wish(kitchen) }] : tail ? [{ min: Math.max(4.5, deep / 2.45), max: 8, w: 2 }] : [];
-  let withStore = false;
-  let widths = share(band, [foyer, ...fill, dine, ...last]);
+  let withStore = stack;
+  let widths = share(band, [foyer, ...fill, ...(stack ? [store] : []), dine, ...last]);
   // The dining room should not swallow what the passage needs to reach the last bedroom.
   const before = (w: number[]) => left + w.slice(0, 1 + fill.length + (withStore ? 1 : 0)).reduce((s, x) => s + x, 0);
   if (!widths || before(widths) < reach - 0.01) {
@@ -180,7 +189,7 @@ function arrange(c: Constraints, entry: 'N' | 'S', rng: () => number, k: number)
     const short = widths ? reach - before(widths) : 0;
     if (short > 0) widths = share(band, [{ ...foyer, min: widths![0] + short, max: Math.max(foyer.max, widths![0] + short) }, ...fill, { ...store, min: widths![1 + fill.length] }, dine, ...last]) ?? widths;
   }
-  if (!widths) return null;
+  if (!widths || widths[0] * back > HALL) return null;
   const start = before(widths);
   // A last bedroom without a lobby may open off the dining room instead.
   const lastBed = middle[middle.length - 1];
@@ -193,7 +202,8 @@ function arrange(c: Constraints, entry: 'N' | 'S', rng: () => number, k: number)
     u += widths![i + 1];
   });
   if (withStore) {
-    put(extra('store-1', 'store', 'Store'), u, end, start - u, back);
+    put(extra('store-1', 'store', 'Store'), u, end, start - u, storeDeep);
+    if (stack) put(utility, u, end + storeDeep, start - u, back - storeDeep);
     u = start;
   }
   put(extra('hallway-2', 'hallway', 'Passage'), left, a, start - left, PASSAGE);
@@ -272,6 +282,7 @@ function arrangeDeep(c: Constraints, entry: 'N' | 'S', rng: () => number, k: num
   put(extra('hallway-1', 'hallway', 'Foyer'), left, end, foyer, back);
   put(extra('hallway-2', 'hallway', 'Passage'), left, a, start - left, PASSAGE);
   const upper = Math.max(5, Math.min(back - 5, back * (0.4 + rng() * 0.25)));
+  if ((commonLeft ? side * upper : left * (back - bathDeep)) > STORE) return null;
   put(commonLeft ? store : common, left + foyer, end, side, upper);
   put(utility, left + foyer, end + upper, side, back - upper);
   // The kitchen keeps clear of the common bath: its front wall meets the utility.
@@ -397,14 +408,29 @@ function arrangeOneBed(c: Constraints, entry: 'N' | 'S', rng: () => number, k: n
   return finish();
 }
 
-/** Studio: the room across the whole window wall; bath, foyer and kitchen side by side behind it. */
+/**
+ * Studio: the room across the whole window wall; bath, foyer and kitchen side by side behind it. A narrow
+ * studio has the kitchen between room and bath instead, with the foyer running past both.
+ */
 function arrangeStudio(c: Constraints, entry: 'N' | 'S', rng: () => number, k: number): Arrangement | null {
   const kit = begin(c, entry, k);
   if (!kit) return null;
   const { W, D, living, kitchen, common, put, extra, finish } = kit;
+  if (W < 14.8 && rng() < 0.6) {
+    const foyer = FRONT + rng() ** 2;
+    const wet = 4.6 + rng() * 1.6;
+    const cook = 6 + rng() * 2;
+    const front = D - wet - cook;
+    if (W - foyer < 6 || front < 10) return null;
+    put(living, 0, 0, W, front);
+    put(extra('hallway-1', 'hallway', 'Foyer'), 0, front, foyer, wet + cook);
+    put(kitchen, foyer, front, W - foyer, cook);
+    put(common, foyer, front + cook, W - foyer, wet);
+    return finish();
+  }
   const back = 7 + rng() * 5;
   const cols = share(W, [
-    { min: 4.8, max: 8, w: 1 },
+    { min: 4.5, max: 8, w: 1 },
     { min: FRONT, max: 6, w: 0.5 },
     { min: 6, max: 12, w: 1 + rng() * 2 },
   ]);
