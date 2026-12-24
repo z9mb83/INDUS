@@ -637,17 +637,18 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
             <div className="my-2 min-h-0 flex-1">
               <PlanView layout={l} floor={Math.min(floor, l.floors.length - 1)} showFurniture compact />
             </div>
-            <div className="grid grid-cols-4 gap-1 text-center text-[10px] text-ink-3">
+            <div className="grid grid-cols-5 gap-1 text-center text-[10px] text-ink-3">
               {(
                 [
                   ['placement', 'Zoning'],
                   ['adjacency', 'Access'],
                   ['proportions', 'Sizes'],
                   ['spaceUse', 'Space'],
+                  ['daylight', 'Light'],
                 ] as const
               ).map(([k, n]) => (
                 <div key={k} className="rounded bg-paper py-1">
-                  <div className="font-mono text-xs text-ink">{l.scores[k]}</div>
+                  <div className="font-mono text-xs text-ink">{l.scores[k] ?? '–'}</div>
                   {n}
                 </div>
               ))}

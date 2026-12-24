@@ -9,6 +9,7 @@ const SCORE_LABELS: [keyof Layout['scores'], string][] = [
   ['adjacency', 'Adjacency & access'],
   ['proportions', 'Sizes & proportions'],
   ['spaceUse', 'Space use'],
+  ['daylight', 'Daylight'],
 ];
 
 function tone(v: number) {
@@ -32,14 +33,14 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
           </span>
         </div>
         <div className="mt-3 space-y-2">
-          {SCORE_LABELS.map(([k, label]) => (
+          {SCORE_LABELS.map(([k, label]) => [k, label, layout.scores[k]] as const).map(([k, label, v]) => v !== undefined && (
             <div key={k}>
               <div className="flex justify-between text-xs">
                 <span className="text-ink-2">{label}</span>
-                <span className="font-mono">{layout.scores[k]}</span>
+                <span className="font-mono">{v}</span>
               </div>
               <div className="mt-1 h-1.5 rounded-full bg-paper-2">
-                <div className={`h-1.5 rounded-full ${tone(layout.scores[k])}`} style={{ width: `${layout.scores[k]}%` }} />
+                <div className={`h-1.5 rounded-full ${tone(v)}`} style={{ width: `${v}%` }} />
               </div>
             </div>
           ))}

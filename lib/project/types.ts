@@ -127,7 +127,8 @@ export interface Box {
 export interface Plate {
   length: number;
   depth: number;
-  flats: { box: Box; typeId: string; label: string; carpet: number }[];
+  /** `open`: the flat's outside walls, where windows can go. Missing on projects saved before flats knew this. */
+  flats: { box: Box; typeId: string; label: string; carpet: number; open?: ('N' | 'E' | 'S' | 'W')[] }[];
   core: { box: Box; lifts: number; stairs: number };
   corridor: Box;
   services: Box[]; // shafts and filler where the two rows differ in length
@@ -145,6 +146,7 @@ export interface UnitPlan {
   dFt: number;
   entry: 'N' | 'S' | 'E' | 'W'; // corridor side
   levels: number; // 2 for a duplex suite
+  open: ('N' | 'E' | 'S' | 'W')[]; // outside walls
   plan: import('../schema').Layout;
 }
 

@@ -133,7 +133,7 @@ function UnitGallery({ units, onOpen }: { units: UnitPlan[]; onOpen: (key: strin
                 <div className="flex flex-wrap gap-1">
                   {list.map((x) => (
                     <button key={x.key} onClick={() => onOpen(x.key)} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-2 hover:border-accent hover:text-ink">
-                      Entry {SIDE[x.entry]} · {x.plan.scores.overall}
+                      {x.open?.length > 1 ? `Corner, ${x.open.map((s) => SIDE[s]).join(' and ')} light` : `Middle, ${SIDE[x.open?.[0] ?? 'N']} light`} · {x.plan.scores.overall}
                     </button>
                   ))}
                 </div>

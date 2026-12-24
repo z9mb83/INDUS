@@ -1,6 +1,6 @@
 import type { Watch } from '../search';
 import { computeMoney } from './feasibility';
-import { makePlate, makeSuiteFloors, type PlateFlat } from './plate';
+import { DEEP_FLAT, FLAT_DEPTH, makePlate, makeSuiteFloors, type PlateFlat } from './plate';
 import { SHOP_FLOOR_H, SHOP_LOT_DEPTH, makeShopBlock, shopEcs, type ShopPlan } from './shops';
 import { ecsFor, fmtSqft, setbackFor } from './regs';
 import { SQFT_PER_M2, type AreaStatement, type Box, type Check, type ProjectInput, type ProjectLayout, type ShopBlock, type Tower } from './types';
@@ -121,7 +121,7 @@ interface Candidate {
   hardFails: number;
 }
 
-export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): ProjectLayout[] {
+export function solveProject(input: ProjectInput, limit = 3, watch?: Watch, flatDepth = FLAT_DEPTH): ProjectLayout[] {
   const { rules, amenities } = input;
   const L = input.land.width;
   const Dp = input.land.depth;
@@ -194,7 +194,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
       const repSlots = apportion(k, [...tgt.want.entries()]);
       const repFlats: PlateFlat[] = [];
       for (const [id, n] of repSlots) for (let i = 0; i < n; i++) repFlats.push({ typeId: id, label: types.get(id)!.label, carpet: types.get(id)!.carpet });
-      const rep = makePlate(repFlats, F, H, rules);
+      const rep = makePlate(repFlats, F, H, rules, flatDepth);
 
       for (const orient of ['along', 'across'] as Orient[]) {
         for (const strat of (input.layout && input.layout !== 'auto' ? [input.layout] : ['back', 'middle', 'side']) as Strategy[]) {
@@ -254,6 +254,7 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
               F,
               H,
               rules,
+              flatDepth,
             ),
           );
           const cellW = Math.max(...plates.map((p) => fw(p)[0]));
@@ -567,8 +568,12 @@ export function solveProject(input: ProjectInput, limit = 3, watch?: Watch): Pro
     }
   }
 
-  // Best first: compliant before non-compliant, then by score; keep options that differ in towers × floors.
-  out.sort((a, b) => a.hardFails - b.hardFails || b.layout.scores.overall - a.layout.scores.overall);
+  // Long, shallow towers can be too long for a small site: shorter ones with deeper flats may still fit.
+  if (!out.length && flatDepth < DEEP_FLAT) return solveProject(input, limit, watch, DEEP_FLAT);
+
+  // Best first: compliant before non-compliant, then by score (on a tie, fewer notes and a closer flat mix); keep options that differ in towers × floors.
+  const notes = (c: Candidate) => c.layout.checks.filter((k) => !k.ok).length;
+  out.sort((a, b) => a.hardFails - b.hardFails || b.layout.scores.overall - a.layout.scores.overall || notes(a) - notes(b) || b.layout.scores.mix - a.layout.scores.mix);
   const picked: Candidate[] = [];
   const seen = new Set<string>();
   for (const c of out) {

@@ -10,6 +10,9 @@ import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type UnitPla
  * flat (type, size and entrance side), and one two-level plan per kind of suite.
  */
 
+/** The wall away from the corridor, for flats saved without their outside walls. */
+const outerWall = (b: Box): ('N' | 'E' | 'S' | 'W')[] => [b.y === 0 ? 'N' : 'S'];
+
 const ft = (m: number) => Math.round((m / M_PER_FT) * 10) / 10;
 
 function flatRooms(bhk: number): RoomRequest[] {
@@ -52,6 +55,7 @@ interface Job {
   box: Box;
   entry: 'N' | 'S' | 'E' | 'W';
   levels: number;
+  open: ('N' | 'E' | 'S' | 'W')[]; // outside walls
   rooms: RoomRequest[];
 }
 
@@ -72,22 +76,23 @@ export function unitJobs(layout: ProjectLayout, input: ProjectInput): Job[] {
   for (const t of layout.towers) {
     for (const f of t.plate.flats) {
       const entry = f.box.y === 0 ? 'S' : 'N';
-      const key = `${f.label}|${f.box.w}x${f.box.h}|${entry}`;
-      if (!jobs.has(key)) jobs.set(key, { key, label: f.label, carpet: f.carpet, box: f.box, entry, levels: 1, rooms: withWishes(flatRooms(bhkOf(f.typeId)), bhkOf(f.typeId), input) });
+      const key = unitKeyFor(f);
+      const open = f.open ?? outerWall(f.box);
+      if (!jobs.has(key)) jobs.set(key, { key, label: f.label, carpet: f.carpet, box: f.box, entry, levels: 1, open, rooms: withWishes(flatRooms(bhkOf(f.typeId)), bhkOf(f.typeId), input) });
     }
     t.suites?.lower.flats.forEach((f) => {
       if (f.typeId !== 'suite') return;
       const k = t.suites!.lower.flats.filter((x) => x.typeId === 'suite').indexOf(f);
       const entry = t.suites!.entries[k] ?? 'N';
-      const key = `suite|${f.box.w}x${f.box.h}|${entry}`;
-      if (!jobs.has(key)) jobs.set(key, { key, label: 'Duplex suite', carpet: f.carpet, box: f.box, entry, levels: 2, rooms: withWishes(suiteRooms(input.suites?.bhk ?? 4), 9, input) });
+      const key = unitKeyFor(f, entry);
+      if (!jobs.has(key)) jobs.set(key, { key, label: 'Duplex suite', carpet: f.carpet, box: f.box, entry, levels: 2, open: f.open ?? outerWall(f.box), rooms: withWishes(suiteRooms(input.suites?.bhk ?? 4), 9, input) });
     });
   }
   return [...jobs.values()].sort((a, b) => b.carpet - a.carpet);
 }
 
-/** Plan one flat. `candidates` trades quality for time: 60 takes about a tenth of a second. */
-export function planUnit(job: Job, candidates = 60, watch?: Watch): UnitPlan {
+/** Plan one flat. `candidates` trades quality for time: 120 takes about a quarter of a second. */
+export function planUnit(job: Job, candidates = 120, watch?: Watch): UnitPlan {
   const wFt = ft(job.box.w);
   const dFt = ft(job.box.h);
   // The family planner's plot is entered from its road side; east/west entries swap the plot's axes.
@@ -103,8 +108,8 @@ export function planUnit(job: Job, candidates = 60, watch?: Watch): UnitPlan {
     vastu: 'off',
     wishes: [],
   });
-  const [plan] = solve(c, 1, candidates, watch);
-  return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, plan: { ...plan, site: [] } };
+  const [plan] = solve({ ...c, openSides: job.open }, 1, candidates, watch);
+  return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, open: job.open, plan: { ...plan, site: [] } };
 }
 
 /** Unit plans for an option, reusing any already made (same key = same flat). */
@@ -113,7 +118,7 @@ export function planUnits(layout: ProjectLayout, input: ProjectInput, cache = ne
     const hit = cache.get(job.key);
     if (hit) return hit;
     const w = watchFor?.(job);
-    const u = planUnit(job, 60, w);
+    const u = planUnit(job, job.levels > 1 ? 200 : 120, w);
     w?.done();
     cache.set(job.key, u);
     return u;
@@ -121,7 +126,9 @@ export function planUnits(layout: ProjectLayout, input: ProjectInput, cache = ne
 }
 
 /** Which unit plan a flat on a plate uses. */
-export function unitKeyFor(f: { label: string; typeId: string; box: Box }, entry?: string): string {
+export function unitKeyFor(f: { label: string; typeId: string; box: Box; open?: string[] }, entry?: string): string {
   const e = entry ?? (f.box.y === 0 ? 'S' : 'N');
-  return f.typeId === 'suite' ? `suite|${f.box.w}x${f.box.h}|${e}` : `${f.label}|${f.box.w}x${f.box.h}|${e}`;
+  // A flat at the end of the block has a second outside wall, so it gets a plan of its own.
+  const open = (f.open ?? outerWall(f.box)).join('');
+  return `${f.typeId === 'suite' ? 'suite' : f.label}|${f.box.w}x${f.box.h}|${e}|${open}`;
 }

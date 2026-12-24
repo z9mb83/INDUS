@@ -6,13 +6,14 @@ import { area, center, directionOf, mulberry32, plotSize, round, subtract } from
 import { slice, sliceMulti, strips, type SliceItem, type Strategy } from './slicing';
 import { computeSite } from './site';
 import { computeDoors, evaluate } from './score';
+import { arrangeDaylight, litSides } from './daylight';
 
 const KEY_NAME: Partial<Record<PlacedRoom['type'], string>> = {
   master_bedroom: 'bed',
   bedroom: 'bed',
   living: 'sofa',
   dining: 'dining table',
-  kitchen: 'kitchen counter',
+  kitchen: 'cooker, sink and counter',
   bathroom: 'WC',
   toilet: 'WC',
 };
@@ -146,6 +147,7 @@ interface Candidate {
 function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candidate {
   const site = computeSite(c);
   const building = site.building;
+  const lit = litSides(c, building);
   const rng = mulberry32(seed * 7919 + 17);
   const jitter = seed < STRATEGIES.length ? 0 : 0.25 + rng() * 0.35;
   const floorsCount = c.plot.floors ?? 1;
@@ -155,6 +157,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
   let stairSpec: RoomSpec | undefined;
   let unreachableCount = 0;
   let unfurnished = 0;
+  let sealed = 0; // rooms with no way in: worse than any other fault
   const parents = new Map(c.rooms.map((r) => [r.id, r.parent]));
 
   for (let level = 0; level < floorsCount; level++) {
@@ -172,7 +175,11 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
     if (level === 0 || !stairRect) {
       // Half the candidates pull the living room toward the road (entrance), half trust Vastu alone.
       const entryPull = seed % 2 === 0 ? 0.6 : 0.25;
-      const placed = slice(building, toItems(specs, c.required, rng, jitter, c.plot.roadSide, entryPull), strategy);
+      const items = toItems(specs, c.required, rng, jitter, c.plot.roadSide, entryPull);
+      // With light on every side, one candidate in three lines the main rooms up along the outside walls;
+      // with fewer lit walls, two in three do, as chance alone would leave bedrooms in the dark.
+      const forLight = lit.length === 4 ? seed % 3 === 1 : seed % 3 !== 0;
+      const placed = (forLight && arrangeDaylight(building, specs, items, lit, c.plot.roadSide, rng, STRATEGIES[Math.floor(seed / 3) % 3].key)) || slice(building, items, strategy);
       for (const s of specs) {
         const r = placed.get(s.id);
         if (r) rooms.push(place(s, r, building));
@@ -203,7 +210,9 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       // arrange that on purpose: the circulation as a band along the stair's open side, or (a passage)
       // as a spine from the stair to the far wall, with the rooms beyond cut into strips that each touch
       // it. The rest are sliced freely; the score, which counts rooms reached through a bedroom, decides.
-      const circ = specs.find((s) => s.type === 'living') ?? specs.find((s) => s.type === 'hallway');
+      // Where walls with light are few, the passage may take that place, leaving the lounge free to reach one.
+      const passage = specs.find((s) => s.type === 'hallway');
+      const circ = (lit.length < 4 && seed % 2 ? passage : undefined) ?? specs.find((s) => s.type === 'living') ?? passage;
       const mode = circ ? seed % 3 : 0;
       const arranged = circ && mode ? arrangeAroundStair(regions, stairRect, circ, mode === 2 && circ.type === 'hallway' ? 'spine' : 'band', specs) : null;
       if (arranged) {
@@ -225,7 +234,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
     const floor: FloorPlan = { level, rooms, doors: [], windows: [], furniture: [] };
     const { doors, issues, unreachable, through } = computeDoors(floor, building, c.plot.roadSide, parents, c.entrances ?? []);
     floor.doors = doors;
-    floor.windows = computeWindows(floor, building);
+    floor.windows = computeWindows(floor, building, lit);
     floor.furniture = furnishFloor(floor, building);
     // Key furniture that must fit for the room to be usable.
     const KEY: Partial<Record<PlacedRoom['type'], Furniture['kind'][]>> = {
@@ -233,7 +242,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       bedroom: ['bed_king', 'bed_queen', 'bed_single'],
       living: ['sofa3', 'sofa2'],
       dining: ['dining_table'],
-      kitchen: ['counter'],
+      kitchen: ['hob'],
       bathroom: ['wc'],
       toilet: ['wc'],
     };
@@ -247,6 +256,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
     }
     extraIssues.push(...issues.map((i) => (floorsCount > 1 ? { ...i, message: `${level === 0 ? 'Ground' : `Floor ${level}`}: ${i.message}` } : i)));
     unreachableCount += unreachable.length + through.length;
+    sealed += unreachable.length;
     floors.push(floor);
   }
 
@@ -290,7 +300,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
       // more, so one of the other candidates wins.
       if (r.type !== 'hallway' && asp > d.maxAspect) thin += (asp - d.maxAspect) * 5 + (asp > d.maxAspect + 0.5 ? 8 + (asp - d.maxAspect - 0.5) * 10 : 0);
     }
-  return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 10, signature };
+  return { layout, rank: ev.scores.overall - ev.penalty - errors * 4 - noEntry - thin - unfurnished * 16 - sealed * 30, signature };
 }
 
 const ISSUE_WORDS: Record<string, string> = {
@@ -303,6 +313,7 @@ const ISSUE_WORDS: Record<string, string> = {
   'min-side': 'a room is too narrow',
   'plot-too-small': 'plot too small',
   'adjacency-forbidden': 'rooms that should be apart touch',
+  'no-window': 'a room gets no daylight',
 };
 
 function dedupeIssues(issues: Issue[]): Issue[] {

@@ -2,6 +2,7 @@ import type { Constraints, FloorPlan, Issue, PlacedRoom, Rect, Scores } from '..
 import { ROOM_DEFAULTS, VASTU, VASTU_WEIGHT, dirDistance } from './rules';
 import { aspect, sharedWall } from './geometry';
 import { MIN_DOOR_WALL } from './doors';
+import { NEEDS_DAYLIGHT } from './daylight';
 
 export { computeDoors } from './doors';
 export interface Evaluation {
@@ -111,10 +112,47 @@ export function evaluate(
   if (site.openArea <= 0) spaceUse -= 10;
   spaceUse = Math.max(0, Math.min(100, spaceUse));
 
+  // Daylight: living rooms, bedrooms and kitchens with a window. Baths can use a shaft, so they are only a note.
+  let lightSum = 0;
+  let lightN = 0;
+  let dark = 0;
+  for (const f of floors) {
+    const lit = new Set(f.windows.map((w) => w.roomId));
+    const airless: PlacedRoom[] = [];
+    for (const r of f.rooms) {
+      const living = NEEDS_DAYLIGHT.has(r.type);
+      if (['bathroom', 'toilet'].includes(r.type)) {
+        if (!lit.has(r.id) && !f.rooms.some((d) => d.id.startsWith('duct-') && sharedWall(d, r))) airless.push(r);
+        continue;
+      }
+      if (!living && r.type !== 'kitchen') continue;
+      const w = living ? 1 : 0.5;
+      lightN += w;
+      if (lit.has(r.id)) {
+        lightSum += w;
+        continue;
+      }
+      dark += living ? 25 : 8;
+      issues.push({
+        severity: 'warning',
+        code: 'no-window',
+        message: living
+          ? `${r.label} has no outside wall for a window. Fewer rooms on this floor, or a small open court beside it, would give it daylight.`
+          : `${r.label} has no outside wall for a window. It needs a chimney and a ventilation shaft.`,
+        rooms: [r.id],
+      });
+    }
+    if (airless.length) {
+      dark += airless.length * 1.5;
+      issues.push({ severity: 'info', code: 'needs-shaft', message: `${airless.map((r) => r.label).join(', ')}: no outside wall, so plan a ventilation shaft or an exhaust fan.`, rooms: airless.map((r) => r.id) });
+    }
+  }
+  const daylight = lightN ? (lightSum / lightN) * 100 : 100;
+
   const wPlace = 0.15 + 0.1 * Math.min(vw, 2);
-  const overall = (placement * wPlace + adjacency * 0.3 + proportions * 0.35 + spaceUse * 0.15) / (wPlace + 0.8);
+  const overall = (placement * wPlace + adjacency * 0.3 + proportions * 0.35 + spaceUse * 0.15 + daylight * 0.2) / (wPlace + 1);
   const missed = issues.filter((i) => i.code === 'direction-missed').length;
-  const penalty = unreachableCount * 20 + missed * 12;
+  const penalty = unreachableCount * 20 + missed * 12 + dark;
 
   return {
     scores: {
@@ -123,6 +161,7 @@ export function evaluate(
       adjacency: Math.round(adjacency),
       proportions: Math.round(proportions),
       spaceUse: Math.round(spaceUse),
+      daylight: Math.round(daylight),
     },
     issues,
     penalty,

@@ -105,6 +105,7 @@ export const Constraints = z.object({
   vastu: VastuLevel,
   notes: z.array(z.string()),
   entrances: z.array(Side).optional(),
+  openSides: z.array(Side).optional(), // flats: which sides are outside walls; houses work it out from the open ground
 });
 export type Constraints = z.infer<typeof Constraints>;
 
@@ -228,6 +229,7 @@ export interface Scores {
   adjacency: number;
   proportions: number;
   spaceUse: number;
+  daylight?: number; // living rooms, bedrooms and kitchens with a window to the outside; missing on older saved plans
 }
 
 export interface FloorPlan {

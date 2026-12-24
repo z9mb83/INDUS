@@ -1,6 +1,11 @@
 import { flatBuiltUpM2, liftsFor, stairsFor } from './regs';
 import { SQFT_PER_M2, type Box, type Plate, type ProjectRules } from './types';
 
+/** The sides of a flat that are outside walls: away from the corridor, and the end of the block if it stands there. */
+export function outsideWalls(b: Box, length: number): ('N' | 'E' | 'S' | 'W')[] {
+  return [b.y === 0 ? 'N' : 'S', ...(b.x < 0.05 ? (['W'] as const) : []), ...(b.x + b.w > length - 0.05 ? (['E'] as const) : [])];
+}
+
 export interface PlateFlat {
   typeId: string;
   label: string;
@@ -12,6 +17,10 @@ const STAIR_M2 = 18; // one fire stair with landings
 const LIFT_M2 = 6; // one lift well
 const LOBBY_M2 = 16; // lift lobby, fire check lobby, shafts
 const MIN_CORE_W = 6;
+/** Metres from the corridor to the outside wall. Daylight does not reach much further in from one wall. */
+export const FLAT_DEPTH = 10.5;
+/** For narrow sites where towers of the usual depth do not fit. */
+export const DEEP_FLAT = 13;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -20,16 +29,19 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * with the lift and stair core in the middle of the front row. Four flats make a
  * compact point block; six to eight make a slab.
  */
-export function makePlate(flats: PlateFlat[], floors: number, height: number, rules: ProjectRules): Plate {
+export function makePlate(flats: PlateFlat[], floors: number, height: number, rules: ProjectRules, maxDepth = FLAT_DEPTH): Plate {
   const areas = flats.map((f) => flatBuiltUpM2(f.carpet, rules));
   const avg = areas.reduce((s, a) => s + a, 0) / Math.max(1, areas.length);
-  const d = Math.min(13, Math.max(8.5, Math.sqrt(avg) + 1)); // flat depth from the corridor to the outside wall
+  // Flat depth from the corridor to the outside wall. A flat between two others has light on that one wall
+  // only, so it is wider than deep: living room and bedrooms side by side, the rest behind them.
+  // Sizes are whole centimetres, so neighbouring flats meet exactly.
+  const d = r2(Math.min(maxDepth, Math.max(8.5, Math.sqrt(avg) + (maxDepth > FLAT_DEPTH ? 1 : 0))));
   const lifts = liftsFor(flats.length, floors, height);
   const stairs = stairsFor(height);
-  const coreW = Math.max(MIN_CORE_W, (stairs * STAIR_M2 + lifts * LIFT_M2 + LOBBY_M2) / d);
+  const coreW = r2(Math.max(MIN_CORE_W, (stairs * STAIR_M2 + lifts * LIFT_M2 + LOBBY_M2) / d));
 
   // Widest flats first, each into the shorter row; the front row starts with the core.
-  const order = flats.map((f, i) => ({ f, w: areas[i] / d })).sort((a, b) => b.w - a.w);
+  const order = flats.map((f, i) => ({ f, w: r2(areas[i] / d) })).sort((a, b) => b.w - a.w);
   const front: typeof order = [];
   const back: typeof order = [];
   let lenF = coreW;
@@ -69,7 +81,7 @@ export function makePlate(flats: PlateFlat[], floors: number, height: number, ru
 
   // Back row, centred, services at both ends if shorter.
   const gapB = length - lenB;
-  x = gapB / 2;
+  x = r2(gapB / 2);
   if (gapB > 0.05) services.push({ x: 0, y: r2(d + CORRIDOR), w: r2(gapB / 2), h: r2(d) });
   for (const o of back) {
     out.push({ box: { x: r2(x), y: r2(d + CORRIDOR), w: r2(o.w), h: r2(d) }, typeId: o.f.typeId, label: o.f.label, carpet: o.f.carpet });
@@ -77,6 +89,7 @@ export function makePlate(flats: PlateFlat[], floors: number, height: number, ru
   }
   if (gapB > 0.05) services.push({ x: r2(x), y: r2(d + CORRIDOR), w: r2(gapB / 2), h: r2(d) });
 
+  for (const f of out) f.open = outsideWalls(f.box, r2(length));
   const area = length * depth;
   const carpet = flats.reduce((s, f) => s + f.carpet, 0);
   return {
@@ -159,7 +172,7 @@ export function makeSuiteFloors(p: Plate, n: 2 | 4, target: number): SuiteFloors
   }
   const others = p.flats.filter((_, i) => !taken.has(i));
   const mk = (level: 'lower' | 'upper'): Plate => {
-    const flats = [...others, ...suites.map((su, k) => ({ box: su.box, typeId: 'suite', label: `Suite ${k + 1}${level === 'upper' ? ' (upper)' : ''}`, carpet: su.carpet }))];
+    const flats = [...others, ...suites.map((su, k) => ({ box: su.box, typeId: 'suite', label: `Suite ${k + 1}${level === 'upper' ? ' (upper)' : ''}`, carpet: su.carpet, open: outsideWalls(su.box, p.length) }))];
     const carpet = others.reduce((s, f) => s + f.carpet, 0) + suites.reduce((s, su) => s + su.carpet / 2, 0);
     return { ...p, flats, carpet, efficiency: r2(carpet / SQFT_PER_M2 / p.area) };
   };

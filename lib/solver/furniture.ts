@@ -1,4 +1,4 @@
-import { WALL, type Door, type FloorPlan, type Furniture, type FurnitureKind, type OpenSpace, type PlacedRoom, type Rect, type Window } from '../schema';
+import { WALL, type Door, type FloorPlan, type Furniture, type FurnitureKind, type OpenSpace, type PlacedRoom, type Rect, type Side, type Window } from '../schema';
 import { overlaps } from './geometry';
 import { CATALOG, type CatalogItem } from '../catalog/items';
 
@@ -57,12 +57,13 @@ const WINDOW_RULES: Partial<Record<PlacedRoom['type'], { width: number; kind: Wi
   pooja: { width: 2, kind: 'window' },
 };
 
-export function computeWindows(floor: FloorPlan, building: Rect): Window[] {
+/** Windows on the outside walls. `lit` lists the sides that have light; the others face a neighbour or a corridor. */
+export function computeWindows(floor: FloorPlan, building: Rect, lit: Side[] = ['N', 'E', 'S', 'W']): Window[] {
   const out: Window[] = [];
   for (const r of floor.rooms) {
     const rule = WINDOW_RULES[r.type];
     if (!rule) continue;
-    const sides = externalSides(r, building);
+    const sides = externalSides(r, building).filter((x) => lit.includes(x));
     if (!sides.length) continue;
     // Longest external wall first; living rooms and master bedrooms get a second window on a big second wall.
     const lenOf = (s: WallSide) => (s === 'N' || s === 'S' ? r.w : r.h);
@@ -299,48 +300,100 @@ function furnishDining(ctx: Ctx) {
   }
 }
 
+/** Stretches of a wall where a unit of this depth stands clear of doors and of what is already placed, longest first. */
+function clearRuns(ctx: Ctx, side: WallSide, depth: number): { from: number; len: number }[] {
+  const L = wallLen(ctx.inner, side);
+  const step = 0.25;
+  const out: { from: number; len: number }[] = [];
+  let from: number | null = null;
+  for (let t = 0; t < L - E; t += step) {
+    const len = Math.min(step, L - t);
+    if (free(ctx, boxOnWall(ctx.inner, side, len, depth, t))) from ??= t;
+    else if (from !== null) {
+      out.push({ from, len: t - from });
+      from = null;
+    }
+  }
+  if (from !== null) out.push({ from, len: L - from });
+  return out.sort((a, b) => b.len - a.len);
+}
+
+/**
+ * A working kitchen: sink (under the window where there is one), cooker and counter, then a fridge.
+ * Sink and cooker share one run if a wall is long enough, else they stand on two walls.
+ */
 function furnishKitchen(ctx: Ctx) {
   const { inner } = ctx;
   const d = 2; // counter depth
-  // L-shaped platform: main run on a wall without a door (prefer the window wall for the sink), return leg on a neighbour.
-  const walls = wallsBy(ctx).filter((s) => wallLen(inner, s) >= 5);
-  const main = walls.find((s) => ctx.windowSides.has(s) && !ctx.doorSides.has(s)) ?? walls[0];
-  if (!main) return;
-  const run = placeOnWall(ctx, 'counter', main, wallLen(inner, main), d, 'center') ?? placeOnWall(ctx, 'counter', main, wallLen(inner, main) - 3, d, 'start');
-  if (!run) return;
-  const horiz = main === 'N' || main === 'S';
-  // Sink in front of the window (or centre), hob 2' away on the same run.
-  const win = ctx.windows.find((w) => (horiz ? w.orientation === 'h' : w.orientation === 'v') && Math.abs((horiz ? w.y : w.x) - (horiz ? (main === 'N' ? ctx.room.y : ctx.room.y + ctx.room.h) : main === 'W' ? ctx.room.x : ctx.room.x + ctx.room.w)) < E);
-  const runStart = horiz ? run.x : run.y;
-  const runLen = horiz ? run.w : run.h;
-  if (runLen < 3.4) return; // too short for a sink
-  const sinkLen = 3;
-  let sinkAt = win ? (horiz ? win.x : win.y) - sinkLen / 2 : runStart + runLen * 0.3 - sinkLen / 2;
-  sinkAt = Math.min(Math.max(sinkAt, runStart + 0.2), runStart + runLen - sinkLen - 0.2);
-  const sink: Rect = horiz ? { x: sinkAt, y: run.y, w: sinkLen, h: d } : { x: run.x, y: sinkAt, w: d, h: sinkLen };
-  ctx.placed.push({ kind: 'sink_kitchen', ...sink, rot: ROT[main], roomId: ctx.room.id });
-  const hobLen = 2.5;
-  const after = sinkAt + sinkLen + 1.5;
-  const before = sinkAt - 1.5 - hobLen;
-  const hobAt = after + hobLen <= runStart + runLen - 0.2 ? after : before >= runStart + 0.2 ? before : null;
-  if (hobAt !== null) {
-    const hob: Rect = horiz ? { x: hobAt, y: run.y, w: hobLen, h: d } : { x: run.x, y: hobAt, w: d, h: hobLen };
-    ctx.placed.push({ kind: 'hob', ...hob, rot: ROT[main], roomId: ctx.room.id });
+  const SINK = 2.5;
+  const HOB = 2.5;
+  const GAP = 1; // worktop between sink and cooker
+  const END = 0.2;
+  const both = SINK + GAP + HOB + 2 * END;
+  const on = (side: WallSide, len: number, at: number) => boxOnWall(inner, side, len, d, at);
+  const put = (kind: FurnitureKind, side: WallSide, len: number, at: number) => ctx.placed.push({ kind, ...on(side, len, at), rot: ROT[side], roomId: ctx.room.id });
+  const best = (min: number) => ALL.map((side) => ({ side, run: clearRuns(ctx, side, d)[0] })).filter((r) => r.run && r.run.len >= min);
+  const start = ctx.placed.length;
+  // Where a window's centre falls along its wall, from the wall's start.
+  const windowAt = (side: WallSide) => {
+    const w = ctx.windows.find((x) => sideOf(ctx.room, x) === side);
+    return w ? (side === 'N' || side === 'S' ? w.x - inner.x : w.y - inner.y) : null;
+  };
+
+  const singles = best(both).sort((a, b) => Number(ctx.windowSides.has(b.side)) - Number(ctx.windowSides.has(a.side)) || b.run.len - a.run.len);
+  if (singles.length) {
+    const { side, run } = singles[0];
+    put('counter', side, run.len, run.from);
+    const lo = run.from + END;
+    const hi = run.from + run.len - END;
+    const win = windowAt(side);
+    let sink = Math.min(Math.max((win ?? lo + run.len * 0.3) - SINK / 2, lo), hi - SINK);
+    // The cooker goes on whichever side of the sink has more worktop; a sink in the middle of a short run moves over.
+    if (hi - (sink + SINK) < GAP + HOB && sink - lo < GAP + HOB) sink = sink + SINK / 2 < (lo + hi) / 2 ? lo : hi - SINK;
+    const right = hi - (sink + SINK);
+    const left = sink - lo;
+    const gap = Math.min(1.5, Math.max(left, right) - HOB);
+    put('sink_kitchen', side, SINK, sink);
+    put('hob', side, HOB, right >= left ? sink + SINK + gap : sink - gap - HOB);
+  } else {
+    // Two walls: the sink on one (its window wall first), the cooker on another.
+    const firsts = best(SINK + 2 * END).sort((a, b) => Number(ctx.windowSides.has(b.side)) - Number(ctx.windowSides.has(a.side)) || b.run.len - a.run.len);
+    for (const a of firsts) {
+      ctx.placed.length = start;
+      put('counter', a.side, a.run.len, a.run.from);
+      // Facing counters need 3 ft to stand between them.
+      const second = best(HOB + 2 * END)
+        .filter((b) => b.side !== a.side && (b.side !== OPP[a.side] || wallLen(inner, a.side === 'N' || a.side === 'S' ? 'E' : 'N') >= 2 * d + 3))
+        .sort((x, y) => y.run.len - x.run.len)[0];
+      if (!second) continue;
+      const win = windowAt(a.side) ?? a.run.from + a.run.len / 2;
+      put('sink_kitchen', a.side, SINK, Math.min(Math.max(win - SINK / 2, a.run.from + END), a.run.from + a.run.len - SINK - END));
+      const len = Math.min(second.run.len, 6);
+      put('counter', second.side, len, second.run.from);
+      put('hob', second.side, HOB, second.run.from + (len - HOB) / 2);
+      break;
+    }
+    if (!ctx.placed.some((p) => p.kind === 'hob')) {
+      ctx.placed.length = start;
+      return;
+    }
   }
-  // Return leg of the L on a side wall, then the fridge at its end.
-  for (const side of (horiz ? ['W', 'E'] : ['N', 'S']) as WallSide[]) {
-    if (ctx.doorSides.has(side)) continue;
-    const L = wallLen(inner, side) - d - 0.2;
-    if (L < 3) continue;
-    const prefer = (main === 'N' || main === 'W') ? 'start' : 'end';
-    const legLen = Math.min(L, 6);
-    const off = prefer === 'start' ? d : wallLen(inner, side) - d - legLen;
-    const box = boxOnWall(inner, side, legLen, d, off);
-    if (placeFree(ctx, 'counter', box, ROT[side])) break;
+  // Fridge first, so a longer counter never takes its place; then a second counter on a free wall.
+  const byDoor = [...ALL].sort((a, b) => Number(ctx.doorSides.has(b)) - Number(ctx.doorSides.has(a)));
+  for (const side of byDoor) if (placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'end') || placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'start')) break;
+  if (ctx.placed.filter((p) => p.kind === 'counter').length < 2) {
+    const main = ctx.placed[start];
+    const side = ALL.find((s) => ROT[s] === main.rot)!;
+    const leg = best(3)
+      .filter((r) => r.side !== side && r.side !== OPP[side] && !ctx.doorSides.has(r.side))
+      .sort((a, b) => b.run.len - a.run.len)[0];
+    if (leg) {
+      const len = Math.min(leg.run.len, 6);
+      // Start at the corner with the main run.
+      const atStart = side === 'N' || side === 'W';
+      put('counter', leg.side, len, atStart ? leg.run.from : leg.run.from + leg.run.len - len);
+    }
   }
-  // Fridge: a free 2.5' square against any wall, near the door side.
-  for (const side of [...ALL].sort((a, b) => Number(ctx.doorSides.has(b)) - Number(ctx.doorSides.has(a))))
-    if (placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'end') || placeOnWall(ctx, 'fridge', side, 2.5, 2.5, 'start')) break;
 }
 
 function furnishBath(ctx: Ctx) {
