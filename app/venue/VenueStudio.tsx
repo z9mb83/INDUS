@@ -11,7 +11,7 @@ import TurnView from '../components/venue/TurnView';
 import PlanCanvas from '../components/PlanCanvas';
 import { planVenue } from '@/lib/venue/furnish';
 import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjust, readBrief } from '@/lib/venue/adjust';
-import { explainVenue, venueProblems } from '@/lib/venue/explain';
+import { explainVenue, gaveUpText, venueProblems } from '@/lib/venue/explain';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
 import { cleanName, type RecentRow } from '@/lib/recents';
@@ -50,12 +50,13 @@ export default function VenueStudio() {
   const read = useMemo(() => readBrief(brief), [brief]);
   const venue = useMemo(() => (planned ? planVenue(read.brief) : null), [read, planned]);
   const pr = useMemo(() => venue?.program ?? planProgram(read.brief), [venue, read]);
-  const explanation = useMemo(() => (venue ? explainVenue(read.brief, venue, read.changes) : null), [venue, read]);
+  const explanation = useMemo(() => (venue ? explainVenue(venue.brief, venue, read.changes) : null), [venue, read]);
   const layout = venue?.layout ?? null;
   const furnished = venue?.furnished ?? null;
   const checks = layout ? [...layout.checks, ...(furnished?.checks ?? [])] : [];
   // Problems stay beside the plan; everything else waits in More info.
   const problems = useMemo(() => (venue ? venueProblems(venue) : []), [venue]);
+  const gaveUp = useMemo(() => (venue ? gaveUpText(venue) : null), [venue]);
   const warnings = problems.filter((x) => !checks.some((c) => !c.ok && c.label === x.label));
   const [showFlow, setShowFlow] = useState(true);
   const [showItems, setShowItems] = useState(true);
@@ -383,6 +384,7 @@ export default function VenueStudio() {
                       )}
                     </div>
                   )}
+                  {gaveUp && <p className="mt-3 text-sm text-ink-2">{gaveUp} A bigger space keeps more.</p>}
                   {problems.length > 0 && (
                     <div role="status" className="mt-3 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-ink-2">
                       {problems.slice(0, 2).map((x) => (
@@ -405,7 +407,7 @@ export default function VenueStudio() {
                     {info === 'overview' && explanation && (
                       <>
                         <h3 className="kicker">Your brief</h3>
-                        <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{briefSummary(brief, pr)}</p>
+                        <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{briefSummary(venue?.brief ?? brief, pr)}</p>
                         <h3 className="kicker mt-5">What INDUS planned</h3>
                         <p className="mb-5 mt-1.5 text-sm leading-relaxed text-ink-2">{explanation.summary}</p>
                         {explanation.tradeoffs.length > 0 && (

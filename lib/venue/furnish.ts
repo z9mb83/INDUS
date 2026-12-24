@@ -1,5 +1,7 @@
+import { COMPACT_STEPS, FEW_SEATS, seatGoal, seatsGuests, sizeFor, type CompactStep } from './compact';
 import type { Rect } from '../schema';
 import { EQUIPMENT_BY_ID } from './equipment';
+import { NOUN } from './explain';
 import { layoutVenue, type FlowCheck, type VenueLayout, type VenueZone } from './layout';
 import { BAY, BIKE, inPlacementOrder, isDrawn, LINE_ZONES, parkingPlan, planProgram, zoneFor, type Program } from './program';
 import type { VenueBrief, ZoneType } from './types';
@@ -138,14 +140,18 @@ const MODULE: Record<string, Module> = {
   ledge: { ref: 'counter-ledge', seats: 4, w: 6, d: 4.5, wall: true },
 };
 
-/** Chairs round a table top: along its two long sides, split as evenly as the seats allow (a wheelchair place leaves a gap). 1.3 ft chairs. */
+const BENCH = 1.3;
+const isBooth = (ref: string) => ref.startsWith('booth');
+
+/** Chairs round a table top: along its two long sides, split as evenly as the seats allow (a wheelchair place leaves a gap). 1.3 ft chairs. A booth has a bench down each side instead. */
 export function chairRects(it: PlacedItem): Rect[] {
   const t = it.top;
   if (!t) return [];
   const n = it.seats ?? 0;
   const alongX = t.w >= t.h;
   const len = alongX ? t.w : t.h;
-  const c = 1.3;
+  const c = BENCH;
+  if (isBooth(it.ref)) return alongX ? [{ ...t, y: t.y - c, h: c }, { ...t, y: t.y + t.h, h: c }] : [{ ...t, x: t.x - c, w: c }, { ...t, x: t.x + t.w, w: c }];
   const out: Rect[] = [];
   [Math.ceil(n / 2), Math.floor(n / 2)].forEach((k, side) => {
     for (let i = 0; i < k; i++) {
@@ -379,7 +385,9 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
         const vertical = e === 'left' || e === 'right';
         const tw = vertical ? x.d : x.w;
         const th = vertical ? x.w : x.d;
-        const top: Rect = { x: mod.x + (mod.w - tw) / 2, y: mod.y + (mod.h - th) / 2, w: tw, h: th };
+        const whole: Rect = { x: mod.x + (mod.w - tw) / 2, y: mod.y + (mod.h - th) / 2, w: tw, h: th };
+        // A booth's size includes its benches; its table is what they leave.
+        const top: Rect = !isBooth(m.ref) ? whole : tw >= th ? { ...whole, y: whole.y + BENCH, h: th - 2 * BENCH } : { ...whole, x: whole.x + BENCH, w: tw - 2 * BENCH };
         items.push({ id: uid(m.ref), ref: m.ref, name: m.accessible ? 'Accessible table (wheelchair place)' : x.name, kind: 'table', zone: 'dining', ...r1(mod), seats: m.seats, top: r1(top), accessible: m.accessible, ...(s.floor ? { floor: 1 as const } : {}) });
         placedRows.push({ item: items[items.length - 1], row, shelf: s, edge: e, len, wall: !!m.wall });
         placedSeats += m.seats;
@@ -586,9 +594,72 @@ export function furnishVenue(b: VenueBrief, L: VenueLayout, pr: Program = planPr
 }
 
 export interface VenuePlan {
+  /** The brief as planned: the user's, with whatever a small space made it give up. */
+  brief: VenueBrief;
+  /** What was given up to keep a dining room, in words. */
+  gaveUp: string[];
   program: Program;
   layout: VenueLayout;
   furnished: Furnished;
+}
+
+/**
+ * A venue for a brief. When the space is too small to seat a sensible number of guests with everything
+ * asked, it gives up the easiest things first (compact.ts), only as many as it takes, and lists them.
+ */
+export function planVenue(b: VenueBrief): VenuePlan {
+  const full = planAsAsked(b);
+  const goal = seatGoal(b);
+  if (!seatsGuests(b) || full.program.seats >= goal) return full;
+
+  const take = (steps: CompactStep[]): VenuePlan => {
+    let brief = b;
+    const said = new Map<string, string>();
+    for (const s of steps) {
+      const next = s.take(brief);
+      if (!next) continue;
+      said.set(s.about ?? s.id, s.says(brief, b)); // a second cut to the same thing replaces the first
+      brief = next;
+    }
+    return { ...planAsAsked(brief, steps.some((s) => s.mergeRooms)), gaveUp: [...said.values()] };
+  };
+  // Seats up to the goal come first, then a plan with nothing failing.
+  const faults = (p: VenuePlan) => p.furnished.unplaced.length + [...p.layout.checks, ...p.furnished.checks].filter((c) => !c.ok && c.id !== 'seat_target' && c.id !== 'parking').length;
+  const better = (p: VenuePlan, q: VenuePlan) => Math.min(p.program.seats, goal) - Math.min(q.program.seats, goal) || faults(q) - faults(p);
+  let best = full;
+  let steps: CompactStep[] = [];
+  for (let n = 1; n <= COMPACT_STEPS.length; n++) {
+    if (best.program.seats >= (COMPACT_STEPS[n - 1].parking ? goal * 0.6 : goal) && !faults(best)) break;
+    if (COMPACT_STEPS[n - 1].parking && best.program.seats >= goal * 0.6) break;
+    const p = take(COMPACT_STEPS.slice(0, n));
+    if (better(p, best) > 0) ((best = p), (steps = COMPACT_STEPS.slice(0, n)));
+  }
+  // Put back whatever turned out not to matter, the hardest to lose first.
+  for (const s of [...steps].reverse()) {
+    const without = steps.filter((x) => x !== s);
+    const p = take(without);
+    if (better(p, best) >= 0) ((best = p), (steps = without));
+  }
+
+  // With no dining room to save, plan it as asked and say so.
+  if (best.program.seats === 0) best = full;
+
+  const { seats, warnings } = best.program;
+  if (seats < Math.min(FEW_SEATS, goal)) {
+    const hold = Math.min(b.seating.seats ?? 20, 20);
+    const tight = (x: VenueBrief) => COMPACT_STEPS.reduce((y, s) => s.take(y) ?? y, x);
+    const size = sizeFor(
+      b,
+      hold,
+      (x) => planProgram(tight(x), { mergeRooms: true }).seats,
+      (x) => planAsAsked(tight(x), true).program.seats,
+    );
+    best.program.warnings = [
+      `This space is too small for a ${NOUN[b.concept.venue]}: ${seats === 0 ? 'no seats fit' : seats === 1 ? 'only 1 seat fits' : `only ${seats} seats fit`} beside the kitchen. ${size ? `About ${size.width} × ${size.depth} ft would hold ${hold}. ` : ''}In this space, ${b.concept.cuisines.length > 1 ? 'choose fewer cuisines, or ' : ''}plan it as a delivery kitchen.`,
+      ...warnings.filter((w) => !/seats asked/.test(w)),
+    ];
+  }
+  return best;
 }
 
 /**
@@ -596,14 +667,14 @@ export interface VenuePlan {
  * table sizes than the program assumed, the program is planned again for the seats that fit, so the
  * money, the washrooms and the drawing all agree (the warnings say how many were asked).
  */
-export function planVenue(b: VenueBrief): VenuePlan {
+function planAsAsked(b: VenueBrief, mergeRooms = false): VenuePlan {
   const cache = new Map<number, VenuePlan>();
   const run = (cap?: number): VenuePlan => {
     const key = cap ?? -1;
     if (!cache.has(key)) {
-      const program = planProgram(b, cap === undefined ? {} : { seatsCap: cap });
+      const program = planProgram(b, { seatsCap: cap, mergeRooms });
       const layout = layoutVenue(b, program);
-      cache.set(key, { program, layout, furnished: furnishVenue(b, layout, program) });
+      cache.set(key, { brief: b, gaveUp: [], program, layout, furnished: furnishVenue(b, layout, program) });
     }
     return cache.get(key)!;
   };
@@ -617,15 +688,17 @@ export function planVenue(b: VenueBrief): VenuePlan {
     if (ok(first)) return first;
     let hi = first.furnished.seats.target;
     let best: VenuePlan | null = null;
-    let cap = Math.min(hi - 1, first.furnished.seats.placed);
-    for (let k = 0; k < 8 && cap > 0; k++) {
+    // A layout that seats nobody says little about fewer seats: step down from the target instead.
+    const lower = (n: number, placed: number) => Math.min(n - 1, placed || Infinity, Math.floor(n * 0.85));
+    let cap = first.furnished.seats.placed ? Math.min(hi - 1, first.furnished.seats.placed) : lower(hi, 0);
+    for (let k = 0; k < 12 && cap > 0; k++) {
       const p = run(cap);
       if (ok(p)) {
         best = p;
         break;
       }
       hi = cap;
-      cap = Math.min(cap - 1, p.furnished.seats.placed, Math.floor(cap * 0.85));
+      cap = lower(cap, p.furnished.seats.placed);
     }
     if (!best) return null;
     let lo = best.program.seats;
@@ -639,4 +712,10 @@ export function planVenue(b: VenueBrief): VenuePlan {
   };
   // Prefer a plan where all the equipment fits and the flow rules hold too; if none does (a kitchen too big for the space), seats alone.
   return search((p) => seated(p) && fits(p)) ?? search(seated) ?? run(0);
+}
+
+/** The numbers to show while the brief is being answered: the quick program, or the real plan's when a small space will change it. */
+export function programFor(b: VenueBrief): Program {
+  const quick = planProgram(b);
+  return seatsGuests(b) && quick.seats < seatGoal(b) ? planVenue(b).program : quick;
 }

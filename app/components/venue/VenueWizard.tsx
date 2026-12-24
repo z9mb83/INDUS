@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, useDeferredValue } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, RotateCcw, Sparkles } from 'lucide-react';
 import { Choice, Field } from '../project/ProjectWizard';
-import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
+import { programFor } from '@/lib/venue/furnish';
+import { briefSummary, lakh } from '@/lib/venue/program';
 import { CUISINES, CUISINE_LABEL, VENUE_TYPES, VENUES, defaultBrief, type VenueBrief, type VenueType } from '@/lib/venue/types';
 
 const STEPS = ['Site', 'Concept', 'Seating', 'Kitchen', 'Guests & parking', 'Money', 'Rules & anything specific'];
@@ -85,7 +86,9 @@ export function withVenue(b: VenueBrief, venue: VenueType): VenueBrief {
 export default function VenueWizard({ value, onChange, onGenerate, onCancel, editing = false, footer }: { value: VenueBrief; onChange: (b: VenueBrief) => void; onGenerate: () => void; onCancel?: () => void; editing?: boolean; footer?: ReactNode }) {
   const [step, setStep] = useState(0);
   const b = value;
-  const pr = useMemo(() => planProgram(b), [b]);
+  // Follows a moment behind, so typing stays quick.
+  const later = useDeferredValue(b);
+  const pr = useMemo(() => programFor(later), [later]);
   const last = step === STEPS.length - 1;
   const set = <K extends keyof VenueBrief>(k: K, patch: Partial<VenueBrief[K]>) => onChange({ ...b, [k]: { ...(b[k] as object), ...patch } });
   const site = b.site;

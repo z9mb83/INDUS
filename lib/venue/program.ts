@@ -256,9 +256,10 @@ export function parkingPlan(len: number, cars: number, bikes: number, roadside: 
 
 /**
  * Work out the space program and the money for a brief. `seatsCap` is what the seating agent found
- * really fits at table sizes (see `planVenue`); the program then plans for that many.
+ * really fits at table sizes (see `planVenue`); the program then plans for that many. `mergeRooms` puts
+ * the office in the staff room, for small spaces (see compact.ts).
  */
-export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Program {
+export function planProgram(b: VenueBrief, opts: { seatsCap?: number; mergeRooms?: boolean } = {}): Program {
   const v = VENUES[b.concept.venue];
   const warnings: string[] = [];
   const dines = v.sqftPerSeat[0] > 0 && b.concept.service !== 'delivery';
@@ -325,7 +326,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
       { zone: 'staff_toilet', sqft: 30 * w.staff },
       { zone: 'electrical', sqft: 30 },
     ];
-    if (b.concept.venue !== 'cafe') z.push({ zone: 'office', sqft: 50 });
+    if (b.concept.venue !== 'cafe' && !opts.mergeRooms) z.push({ zone: 'office', sqft: 50 });
     if (b.kitchen.garbageRoom) z.push({ zone: 'garbage', sqft: 40 });
     if (b.kitchen.gas === 'lpg') z.push({ zone: 'gas_bank', sqft: 30 });
     if (b.kitchen.delivery) z.push({ zone: 'rider_waiting', sqft: 40 });
@@ -393,7 +394,7 @@ export function planProgram(b: VenueBrief, opts: { seatsCap?: number } = {}): Pr
   const capped = opts.seatsCap !== undefined && opts.seatsCap < seatsFit;
   if (capped) seatsFit = Math.max(0, opts.seatsCap!);
   const asked = b.seating.seats;
-  if (dines && asked !== null && asked > seatsFit) warnings.push(`${asked} seats asked, but ${capped ? '' : 'about '}${seatsFit} fit ${capped ? 'at real table sizes in the dining room this kitchen and these rooms leave' : 'with this kitchen, these rooms and their parking'}. The plan shows ${seatsFit} unless the space grows.`);
+  if (dines && asked !== null && asked > seatsFit) warnings.push(`${asked} seats asked, but ${capped ? '' : 'about '}${seatsFit} fit ${capped ? 'at real table sizes in the dining room this kitchen and these rooms leave' : inBuilding ? 'with this kitchen and these rooms' : 'with this kitchen, these rooms and their parking'}. The plan shows ${seatsFit} unless the space grows.`);
   const seatsPlanned = dines ? Math.min(asked ?? seatsFit, seatsFit) : 0;
 
   // Parking for the seats planned.
