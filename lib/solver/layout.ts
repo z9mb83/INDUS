@@ -138,13 +138,20 @@ function place(spec: RoomSpec, r: Rect, building: Rect, idSuffix = ''): PlacedRo
   };
 }
 
+/** Room positions worked out beforehand, to be scored next to the ones the search comes up with. */
+export interface Arrangement {
+  name: string;
+  constraints: Constraints; // with exactly the rooms that are placed
+  rects: Map<string, Rect>; // by room id; the staircase keeps its place on every floor
+}
+
 interface Candidate {
   layout: Layout;
   rank: number;
   signature: string;
 }
 
-function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candidate {
+function buildCandidate(c: Constraints, seed: number, strategy: Strategy, given?: Arrangement): Candidate {
   const site = computeSite(c);
   const building = site.building;
   const lit = litSides(c, building);
@@ -172,7 +179,14 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
         code: 'over-capacity',
         message: `${floorsCount > 1 ? (level === 0 ? 'Ground floor: ' : `Floor ${level}: `) : ''}these rooms need at least ${Math.round(needed)} sq ft but the buildable footprint is ${Math.round(available)} sq ft, so some rooms come out undersized. Add a floor or ask for fewer rooms.`,
       });
-    if (level === 0 || !stairRect) {
+    if (given) {
+      for (const s of specs) {
+        const r = given.rects.get(s.id);
+        if (r) rooms.push(place(s, r, building));
+      }
+      stairSpec ??= specs.find((s) => s.type === 'staircase');
+      if (level > 0 && stairSpec) rooms.push(place(stairSpec, given.rects.get(stairSpec.id)!, building, `@${level}`));
+    } else if (level === 0 || !stairRect) {
       // Half the candidates pull the living room toward the road (entrance), half trust Vastu alone.
       const entryPull = seed % 2 === 0 ? 0.6 : 0.25;
       const items = toItems(specs, c.required, rng, jitter, c.plot.roadSide, entryPull);
@@ -265,7 +279,7 @@ function buildCandidate(c: Constraints, seed: number, strategy: Strategy): Candi
   const layout: Layout = {
     id: `L${seed}`,
     name: '',
-    strategy: STRATEGIES.find((s) => s.key === strategy)!.name,
+    strategy: given?.name ?? STRATEGIES.find((s) => s.key === strategy)!.name,
     plot: c.plot,
     setbacks: c.setbacks,
     building: { x: round(building.x), y: round(building.y), w: round(building.w), h: round(building.h) },
@@ -330,17 +344,18 @@ function dedupeIssues(issues: Issue[]): Issue[] {
  * Generate many candidate layouts (3 slicing strategies x random jitter on the
  * desired positions), score them, and return the best distinct `count`.
  */
-export function solve(c: Constraints, count = 3, candidates = 300, watch?: Watch): Layout[] {
+export function solve(c: Constraints, count = 3, candidates = 300, watch?: Watch, given: Arrangement[] = []): Layout[] {
   const all: Candidate[] = [];
-  for (let seed = 0; seed < candidates; seed++) {
-    const strategy = STRATEGIES[seed % STRATEGIES.length].key;
-    const cand = buildCandidate(c, seed, strategy);
+  for (let seed = 0; seed < given.length + candidates; seed++) {
+    const g = given[seed];
+    const strategy = STRATEGIES[(seed - (g ? 0 : given.length)) % STRATEGIES.length].key;
+    const cand = g ? buildCandidate(g.constraints, seed, strategy, g) : buildCandidate(c, seed - given.length, strategy);
     all.push(cand);
     if (watch) {
       const l = cand.layout;
       const why = [...new Set(l.issues.filter((i) => i.severity === 'error' || i.code === 'unreachable' || i.code.startsWith('adjacency')).map((i) => ISSUE_WORDS[i.code] ?? i.code.replace(/-/g, ' ')))];
       watch.tried(
-        `${STRATEGIES[seed % STRATEGIES.length].name} #${seed + 1}`,
+        `${cand.layout.strategy} #${seed + 1}`,
         l.floors[0].rooms.filter((r) => !/^(duct|lobby|terrace)-/.test(r.id)).map((r) => ({ k: `room:${r.type}`, x: r.x, y: r.y, w: r.w, h: r.h })),
         l.scores.overall,
         cand.rank,

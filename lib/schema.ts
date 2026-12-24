@@ -90,6 +90,7 @@ export const RoomSpec = z.object({
   pinned: z.boolean().optional(), // direction was asked for by the user (beats default zoning)
   parent: z.string().optional(), // e.g. attached bath -> bedroom id
   floor: z.number().int().min(0).max(3).default(0), // 0 = ground floor
+  dim: z.boolean().optional(), // wants no daylight, e.g. a home theatre
 });
 export type RoomSpec = z.infer<typeof RoomSpec>;
 

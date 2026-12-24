@@ -226,8 +226,8 @@ export function computeDoors(
     }
   }
   // The same for the kitchen, a passage or a pooja: none should be reached only by crossing a bedroom.
-  // (Baths are left out: an attached bath is meant to be entered from its bedroom.)
-  const crossesBedroom = (r: PlacedRoom) => (BED.has(r.type) ? ![...(edges.get(r.id) ?? [])].some((n) => open.has(n)) : !['bathroom', 'toilet'].includes(r.type) && !open.has(r.id));
+  // (Baths and dressing rooms are left out: they are meant to be entered from their bedroom.)
+  const crossesBedroom = (r: PlacedRoom) => (BED.has(r.type) ? ![...(edges.get(r.id) ?? [])].some((n) => open.has(n)) : !['bathroom', 'toilet'].includes(r.type) && !parents.get(baseId(r.id)) && !open.has(r.id));
   const through = entry ? rooms.filter((r) => !unreachable.includes(r.id) && crossesBedroom(r)) : [];
   if (through.length)
     issues.push({

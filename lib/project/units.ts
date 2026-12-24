@@ -2,6 +2,7 @@ import type { RoomRequest } from '../schema';
 import type { Watch } from '../search';
 import { requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
+import { suiteArrangements } from './suite';
 import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type UnitPlan } from './types';
 
 /**
@@ -34,7 +35,7 @@ function flatRooms(bhk: number): RoomRequest[] {
   return rooms;
 }
 
-function suiteRooms(bhk: number): RoomRequest[] {
+export function suiteRooms(bhk: number): RoomRequest[] {
   const rooms: RoomRequest[] = [
     { type: 'living', size: 'large' },
     { type: 'dining', size: 'medium' },
@@ -48,7 +49,7 @@ function suiteRooms(bhk: number): RoomRequest[] {
   return rooms;
 }
 
-interface Job {
+export interface Job {
   key: string;
   label: string;
   carpet: number;
@@ -108,7 +109,10 @@ export function planUnit(job: Job, candidates = 120, watch?: Watch): UnitPlan {
     vastu: 'off',
     wishes: [],
   });
-  const [plan] = solve({ ...c, openSides: job.open }, 1, candidates, watch);
+  const cons = { ...c, openSides: job.open };
+  // Suites have a planned scheme of their own; a few free candidates stay in the running for odd shapes.
+  const given = job.levels > 1 ? suiteArrangements(cons) : [];
+  const [plan] = solve(cons, 1, given.length ? 40 : candidates, watch, given);
   return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, open: job.open, plan: { ...plan, site: [] } };
 }
 

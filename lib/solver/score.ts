@@ -120,6 +120,7 @@ export function evaluate(
     const lit = new Set(f.windows.map((w) => w.roomId));
     const airless: PlacedRoom[] = [];
     for (const r of f.rooms) {
+      if (specs.get(r.id)?.dim) continue;
       const living = NEEDS_DAYLIGHT.has(r.type);
       if (['bathroom', 'toilet'].includes(r.type)) {
         if (!lit.has(r.id) && !f.rooms.some((d) => d.id.startsWith('duct-') && sharedWall(d, r))) airless.push(r);
