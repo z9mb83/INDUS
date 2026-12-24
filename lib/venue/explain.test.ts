@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explainVenue } from './explain';
+import { explainVenue, venueProblems } from './explain';
 import { planVenue } from './furnish';
 import { defaultBrief } from './types';
 
@@ -28,5 +28,16 @@ describe('the explainer', () => {
   it('explains a delivery kitchen without seats', () => {
     const b = defaultBrief('cloud_kitchen');
     expect(explainVenue(b, planVenue(b)).summary).toContain('pickup counter');
+  });
+
+  it('lists every failed check and warning as a problem, and nothing when all is well', () => {
+    expect(venueProblems(planVenue(defaultBrief('casual_dining')))).toEqual([]);
+    const b = structuredClone(defaultBrief('cafe'));
+    b.seating.seats = 120;
+    const p = planVenue(b);
+    const found = venueProblems(p);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.some((x) => /seat/i.test(x.label + x.detail))).toBe(true);
+    for (const c of [...p.layout.checks, ...p.furnished.checks].filter((x) => !x.ok)) expect(found.some((x) => x.label === c.label)).toBe(true);
   });
 });

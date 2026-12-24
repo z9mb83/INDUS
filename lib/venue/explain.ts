@@ -69,3 +69,24 @@ export function explainVenue(b: VenueBrief, plan: VenuePlan, notes: string[] = [
 
   return { summary: s.join(' '), tradeoffs: t, risks: r };
 }
+
+export interface VenueProblem {
+  label: string;
+  detail: string;
+}
+
+/** What is wrong with this plan: every failed check, then any warning a failed check does not already cover. Shown beside the drawing, never only inside "More info". */
+export function venueProblems(plan: VenuePlan): VenueProblem[] {
+  const failed = [...plan.layout.checks, ...plan.furnished.checks].filter((c) => !c.ok);
+  const has = (id: string) => failed.some((c) => c.id === id);
+  const out: VenueProblem[] = failed.map((c) => ({ label: c.label, detail: c.detail }));
+  for (const w of plan.program.warnings) {
+    // A choice, explained with the trade-offs.
+    if (/without a lift/i.test(w)) continue;
+    if (/seats asked/i.test(w) && has('seat_target')) continue;
+    if (/car space|parking/i.test(w) && has('parking')) continue;
+    const at = w.search(/[:.] /);
+    out.push(at > 0 && at < 120 ? { label: w.slice(0, at), detail: w.slice(at + 2) } : { label: w.replace(/\.$/, ''), detail: '' });
+  }
+  return out;
+}
