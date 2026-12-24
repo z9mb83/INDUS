@@ -1,5 +1,6 @@
 import { WALL, type Furniture, type Layout, type RoomType } from '@/lib/schema';
 import { CATALOG_BY_ID, type Shape } from '@/lib/catalog/items';
+import { interior } from '@/lib/solver/furniture';
 import type { Block, Rect } from './engine';
 
 /**
@@ -82,6 +83,23 @@ export const STOREY = 10;
 const SLAB = 0.7;
 const SLAB_C: Colors = ['#cdbda8', '#bba98f', '#ddd0bd'];
 
+const STEP: Colors = ['#a58a6c', '#927858', '#ecdcc2'];
+
+/** The two flights and the landing of a stair, as on the plan (StairSymbol): up the first, back along the second. */
+function stairParts(room: Rect, building: Rect) {
+  const r = interior(room, building);
+  const horiz = r.w >= r.h;
+  const L = horiz ? r.w : r.h;
+  const S = horiz ? r.h : r.w;
+  const landing = Math.min(S / 2 + 0.2, L * 0.35);
+  const flight = L - landing;
+  const n = Math.max(3, Math.floor(flight / 0.85));
+  const tread = flight / n;
+  const at = (a: number, len: number, c: number, wide: number): Rect => (horiz ? { x: r.x + a, y: r.y + c, w: len, h: wide } : { x: r.x + c, y: r.y + a, w: wide, h: len });
+  const steps = (c: number) => Array.from({ length: n }, (_, i) => at(i * tread, tread, c, S / 2 - 0.1));
+  return { n, first: steps(0), second: steps(S / 2 + 0.1).reverse(), landing: at(flight, landing, 0, S) };
+}
+
 /** Plan feet to drawing units: x' = ox + x * sx, y' = oy + y * sy, heights * sz. */
 export interface Place {
   ox: number;
@@ -108,8 +126,9 @@ export interface HomeScene {
  * @param site include the car, trees and shrubs outside the house
  * @param lift height of this floor above the ground, ft: an upper floor standing on the storeys below
  * @param furniture leave out to see the rooms empty
+ * @param stairs whether the stair goes on up from this floor, or only down
  */
-export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4.5, t0 = 0, site = true, key = 'h', lift = 0, furniture = true }: { place?: Place; wallH?: number; t0?: number; site?: boolean; key?: string; lift?: number; furniture?: boolean } = {}): HomeScene {
+export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4.5, t0 = 0, site = true, key = 'h', lift = 0, furniture = true, stairs = floorIdx < l.floors.length - 1 ? 'up' : 'down' }: { place?: Place; wallH?: number; t0?: number; site?: boolean; key?: string; lift?: number; furniture?: boolean; stairs?: 'up' | 'down' } = {}): HomeScene {
   const floor = l.floors[floorIdx] ?? l.floors[0];
   const B = l.building;
   const R = (r: Rect): Rect => ({ x: place.ox + r.x * place.sx, y: place.oy + r.y * place.sy, w: r.w * place.sx, h: r.h * place.sy });
@@ -162,6 +181,20 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   });
 
   const rugs: HomeScene['floors'] = [];
+  // Stairs. Going up: solid steps, one flight to the landing and one back.
+  // Going down: the steps seen from above, darker the lower they are.
+  for (const s of floor.rooms.filter((r) => r.type === 'staircase')) {
+    const { n, first, second, landing } = stairParts(s, B);
+    if (stairs === 'up') {
+      // Lowered like the walls, so that both flights fit under the cut: up to the landing, then back to the top.
+      const rise = (wallH - 0.3) / (2 * n + 1);
+      [...first, landing, ...second].forEach((r, i) => blocks.push({ key: `${key}st${s.id}${i}`, r: R(r), z0: Z(0), z1: Z(rise * (i + 1)), colors: STEP, start: t0 + 0.8 + i * 0.03, grow: 0.25 }));
+    } else {
+      const shade = (k: number) => '#' + [0xd6, 0xc8, 0xb4].map((v) => Math.round(v * (1 - 0.55 * k)).toString(16).padStart(2, '0')).join('');
+      [...second].reverse().concat([landing], [...first].reverse()).forEach((r, i) => rugs.push({ key: `${key}st${s.id}${i}`, r: R(r), fill: shade(i / (2 * n)) }));
+    }
+  }
+
   // Furniture inside, and the car outside (a body and a smaller glass cabin).
   const things = [...(furniture ? floor.furniture : []), ...(outdoors ? l.site.filter((f) => f.kind === 'car') : [])];
   things.forEach((f, i) => {
@@ -219,37 +252,100 @@ export function homeScene(l: Layout, floorIdx: number, { place = SAME, wallH = 4
   };
 }
 
-/** A whole storey from outside, under the floor being looked at: walls with windows and doors, and its balconies. */
-export function storeyShell(l: Layout, floorIdx: number, key = `s${floorIdx}`): { slabs: Block[]; blocks: Block[] } {
-  const floor = l.floors[floorIdx];
-  const B = l.building;
-  const lift = floorIdx * STOREY;
-  const top = lift + STOREY - SLAB;
-  const blocks: Block[] = [];
-  const th = WALL.ext;
-  const wall: Colors = [WALL_C[0], WALL_C[1], WALL_C[1]]; // no dark cut line: these walls are whole
-  for (const [o, at, from, to] of [
+/** The four outside walls: along x or y, where they stand, and from where to where. */
+const outline = (B: Rect) =>
+  [
     ['h', B.y, B.x, B.x + B.w],
     ['h', B.y + B.h, B.x, B.x + B.w],
     ['v', B.x, B.y, B.y + B.h],
     ['v', B.x + B.w, B.y, B.y + B.h],
-  ] as const)
-    for (let s = from, i = 0; s < to - 0.05; s += 1, i++) {
-      const e = Math.min(to, s + 1);
-      const c = (s + e) / 2;
-      const hit = <T extends { x: number; y: number; orientation: 'h' | 'v'; width: number }>(list: T[]) =>
-        list.find((d) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7 && Math.abs((o === 'h' ? d.x : d.y) - c) < d.width / 2);
-      const r = o === 'h' ? { x: s, y: at - th / 2, w: e - s, h: th } : { x: at - th / 2, y: s, w: th, h: e - s };
-      const door = hit(floor.doors);
-      const window = !door && hit(floor.windows);
-      // Bottom to top: the sill, the opening, the wall over it.
-      const parts: [number, number, Colors][] = door
-        ? [[lift, lift + 7, door.kind === 'sliding' ? GLASS : DARK_WOOD], [lift + 7, top, wall]]
-        : window
-          ? [[lift, lift + 2.6, wall], [lift + 2.6, lift + 7, GLASS], [lift + 7, top, wall]]
-          : [[lift, top, wall]];
-      parts.forEach(([z0, z1, colors], n) => blocks.push({ key: `${key}${o}${at}:${i}:${n}`, r, z0, z1, colors, start: 0.1, grow: 0 }));
+  ] as const;
+
+/** A whole storey from outside, under the floor being looked at: walls with windows and doors, and its balconies. */
+export function storeyShell(l: Layout, floorIdx: number, { t0 = 0, grow = 0 } = {}): { slabs: Block[]; walls: Block[]; balconies: Block[] } {
+  const key = `s${floorIdx}`;
+  const floor = l.floors[floorIdx];
+  const lift = floorIdx * STOREY;
+  const top = lift + STOREY - SLAB;
+  const walls: Block[] = [];
+  const th = WALL.ext;
+  const wall: Colors = [WALL_C[0], WALL_C[1], WALL_C[1]]; // no dark cut line: these walls are whole
+  for (const [o, at, from, to] of outline(l.building)) {
+    const add = (a: number, b: number, z0: number, z1: number, colors: Colors) => {
+      if (b - a > 0.02) walls.push({ key: `${key}${o}${at}:${walls.length}`, r: o === 'h' ? { x: a, y: at - th / 2, w: b - a, h: th } : { x: at - th / 2, y: a, w: th, h: b - a }, z0, z1, colors, start: t0 + 0.1, grow });
+    };
+    const here = (d: { x: number; y: number; orientation: 'h' | 'v' }) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7;
+    const openings = [
+      ...floor.doors.filter(here).map((d) => ({ d, sill: 0, fill: d.kind === 'sliding' ? GLASS : DARK_WOOD })),
+      ...floor.windows.filter(here).map((d) => ({ d, sill: 2.6, fill: GLASS })),
+    ]
+      .map(({ d, ...x }) => ({ ...x, c: o === 'h' ? d.x : d.y, w: d.width }))
+      .sort((a, b) => a.c - b.c);
+    // Wall up to each opening; then its sill, the opening, and the wall over it.
+    let s = from;
+    for (const { c, w, sill, fill } of openings) {
+      const a = Math.max(s, c - w / 2);
+      const b = Math.min(to, c + w / 2);
+      if (b <= a) continue;
+      add(s, a, lift, top, wall);
+      if (sill) add(a, b, lift, lift + sill, wall);
+      add(a, b, lift + sill, lift + 7, fill);
+      add(a, b, lift + 7, top, wall);
+      s = b;
     }
-  const up = homeScene({ ...l, floors: [{ ...floor, rooms: [], furniture: [] }] }, 0, { site: false, lift, key, t0: -1 });
-  return { slabs: up.slabs, blocks: [...blocks, ...up.blocks] };
+    add(s, to, lift, top, wall);
+  }
+  const up = homeScene({ ...l, floors: [{ ...floor, rooms: [], furniture: [] }] }, 0, { site: false, lift, key, t0: grow ? t0 - 0.5 : -1 });
+  return { slabs: up.slabs.map((b) => ({ ...b, start: t0 })), walls, balconies: up.blocks };
+}
+
+/** Whether a floor is an open terrace round the stair (the planner had no rooms left to put there). */
+export const isTerrace = (l: Layout, floorIdx: number) => !!l.floors[floorIdx]?.rooms.some((r) => r.id.startsWith('terrace-'));
+/** How many storeys of the house have rooms: the terrace is on top of them. */
+export const roofLevel = (l: Layout) => {
+  const k = l.floors.findIndex((_, i) => isTerrace(l, i));
+  return k > 0 ? k : l.floors.length;
+};
+
+const PARAPET = 3;
+const CABIN = 8;
+const WHOLE: Colors = [WALL_C[0], WALL_C[1], '#d6c8b4'];
+
+/** The flat roof of a house: a terrace with a parapet, and over the stair a cabin with a door and the water tank. */
+export function roofScene(l: Layout, t0 = 0): { rim: Block[]; cabin: Block[]; door?: Block; top: Block[] } {
+  const B = l.building;
+  const level = roofLevel(l);
+  const z = level * STOREY;
+  const th = WALL.ext;
+  const stair = l.floors[level - 1]?.rooms.find((r) => r.type === 'staircase');
+  const start = t0 + 0.1;
+  const rim: Block[] = [];
+  for (const [o, at, from, to] of outline(B)) {
+    const add = (a: number, b: number) => {
+      if (b - a > 0.02) rim.push({ key: `rim${o}${at}:${a}`, r: o === 'h' ? { x: a, y: at - th / 2, w: b - a, h: th } : { x: at - th / 2, y: a, w: th, h: b - a }, z0: z, z1: z + PARAPET, colors: WHOLE, start, grow: 0.4 });
+    };
+    // The cabin's own wall stands where the stair is on the outside wall.
+    const [p, q, lo, hi] = !stair ? [NaN, NaN, 0, 0] : o === 'h' ? [stair.y, stair.y + stair.h, stair.x, stair.x + stair.w] : [stair.x, stair.x + stair.w, stair.y, stair.y + stair.h];
+    if (Math.abs(p - at) < 0.3 || Math.abs(q - at) < 0.3) {
+      add(from, lo);
+      add(hi, to);
+    } else add(from, to);
+  }
+  if (!stair) return { rim, cabin: [], top: [] };
+  // The door opens to the side with the most terrace in front of it.
+  const gaps = { N: stair.y - B.y, S: B.y + B.h - stair.y - stair.h, W: stair.x - B.x, E: B.x + B.w - stair.x - stair.w };
+  const side = (Object.keys(gaps) as (keyof typeof gaps)[]).sort((a, b) => gaps[b] - gaps[a])[0];
+  const cx = stair.x + stair.w / 2 - 1.5;
+  const cy = stair.y + stair.h / 2 - 1.5;
+  const leaf = { N: { x: cx, y: stair.y - 0.3, w: 3, h: 0.3 }, S: { x: cx, y: stair.y + stair.h, w: 3, h: 0.3 }, W: { x: stair.x - 0.3, y: cy, w: 0.3, h: 3 }, E: { x: stair.x + stair.w, y: cy, w: 0.3, h: 3 } }[side];
+  const tank = Math.min(5, Math.min(stair.w, stair.h) - 2);
+  return {
+    rim,
+    cabin: [{ key: 'cabin', r: { x: stair.x, y: stair.y, w: stair.w, h: stair.h }, z0: z, z1: z + CABIN, colors: WHOLE, start: start + 0.2, grow: 0.5 }],
+    door: gaps[side] > 2 ? { key: 'cabindoor', r: leaf, z0: z, z1: z + 6.8, colors: DARK_WOOD, start: start + 0.7 } : undefined,
+    top: [
+      { key: 'cabinroof', r: { x: stair.x - 0.5, y: stair.y - 0.5, w: stair.w + 1, h: stair.h + 1 }, z0: z + CABIN, z1: z + CABIN + 0.5, colors: ['#bfae97', '#ad9b82', '#f3eadc'], start: start + 0.7 },
+      { key: 'tank', r: { x: stair.x + (stair.w - tank) / 2, y: stair.y + (stair.h - tank) / 2, w: tank, h: tank }, z0: z + CABIN + 0.5, z1: z + CABIN + 4, colors: ['#5d6b73', '#4f5b63', '#75848c'], start: start + 0.8, grow: 0.3 },
+    ],
+  };
 }

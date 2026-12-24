@@ -57,6 +57,7 @@ export default function Studio() {
   // The measured drawing or the 3D house; `turn` walks the 3D camera round it a quarter at a time.
   const [dim, setDim] = useState<'plan' | '3d'>('plan');
   const [turn, setTurn] = useState(0);
+  const [outside, setOutside] = useState(false); // in 3D: the finished house, instead of one open floor
   const [provider, setProvider] = useState<{ label: string; configured: boolean } | null>(null);
   // Agent cursors replaying the build of a fresh plan: rooms, openings, furniture and decor dragged in from the toolbar.
   const [build, setBuild] = useState<{ layout: Layout; floor: number; key: number } | null>(null);
@@ -299,7 +300,8 @@ export default function Studio() {
   const others = useMemo(() => recent.filter((r) => r.id !== sessionId), [recent, sessionId]);
   const building = !!build && build.layout === layout && build.floor === floorIdx && !compare;
   const solid = dim === '3d' && !building; // the agents build on the drawing
-  const imageBase = `${fileBase}${solid ? '-3d' : ''}`;
+  const fromOutside = solid && outside && !compare;
+  const imageBase = fromOutside ? fileBase.replace(/-(ground|floor\d+)$/, '-outside') : `${fileBase}${solid ? '-3d' : ''}`;
   // The side panels only appear once there is a plan; the setup questions and the live search get the full width.
   const focus = building || !!search || (!hasPlan && !busy) || (editing && hasPlan && !busy);
   const status = [...trace].reverse().find((s) => s.status === 'running')?.detail;
@@ -491,21 +493,35 @@ export default function Studio() {
                       <RotateCw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Turn</span>
                     </button>
                   )}
-                  {layout.floors.length > 1 && (
+                  {(layout.floors.length > 1 || (solid && !compare)) && (
                     <div className="flex rounded-md border border-line bg-card p-0.5">
                       {layout.floors.map((f) => (
                         <button
                           key={f.level}
                           onClick={() => {
                             setFloor(f.level);
+                            setOutside(false);
                             setSelected(null);
                           }}
-                          aria-pressed={floorIdx === f.level}
-                          className={`tap rounded-md px-2.5 py-1 text-xs ${floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                          aria-pressed={!fromOutside && floorIdx === f.level}
+                          className={`tap rounded-md px-2.5 py-1 text-xs ${!fromOutside && floorIdx === f.level ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
                         >
                           {f.level === 0 ? 'Ground' : `Floor ${f.level}`}
                         </button>
                       ))}
+                      {solid && !compare && (
+                        <button
+                          onClick={() => {
+                            setOutside(true);
+                            setSelected(null);
+                          }}
+                          aria-pressed={fromOutside}
+                          className={`tap rounded-md px-2.5 py-1 text-xs ${fromOutside ? 'bg-accent text-on-accent' : 'text-ink-2'}`}
+                          title="The finished house, with its roof terrace"
+                        >
+                          Outside
+                        </button>
+                      )}
                     </div>
                   )}
                   <label className="tap flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
@@ -549,7 +565,7 @@ export default function Studio() {
               ) : (
                 <div className="paper blueprint-grid relative flex-1 lg:min-h-0">
                   <PlanCanvas
-                    resetKey={`${current}-${variant}-${floorIdx}-${dim}`}
+                    resetKey={`${current}-${variant}-${fromOutside ? 'outside' : floorIdx}-${dim}`}
                     overlay={
                       <>
                         {building && (
@@ -565,7 +581,7 @@ export default function Studio() {
                         )}
                         {catalogOpen && !building && <CatalogPanel layout={layout} onClose={() => setCatalogOpen(false)} />}
                         {selected && !building && <RoomDetails layout={layout} floor={floorIdx} roomId={selected} onClose={() => setSelected(null)} />}
-                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">Tap a room · pinch to zoom</span><span className="hidden sm:inline">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft · click a room for details, scroll to zoom, drag to pan</span></p>}
+                        {!selected && !building && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] truncate rounded bg-paper/85 px-2 py-1 text-xs text-ink-3"><span className="sm:hidden">{fromOutside ? 'Pinch to zoom' : 'Tap a room · pinch to zoom'}</span><span className="hidden sm:inline">{layout.strategy} · footprint {Math.round(layout.builtArea)} sq ft{fromOutside ? ' · ' : ' · click a room for details, '}scroll to zoom, drag to pan</span></p>}
                       </>
                     }
                   >
@@ -579,6 +595,7 @@ export default function Studio() {
                           turn={turn}
                           start="now"
                           stacked
+                          outside={fromOutside}
                           furniture={showFurniture}
                           marked={[hover, selected]}
                           onSelect={(id) => setSelected((s) => (s === id ? null : id))}
@@ -639,6 +656,7 @@ export default function Studio() {
           {layout && <ReviewPanel layout={layout} citations={version.citations} onHoverRoom={setHover} onSelectRoom={(id) => {
                 const lv = layout.floors.findIndex((f) => f.rooms.some((r) => r.id === id));
                 if (lv >= 0) setFloor(lv);
+                setOutside(false);
                 setCompare(false);
                 setSelected(id);
               }}
