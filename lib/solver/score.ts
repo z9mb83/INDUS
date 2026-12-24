@@ -52,7 +52,20 @@ export function evaluate(
       }
     }
   }
-  const placement = placeN ? (placeSum / placeN) * 100 : 100;
+  let placement = placeN ? (placeSum / placeN) * 100 : 100;
+  // A flat has no road front. Good zoning there means privacy: bedrooms and shared baths open off a passage
+  // or the stair landing, not straight off the living or dining room.
+  if (c.openSides) {
+    const quiet = floors.flatMap((f) => {
+      const halls = f.rooms.filter((r) => r.type === 'hallway' && !r.id.startsWith('duct-'));
+      return f.rooms
+        .filter((r) => ['bedroom', 'master_bedroom', 'bathroom', 'toilet'].includes(r.type) && !specs.get(r.id)?.parent)
+        .map((r) => halls.some((h) => (sharedWall(h, r)?.length ?? 0) >= MIN_DOOR_WALL));
+    });
+    // A studio is one room: there is no privacy to keep.
+    const studio = !floors.some((f) => f.rooms.some((r) => r.type === 'bedroom' || r.type === 'master_bedroom'));
+    placement = studio || !quiet.length ? 100 : (quiet.filter(Boolean).length / quiet.length) * 100;
+  }
 
   // Adjacency
   const placedById = new Map<string, PlacedRoom>();

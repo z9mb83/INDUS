@@ -2,6 +2,7 @@ import type { RoomRequest } from '../schema';
 import type { Watch } from '../search';
 import { requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
+import { flatArrangements } from './flat';
 import { suiteArrangements } from './suite';
 import { M_PER_FT, type Box, type ProjectInput, type ProjectLayout, type UnitPlan } from './types';
 
@@ -16,7 +17,7 @@ const outerWall = (b: Box): ('N' | 'E' | 'S' | 'W')[] => [b.y === 0 ? 'N' : 'S']
 
 const ft = (m: number) => Math.round((m / M_PER_FT) * 10) / 10;
 
-function flatRooms(bhk: number): RoomRequest[] {
+export function flatRooms(bhk: number): RoomRequest[] {
   if (bhk <= 0)
     return [
       { type: 'living', label: 'Studio', size: 'large' },
@@ -110,8 +111,8 @@ export function planUnit(job: Job, candidates = 120, watch?: Watch): UnitPlan {
     wishes: [],
   });
   const cons = { ...c, openSides: job.open };
-  // Suites have a planned scheme of their own; a few free candidates stay in the running for odd shapes.
-  const given = job.levels > 1 ? suiteArrangements(cons) : [];
+  // Suites and larger flats have a planned scheme of their own; a few free candidates stay in the running for odd shapes.
+  const given = job.levels > 1 ? suiteArrangements(cons) : flatArrangements(cons);
   const [plan] = solve(cons, 1, given.length ? 40 : candidates, watch, given);
   return { key: job.key, label: job.label, carpet: job.carpet, wFt, dFt, entry: job.entry, levels: job.levels, open: job.open, plan: { ...plan, site: [] } };
 }

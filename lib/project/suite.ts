@@ -15,14 +15,14 @@ const PASSAGE = 4; // ft
 const STAIR = 10; // least length of the stair, for two comfortable flights
 const NOOK = 4.6; // depth of the powder room in front of the stair
 
-interface Share {
+export interface Share {
   min: number;
   max: number;
   w: number;
 }
 
 /** Split a length: everyone gets their least, the rest goes by weight up to each one's most. Null if it does not fit. */
-function share(total: number, parts: Share[]): number[] | null {
+export function share(total: number, parts: Share[]): number[] | null {
   const out = parts.map((p) => p.min);
   let left = total - out.reduce((s, x) => s + x, 0);
   if (left < -0.01) return null;
