@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode, useDeferredValue } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, RotateCcw, Sparkles } from 'lucide-react';
 import { Choice, Field } from '../project/ProjectWizard';
+import { seatsGuests } from '@/lib/venue/compact';
 import { programFor } from '@/lib/venue/furnish';
 import { briefSummary, lakh } from '@/lib/venue/program';
 import { CUISINES, CUISINE_LABEL, VENUE_TYPES, VENUES, defaultBrief, type VenueBrief, type VenueType } from '@/lib/venue/types';
@@ -471,6 +472,14 @@ export default function VenueWizard({ value, onChange, onGenerate, onCancel, edi
                     </Choice>
                   ))}
                 </div>
+                {k.menu !== 'small' && seatsGuests(b) && (
+                  <div className="mt-2">
+                    <Toggle on={k.keepMenu} onClick={() => set('kitchen', { keepMenu: !k.keepMenu })}>
+                      Keep my {k.menu} menu
+                    </Toggle>
+                    <p className="mt-1.5 text-xs text-ink-3">In a small space, INDUS may shrink the menu and its staff to fit more seats. Keep it and fewer may fit.</p>
+                  </div>
+                )}
               </div>
               <div>
                 <Label>Staff per shift</Label>

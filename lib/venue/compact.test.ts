@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { FEW_SEATS } from './compact';
 import { gaveUpText, venueProblems } from './explain';
 import { chairRects, planVenue } from './furnish';
-import { defaultBrief, type VenueBrief, type VenueType } from './types';
+import { applyVenueAdjust, heuristicVenueAdjust, readBrief } from './adjust';
+import { menuChoice } from './menu';
+import { defaultBrief, VenueBrief as VenueBriefShape, type VenueBrief, type VenueType } from './types';
 
 const at = (v: VenueType, width: number, depth: number, kind: 'plot' | 'space', f: (b: VenueBrief) => void = () => {}) => {
   const b = structuredClone(defaultBrief(v));
@@ -69,5 +71,63 @@ describe('restaurants in small spaces', () => {
     expect(first.label).toBe('This space is too small for a casual dining restaurant');
     const [, w, d] = first.detail.match(/About (\d+) × (\d+) ft would hold 20/)!;
     expect(planVenue(at('casual_dining', +w, +d, 'space')).program.seats).toBeGreaterThanOrEqual(FEW_SEATS * 2);
+  });
+
+  it('keeps the menu and its staff when asked, for fewer seats', () => {
+    for (const kind of ['plot', 'space'] as const)
+      for (const [w, d] of [[30, 50], [40, 50], [40, 60]]) {
+        const b = at('casual_dining', w, d, kind, (x) => (x.kitchen.keepMenu = true));
+        const kept = planVenue(b);
+        const free = planVenue(at('casual_dining', w, d, kind));
+        expect(kept.brief.kitchen.menu).toBe('large');
+        expect(kept.brief.kitchen.staffPerShift).toBe(b.kitchen.staffPerShift);
+        expect(gaveUpText(kept) ?? '').not.toContain('menu');
+        // On a plot, the parking may go instead, which can free more seats than the menu did.
+        if (kind === 'space') expect(kept.program.seats).toBeLessThanOrEqual(free.program.seats);
+      }
+  });
+
+  it('offers a smaller menu when keeping it leaves no dining room', () => {
+    const p = planVenue(at('casual_dining', 30, 40, 'space', (x) => (x.kitchen.keepMenu = true)));
+    expect(venueProblems(p)[0].detail).toContain('let the menu be smaller');
+  });
+
+  it('opens venues saved before the choice existed', () => {
+    const old = structuredClone(defaultBrief('casual_dining')) as { kitchen: { keepMenu?: boolean } };
+    delete old.kitchen.keepMenu;
+    expect(VenueBriefShape.parse(old).kitchen.keepMenu).toBe(false);
+  });
+
+  it('understands the choice in plain words', () => {
+    const says = (t: string, b = defaultBrief('casual_dining')) => applyVenueAdjust(b, heuristicVenueAdjust(t)).kitchen;
+    for (const t of ['keep my large menu', 'keep the menu', "don't shrink the menu", 'I want a large menu']) expect(says(t), t).toMatchObject({ menu: 'large', keepMenu: true });
+    expect(says('keep the menu small').keepMenu).toBe(false);
+    expect(says('small menu')).toMatchObject({ menu: 'small', keepMenu: false });
+    expect(says('let the menu shrink', at('casual_dining', 30, 50, 'space', (x) => (x.kitchen.keepMenu = true)))).toMatchObject({ menu: 'large', keepMenu: false });
+  });
+
+  it('offers the choice beside the plan, and its numbers come true', () => {
+    const b = at('casual_dining', 40, 50, 'space');
+    const now = planVenue(b);
+    const keep = menuChoice(b, now)!;
+    expect(keep).toMatchObject({ kept: false, menu: 'large' });
+    const p = planVenue(keep.brief!);
+    expect(keep.gives).toContain(`${p.furnished.seats.placed} seats`);
+    const back = menuChoice(keep.brief!, p)!;
+    expect(back.kept).toBe(true);
+    expect(planVenue(back.brief!).program.seats).toBe(now.program.seats);
+    // Nothing to choose when nothing was cut, or when the notes already decide.
+    expect(menuChoice(defaultBrief('casual_dining'), planVenue(defaultBrief('casual_dining')))).toBeNull();
+    const noted = { ...b, notes: 'keep my large menu' };
+    expect(menuChoice(noted, planVenue(readBrief(noted).brief))).toBeNull();
+  });
+
+  it('offers a medium menu when a large one leaves no tables', () => {
+    const b = at('casual_dining', 30, 50, 'space', (x) => (x.site.floors = 'G+1'));
+    const c = menuChoice(b, planVenue(b))!;
+    expect(c).toMatchObject({ asked: 'large', menu: 'medium' });
+    const p = planVenue(c.brief!);
+    expect(p.brief.kitchen.menu).toBe('medium');
+    expect(p.furnished.seats.placed).toBeGreaterThan(0);
   });
 });

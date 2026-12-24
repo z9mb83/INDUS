@@ -12,6 +12,7 @@ import PlanCanvas from '../components/PlanCanvas';
 import { planVenue } from '@/lib/venue/furnish';
 import { VenueAdjust, applyVenueAdjust, describeVenueAdjust, heuristicVenueAdjust, readBrief } from '@/lib/venue/adjust';
 import { explainVenue, gaveUpText, venueProblems } from '@/lib/venue/explain';
+import { menuChoice } from '@/lib/venue/menu';
 import { EQUIPMENT_BY_ID, EQUIP_GROUPS } from '@/lib/venue/equipment';
 import { briefSummary, lakh, planProgram } from '@/lib/venue/program';
 import { cleanName, type RecentRow } from '@/lib/recents';
@@ -57,6 +58,8 @@ export default function VenueStudio() {
   // Problems stay beside the plan; everything else waits in More info.
   const problems = useMemo(() => (venue ? venueProblems(venue) : []), [venue]);
   const gaveUp = useMemo(() => (venue ? gaveUpText(venue) : null), [venue]);
+  // When the menu was shrunk to fit seats, or kept at their cost, what the other choice would give.
+  const choice = useMemo(() => (venue ? menuChoice(brief, venue) : null), [venue, brief]);
   const warnings = problems.filter((x) => !checks.some((c) => !c.ok && c.label === x.label));
   const [showFlow, setShowFlow] = useState(true);
   const [showItems, setShowItems] = useState(true);
@@ -184,6 +187,13 @@ export default function VenueStudio() {
     setHistory((h) => h.slice(0, -1));
     setBrief(prev);
     setSaid(null);
+  };
+
+  const switchMenu = () => {
+    if (!choice?.brief) return;
+    setHistory((h) => [...h.slice(-19), brief]);
+    setBrief(choice.brief);
+    setSaid({ text: choice.kept ? 'Let the menu shrink' : `Keep a ${choice.menu} menu`, changes: [choice.kept ? 'a smaller menu, for more seats' : `a ${choice.menu} menu, kept`], source: 'rules' });
   };
 
   const showWizard = !planned || editing;
@@ -385,6 +395,20 @@ export default function VenueStudio() {
                     </div>
                   )}
                   {gaveUp && <p className="mt-3 text-sm text-ink-2">{gaveUp} A bigger space keeps more.</p>}
+                  {choice && (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-2">
+                      {choice.brief && (
+                        <button type="button" onClick={switchMenu} className="tap rounded-md border border-accent/60 px-3 py-1.5 font-medium text-ink hover:bg-accent-soft">
+                          {choice.kept ? 'Let the menu shrink' : choice.menu === choice.asked ? `Keep my ${choice.menu} menu` : `Keep a ${choice.menu} menu`}
+                        </button>
+                      )}
+                      <span className="min-w-0 flex-1 basis-64">
+                        {choice.kept && `Your ${choice.asked} menu is kept. A smaller one gives ${choice.gives}.`}
+                        {!choice.kept && choice.menu !== choice.asked && `A ${choice.asked} menu needs a kitchen that leaves no room for tables here. `}
+                        {!choice.kept && choice.brief && `${choice.menu === choice.asked ? 'That gives' : `A ${choice.menu} one gives`} ${choice.gives}.`}
+                      </span>
+                    </div>
+                  )}
                   {problems.length > 0 && (
                     <div role="status" className="mt-3 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-ink-2">
                       {problems.slice(0, 2).map((x) => (

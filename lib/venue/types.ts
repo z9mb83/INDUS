@@ -173,6 +173,7 @@ export const VenueBrief = z.object({
   kitchen: z.object({
     type: z.enum(['full', 'finishing', 'central']),
     menu: z.enum(['small', 'medium', 'large']),
+    keepMenu: yes.default(false), // never shrink the menu or its staff to fit more seats
     tandoor: yes,
     bakery: yes,
     pizzaOven: yes,
@@ -257,6 +258,7 @@ export function defaultBrief(venue: VenueType): VenueBrief {
     kitchen: {
       type: 'full',
       menu: venue === 'cafe' || venue === 'food_court' ? 'small' : venue === 'casual_dining' || venue === 'banquet' ? 'large' : 'medium',
+      keepMenu: false,
       tandoor: cuisines[venue].includes('tandoor') || cuisines[venue].includes('north_indian'),
       bakery: cuisines[venue].includes('bakery'),
       pizzaOven: cuisines[venue].includes('pizza'),

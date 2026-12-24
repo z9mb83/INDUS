@@ -33,6 +33,7 @@ export const VenueAdjust = z.object({
   gas: z.enum(['lpg', 'piped']).optional(),
   delivery: z.boolean().optional(),
   menu: z.enum(['small', 'medium', 'large']).optional(),
+  keepMenu: z.boolean().optional(), // do not shrink it to fit more seats
   staff: z.number().int().min(1).max(200).optional(),
   parking: z
     .object({ on: z.boolean(), cars: z.number().int().min(0).max(500), twoWheelers: z.number().int().min(0).max(1000), where: z.enum(['front', 'side', 'back', 'basement']), valet: z.boolean() })
@@ -74,6 +75,7 @@ const TOPICS: Record<keyof VenueAdjust, RegExp> = {
   gas: /gas|lpg|png|cylinder/i,
   delivery: /deliver|swiggy|zomato|takeaway|take-away|aggregator|rider/i,
   menu: /menu/i,
+  keepMenu: /menu/i,
   staff: /staff|cooks?|team|people a shift|workers?/i,
   parking: /park|cars?\b|bikes?|two-?wheelers?|scooters?|valet/i,
   privateDining: /private (dining|room)|pdr/i,
@@ -248,6 +250,8 @@ export function heuristicVenueAdjust(text: string): VenueAdjust {
   if (/\b(?:bigger|larger|big|large|longer|wider) menu\b/.test(t)) a.menu = 'large';
   else if (/\b(?:smaller|small|short|shorter|limited|compact) menu\b/.test(t)) a.menu = 'small';
   else if (/\bmedium menu\b/.test(t)) a.menu = 'medium';
+  if (/\b(?:let|allow) (?:the|my|our) menu (?:to )?(?:shrink|be (?:smaller|shorter)|get smaller)\b/.test(t)) ((a.keepMenu = false), delete a.menu);
+  else if (/\b(?:keep|don'?t (?:shrink|cut|reduce)|do not (?:shrink|cut|reduce)) (?:(?:my|the|our|a) )?(?:(?:full|whole|large|big|medium) )?menu\b(?! (?:small|short|limited|compact))/.test(t)) a.keepMenu = true;
   if ((m = t.match(new RegExp(`\\b${N}\\s+(?:staff|cooks|people a shift|workers|team members)`)))) a.staff = num(m[1]);
   if (new RegExp(`${NEG}\\s+(?:the\\s+|a\\s+)?waiting(?: area)?`).test(t)) a.waiting = false;
   else if (/\bwaiting (?:area|lounge)\b|\blounge\b/.test(t)) a.waiting = true;
@@ -328,6 +332,9 @@ export function applyVenueAdjust(b: VenueBrief, a: VenueAdjust, seatsNow?: numbe
   if (a.gas) n.kitchen.gas = a.gas;
   if (a.delivery !== undefined) n.kitchen.delivery = a.delivery;
   if (a.menu) n.kitchen.menu = a.menu;
+  // Asking for the menu the brief already has means the plan had shrunk it: keep it this time.
+  if (a.menu === b.kitchen.menu) n.kitchen.keepMenu = true;
+  if (a.keepMenu !== undefined) n.kitchen.keepMenu = a.keepMenu;
   if (a.staff) n.kitchen.staffPerShift = a.staff;
   if (a.parking) {
     const p = n.guests.parking;
@@ -400,6 +407,7 @@ export function describeVenueAdjust(a: VenueAdjust): string[] {
   if (a.gas) out.push(a.gas === 'piped' ? 'piped gas' : 'LPG cylinders');
   yn(a.delivery, 'delivery orders', 'no delivery');
   if (a.menu) out.push(`a ${a.menu} menu`);
+  yn(a.keepMenu, 'the menu kept at its full size', 'a smaller menu if that fits more seats');
   if (a.staff) out.push(`${a.staff} staff a shift`);
   if (a.parking) {
     const p = a.parking;

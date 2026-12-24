@@ -1,0 +1,54 @@
+import { readBrief } from './adjust';
+import { planVenue, type VenuePlan } from './furnish';
+import type { VenueBrief } from './types';
+
+type Menu = VenueBrief['kitchen']['menu'];
+
+/** The other way to settle menu against seats, with what it would give, for a button beside the plan. */
+export interface MenuChoice {
+  /** The user is keeping the menu now; the choice is to let it shrink. */
+  kept: boolean;
+  /** The menu the user asked for. */
+  asked: Menu;
+  /** The menu the button keeps: the one asked for, or medium when large leaves no tables. Null when nothing does. */
+  menu: Menu | null;
+  /** The brief to use if the user takes it. */
+  brief: VenueBrief | null;
+  /** "31 seats, 31 mo payback; but there is no car parking" */
+  gives: string;
+}
+
+const with_ = (b: VenueBrief, k: Partial<VenueBrief['kitchen']>): VenueBrief => ({ ...b, kitchen: { ...b.kitchen, ...k } });
+
+/** `b` is the brief as answered (its notes unread); `now` is its plan. Null when the menu was not in question. */
+export function menuChoice(b: VenueBrief, now: VenuePlan): MenuChoice | null {
+  const k = readBrief(b).brief.kitchen;
+  const kept = k.keepMenu;
+  if (!kept && now.brief.kitchen.menu === k.menu) return null;
+  // The notes are read again on top, so a choice they overrule is no choice.
+  const plan = (x: VenueBrief) => {
+    const r = readBrief(x).brief;
+    return r.kitchen.keepMenu === x.kitchen.keepMenu && r.kitchen.menu === x.kitchen.menu ? planVenue(r) : null;
+  };
+  const gives = (p: VenuePlan) => {
+    const { paybackMonths } = p.program.money;
+    const more = p.gaveUp.filter((g) => !now.gaveUp.includes(g) && !g.startsWith('the menu'));
+    return `${p.furnished.seats.placed} seats and ${paybackMonths ? `payback in ${paybackMonths} months` : 'no payback yet'}${more.length ? `, but ${more.join('; ')}` : ''}`;
+  };
+
+  if (kept) {
+    const brief = with_(b, { menu: k.menu, keepMenu: false });
+    const p = plan(brief);
+    return p && p.brief.kitchen.menu !== k.menu ? { kept, asked: k.menu, menu: null, brief, gives: gives(p) } : null;
+  }
+  const tries: VenueBrief[] = [with_(b, { menu: k.menu, keepMenu: true })];
+  if (k.menu === 'large' && now.brief.kitchen.menu === 'small') tries.push(with_(b, { menu: 'medium', keepMenu: true, staffPerShift: Math.min(k.staffPerShift, 8) }));
+  let read = false;
+  for (const brief of tries) {
+    const p = plan(brief);
+    if (!p) continue;
+    read = true;
+    if (p.furnished.seats.placed > 0) return { kept, asked: k.menu, menu: brief.kitchen.menu, brief, gives: gives(p) };
+  }
+  return read ? { kept, asked: k.menu, menu: null, brief: null, gives: '' } : null;
+}

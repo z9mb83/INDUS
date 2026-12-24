@@ -14,7 +14,7 @@ seats (exact seat count), addSeats (+/- seats), seatsMax (true = as many as fit)
 alcohol (true = a bar serving alcohol), food ("veg" | "nonveg" | "both"), jain, separateVegNonveg,
 cuisines {add: [...], remove: [...]} from: north_indian, south_indian, chinese, continental, pizza, bakery, cafe, biryani, tandoor, sweets, juice,
 service ("table" | "counter" | "self" | "buffet" | "delivery"), openKitchen, tandoor, bakery, pizzaOven,
-coldStore ("walk_in" | "reach_in"), dishwash ("machine" | "manual"), gas ("lpg" | "piped"), delivery, menu ("small" | "medium" | "large"), staff (per shift),
+coldStore ("walk_in" | "reach_in"), dishwash ("machine" | "manual"), gas ("lpg" | "piped"), delivery, menu ("small" | "medium" | "large"), keepMenu (true: never shrink the menu to fit more seats), staff (per shift),
 parking {on, cars, twoWheelers, where ("front" | "side" | "back" | "basement"), valet},
 privateDining {on, seats}, outdoor {on, seats}, waiting,
 mix {more: [...], none: [...]} from: two, four, six, booth, bar, high, communal,

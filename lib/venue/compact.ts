@@ -5,7 +5,8 @@ import { VENUES, type VenueBrief } from './types';
  * is left, so in a small space a restaurant could end up with none. These steps give floor back to the
  * dining room, the easiest to live with first. `planVenue` takes only as many as it needs and says which.
  *
- * Never touched: the cuisines, separate veg and non-veg prep, and any number of cars the user typed.
+ * Never touched: the cuisines, separate veg and non-veg prep, any number of cars the user typed,
+ * and the menu when the user asked to keep it (`kitchen.keepMenu`).
  */
 export interface CompactStep {
   id: string;
@@ -27,7 +28,7 @@ const edit = (b: VenueBrief, f: (d: VenueBrief) => void): VenueBrief => {
   return d;
 };
 const smaller = (b: VenueBrief, from: 'large' | 'medium', to: 'medium' | 'small', staff: number) =>
-  b.kitchen.menu !== from
+  b.kitchen.menu !== from || b.kitchen.keepMenu
     ? null
     : edit(b, (d) => {
         d.kitchen.menu = to;

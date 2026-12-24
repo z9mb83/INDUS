@@ -654,8 +654,11 @@ export function planVenue(b: VenueBrief): VenuePlan {
       (x) => planProgram(tight(x), { mergeRooms: true }).seats,
       (x) => planAsAsked(tight(x), true).program.seats,
     );
+    // Only offer a smaller menu when it really seats more.
+    const menuHelps = b.kitchen.keepMenu && b.kitchen.menu !== 'small' && planVenue({ ...b, kitchen: { ...b.kitchen, keepMenu: false } }).program.seats > seats;
+    const instead = [menuHelps && 'let the menu be smaller', b.concept.cuisines.length > 1 && 'choose fewer cuisines'].filter(Boolean);
     best.program.warnings = [
-      `This space is too small for a ${NOUN[b.concept.venue]}: ${seats === 0 ? 'no seats fit' : seats === 1 ? 'only 1 seat fits' : `only ${seats} seats fit`} beside the kitchen. ${size ? `About ${size.width} × ${size.depth} ft would hold ${hold}. ` : ''}In this space, ${b.concept.cuisines.length > 1 ? 'choose fewer cuisines, or ' : ''}plan it as a delivery kitchen.`,
+      `This space is too small for a ${NOUN[b.concept.venue]}: ${seats === 0 ? 'no seats fit' : seats === 1 ? 'only 1 seat fits' : `only ${seats} seats fit`} beside the kitchen. ${size ? `About ${size.width} × ${size.depth} ft would hold ${hold}. ` : ''}In this space, ${instead.length ? `${instead.join(', ')}, or ` : ''}plan it as a delivery kitchen.`,
       ...warnings.filter((w) => !/seats asked/.test(w)),
     ];
   }
