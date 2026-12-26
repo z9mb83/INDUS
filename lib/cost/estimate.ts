@@ -12,7 +12,7 @@ import { PARAPET, roofOf, STAIR_ROOM } from '../solver/roof';
  */
 export const QUALITIES = ['basic', 'standard', 'premium'] as const;
 export type Quality = (typeof QUALITIES)[number];
-export const GROUPS = ['Structure', 'Walls and plaster', 'Floors and finishes', 'Doors and windows', 'Water and electricity', 'Outside the house', 'Fees and reserve'] as const;
+export const GROUPS = ['Structure', 'Walls and plaster', 'Floors and finishes', 'Doors and windows', 'Water and electricity', 'Outside the house', 'Fees and reserve', 'Tax'] as const;
 export type Group = (typeof GROUPS)[number];
 
 const STOREY = 10; // floor to floor
@@ -54,6 +54,9 @@ const ITEMS = {
   lawn: ['Outside the house', 'Lawn', 'sq ft', 20, 35, 70],
   fees: ['Fees and reserve', 'Architect, engineer and permits', '%', 4, 5, 7],
   reserve: ['Fees and reserve', 'Reserve for surprises', '%', 5, 5, 5],
+  // A contractor who supplies materials and labour charges 18% (works contract). Labour alone, for one
+  // independent house, is exempt (Notification 12/2017, entry 11), and shop prices already hold their GST.
+  gst: ['Tax', 'GST on the work, fees and reserve', '%', 18, 18, 18],
 } as const satisfies Record<string, readonly [Group, string, Unit, number, number, number]>;
 export type ItemId = keyof typeof ITEMS;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
@@ -90,6 +93,8 @@ export interface Prices {
   own: Partial<Record<ItemId, number>>;
   /** What there is to spend on building, in rupees. */
   budget?: number;
+  /** Add GST: for a contractor who bills materials and labour together. */
+  gst?: boolean;
 }
 export const DEFAULT_PRICES: Prices = { quality: 'standard', city: 'average', own: {} };
 export function rateOf(id: ItemId, { quality, city }: Pick<Prices, 'quality' | 'city'>): number {
@@ -110,6 +115,7 @@ export function readPrices(raw: string | null): Prices {
       quality: QUALITIES.find((q) => q === p?.quality) ?? DEFAULT_PRICES.quality,
       city: CITY_IDS.find((c) => c === p?.city) ?? DEFAULT_PRICES.city,
       ...(typeof p?.budget === 'number' && p.budget > 0 && p.budget <= 1e10 && { budget: p.budget }),
+      ...(p?.gst === true && { gst: true }),
       own: Object.fromEntries(ITEM_IDS.filter((id) => Object.hasOwn(own, id) && validRate(id, own[id])).map((id) => [id, own[id]])),
     };
   } catch {
@@ -126,7 +132,7 @@ export function joinPrices(here: Prices | null, from: Prices): { prices: Prices;
 const around = (r: Rect) => 2 * (r.w + r.h);
 
 /** How much of everything the plan needs, percentages aside. */
-export function quantitiesOf(l: Layout): { builtUp: number; qty: Record<Exclude<ItemId, 'fees' | 'reserve'>, number> } {
+export function quantitiesOf(l: Layout): { builtUp: number; qty: Record<Exclude<ItemId, 'fees' | 'reserve' | 'gst'>, number> } {
   const B = l.building;
   const roof = roofOf(l);
   const floors = l.floors.slice(0, roof.level); // a floor planned as a terrace is the roof
@@ -224,7 +230,7 @@ export interface Estimate {
   total: number;
   low: number;
   high: number;
-  /** For the house alone, without the outside work, fees and reserve: what builders' ₹ per sq ft prices cover. */
+  /** For the house alone, without the outside work, fees, reserve and GST: what builders' ₹ per sq ft prices cover. */
   perSqft: number;
 }
 
@@ -239,6 +245,12 @@ export function estimate(l: Layout, prices: Prices = DEFAULT_PRICES): Estimate {
     const line = { id, group, label, unit, rate, own: own !== undefined };
     if (id === 'fees' || id === 'reserve') {
       lines.push({ ...line, qty: works, amount: Math.round((works * rate) / 100) }); // both are a share of the building work
+      continue;
+    }
+    if (id === 'gst') {
+      if (!prices.gst) continue;
+      const before = lines.reduce((s, x) => s + x.amount, 0); // fees and extra work are taxed too
+      lines.push({ ...line, qty: before, amount: Math.round((before * rate) / 100) });
       continue;
     }
     const n = Math.round(qty[id]);
@@ -267,21 +279,24 @@ export function compareCosts(totals: number[]): ('same' | 'lowest' | number)[] {
   return totals.map((t) => (!near(t) ? t - least : t === least && apart ? 'lowest' : 'same'));
 }
 
-export const NOT_INCLUDED = 'land, GST, loose furniture, wardrobes and kitchen cabinets, AC, lift, borewell, solar and city charges';
+/** What a share is a share of. */
+export const shareOf = (id: ItemId) => (id === 'gst' ? 'of all the above' : 'of the work above');
+
+export const notIncluded = (gst?: boolean) => `land, ${gst ? '' : 'GST, '}loose furniture, wardrobes and kitchen cabinets, AC, lift, borewell, solar and city charges`;
 
 /** The estimate as a spreadsheet file. */
-export function estimateCsv(e: Estimate, { quality, city }: Prices): string {
+export function estimateCsv(e: Estimate, { quality, city, gst }: Prices): string {
   const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows: (string | number)[][] = [
     ['Part', 'Item', 'Quantity', 'Unit', 'Rate (Rs)', 'Amount (Rs)', 'Rate from'],
-    ...e.lines.map((x) => [x.group, x.label, x.unit === '%' ? '' : x.qty, x.unit === '%' ? '% of the work above' : x.unit, x.rate, x.amount, x.own ? 'You' : `INDUS, ${quality}, ${CITIES[city][0]}`]),
+    ...e.lines.map((x) => [x.group, x.label, x.unit === '%' ? '' : x.qty, x.unit === '%' ? `% ${shareOf(x.id)}` : x.unit, x.rate, x.amount, x.own ? 'You' : `INDUS, ${quality}, ${CITIES[city][0]}`]),
     [],
     ['', 'Total', '', '', '', e.total],
     ['', 'Built-up area', Math.round(e.builtUp), 'sq ft'],
-    ['', 'House alone, per sq ft (no outside work, fees or reserve)', '', '', Math.round(e.perSqft)],
+    ['', 'House alone, per sq ft (no outside work, fees, reserve or GST)', '', '', Math.round(e.perSqft)],
     [],
     [`A guide only, commonly ${SPREAD * 100}% off either way. Get contractors' quotes before you decide.`],
-    [`Not included: ${NOT_INCLUDED}.`],
+    [`Not included: ${notIncluded(gst)}.`],
   ];
   return `\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }

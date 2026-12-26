@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
 import { checkBudget, parseBudget, sayBudget } from '@/lib/cost/budget';
-import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
+import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, notIncluded, QUALITIES, shareOf, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
 import { usePrices } from './prices';
@@ -38,6 +38,15 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
       ))}
     </select>
   );
+  const gst = (
+    <div className="text-xs">
+      <label className="tap flex cursor-pointer items-center gap-2 text-ink-2">
+        <input type="checkbox" checked={!!prices.gst} onChange={(ev) => change({ ...prices, gst: ev.target.checked || undefined })} className="accent-[var(--c-accent)]" />
+        Add GST{prices.gst ? ` (${e.lines.find((x) => x.id === 'gst')?.rate}%)` : ''}
+      </label>
+      <p className="mt-0.5 text-[11px] leading-snug text-ink-3">For a contractor who bills materials and labour together. Leave it off if you buy the materials yourself, or if your rates already include it.</p>
+    </div>
+  );
   const range = `${fmtInr(e.low)} to ${fmtInr(e.high)}`;
 
   return (
@@ -47,11 +56,12 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
         <span className="font-display text-2xl leading-none">{fmtInr(e.total)}</span>
       </div>
       <p className="mt-1 text-xs text-ink-2">
-        A guide: likely {range}. The house alone is about ₹{n0(e.perSqft)} per sq ft.
+        A guide: likely {range}. The house alone is about ₹{n0(e.perSqft)} per sq ft{prices.gst ? ' before GST' : ''}.
       </p>
       <div className="mt-3 space-y-2">
         {city}
         {finish}
+        {gst}
       </div>
       <Budget layout={layout} prices={prices} onChange={change} />
       <div className="mt-3 space-y-2">
@@ -70,7 +80,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
       <button onClick={() => dialog.current?.showModal()} className="tap mt-3 w-full rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
         See the list and change rates{own ? ` (${own} yours)` : ''}
       </button>
-      <p className="mt-2 text-[11px] leading-snug text-ink-3">Not included: {NOT_INCLUDED}.</p>
+      <p className="mt-2 text-[11px] leading-snug text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
 
       <dialog
         ref={dialog}
@@ -94,6 +104,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {city}
               {finish}
+              <div className="sm:col-span-2">{gst}</div>
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -117,7 +128,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
                     .filter((x) => x.group === g)
                     .map((x) => {
                       const share = x.unit === '%';
-                      const amount = share ? 'of the work above' : `${n0(x.qty)} ${x.unit}`;
+                      const amount = share ? shareOf(x.id) : `${n0(x.qty)} ${x.unit}`;
                       return (
                         <tr key={x.id} className="border-t border-line/60">
                           <td className="py-1.5 pr-2">
@@ -157,7 +168,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
               Quantities are measured from this plan. Rates include material, labour and the contractor&apos;s margin; they are typical 2026 figures, not quotes, and real prices are often {SPREAD * 100}% higher or lower. The city moves all of them up or down by a rough step; if yours is not listed, pick one with similar prices. Put in your own contractor&apos;s rates for a closer figure.
               {e.builtUp < SMALL && ' A small home costs more per sq ft, because the kitchen, bathrooms and tanks are shared over less area.'}
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-ink-3">Not included: {NOT_INCLUDED}.</p>
+            <p className="mt-1 text-xs leading-relaxed text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line p-3">
             <button onClick={() => change({ ...prices, own: {} })} disabled={!own} className="tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-ink-2 hover:bg-paper-2 disabled:opacity-40">
@@ -214,6 +225,7 @@ function Budget({ layout, prices, onChange }: { layout: Layout; prices: Prices; 
         ) : v ? (
           <p className="mt-1.5 text-err">About {fmtInr(-v.left)} over your budget.</p>
         ) : null}
+        {!unclear && v && v.state !== 'over' && !prices.gst && <p className="mt-1 text-[11px] leading-snug text-ink-3">GST is not counted in this.</p>}
       </div>
       {!unclear && v && v.savings.length > 0 && (
         <>

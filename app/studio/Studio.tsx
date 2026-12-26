@@ -748,6 +748,7 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
               <span className="text-ink-3">
                 Cost to build, {prices.quality}
                 {prices.city !== 'average' && `, ${CITIES[prices.city][0]}`}
+                {prices.gst && ', with GST'}
               </span>
               <span className="shrink-0 text-right font-mono text-sm text-ink">{fmtInr(costs[i].total)}</span>
             </div>

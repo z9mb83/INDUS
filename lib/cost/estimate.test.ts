@@ -80,6 +80,22 @@ describe('the cost estimate', () => {
     expect(compareCosts([5])).toEqual(['same']);
   });
 
+  it('adds GST on everything only when asked', () => {
+    const l = homes[0][1];
+    const a = estimate(l);
+    const b = estimate(l, { ...DEFAULT_PRICES, gst: true });
+    expect(a.lines.some((x) => x.id === 'gst')).toBe(false);
+    expect(b.lines.at(-1)).toMatchObject({ id: 'gst', group: 'Tax', qty: a.total, rate: 18, amount: Math.round(a.total * 0.18) });
+    expect(b.total).toBe(a.total + Math.round(a.total * 0.18));
+    expect(b.perSqft).toBe(a.perSqft);
+    expect(b.groups.reduce((s, g) => s + g.amount, 0)).toBe(b.total);
+    expect(estimate(l, { ...DEFAULT_PRICES, gst: true, own: { gst: 5 } }).lines.at(-1)).toMatchObject({ rate: 5, own: true });
+    expect(estimateCsv(a, DEFAULT_PRICES)).toContain('land, GST, loose');
+    expect(estimateCsv(b, { ...DEFAULT_PRICES, gst: true })).toMatch(/% of all the above,18,[\s\S]*land, loose/);
+    expect(readPrices('{"gst":true}').gst).toBe(true);
+    expect(readPrices('{"gst":"yes"}').gst).toBeUndefined();
+  });
+
   it('drops what a home does not have', () => {
     const ids = estimate(homes[2][1]).lines.map((x) => x.id);
     expect(ids).not.toContain('balconyRail');

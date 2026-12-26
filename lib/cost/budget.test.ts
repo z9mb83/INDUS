@@ -43,6 +43,16 @@ describe('the budget', () => {
     expect(v.savings.find((s) => s.id === 'floor')!.note).toMatch(/Master Bedroom/);
   });
 
+  it('counts GST when it is on, in the total and in the savings', () => {
+    const p = { ...DEFAULT_PRICES, gst: true };
+    const plain = estimate(big).total;
+    expect(checkBudget(big, DEFAULT_PRICES, plain).state).toBe('tight');
+    const v = checkBudget(big, p, plain);
+    expect(v.state).toBe('over');
+    const without = checkBudget(big, DEFAULT_PRICES, plain - 1).savings.find((s) => s.id === 'floor')!.saves;
+    expect(v.savings.find((s) => s.id === 'floor')!.saves / without).toBeCloseTo(1.18, 3);
+  });
+
   it('offers only what the home has', () => {
     const ids = checkBudget(flat, { ...DEFAULT_PRICES, quality: 'basic' }, 5e5).savings.map((s) => s.id);
     expect(ids).toEqual(['outside']);
