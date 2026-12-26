@@ -5,7 +5,7 @@ import { requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
 import { openingsOf } from '../solver/openings';
 import { roofLevel } from '../solver/roof';
-import { CITIES, CITY_IDS, DEFAULT_PRICES, estimate, estimateCsv, joinPrices, quantitiesOf, rateOf, readPrices, SMALL } from './estimate';
+import { CITIES, CITY_IDS, compareCosts, DEFAULT_PRICES, estimate, estimateCsv, joinPrices, quantitiesOf, rateOf, readPrices, SMALL } from './estimate';
 
 const plan = (t: string): Layout => solve(requirementsToConstraints(parseHeuristic(t, { plot: { width: 30, depth: 40, roadSide: 'E', floors: 1 }, vastu: 'off' })), 1, 50)[0];
 const homes = ['30x40 west-facing 3BHK, G+2, 1 car parking, small lawn, balconies', '40x60 west-facing 4BHK, G+1, 2 car parking, big lawn', '30x40 2BHK, ground floor only, 1 car parking', '15x35 2BHK G+1'].map((t) => [t, plan(t)] as const);
@@ -72,6 +72,12 @@ describe('the cost estimate', () => {
     const from = { quality: 'premium', city: 'pune', own: { floor: 200, wall9: 180 } } as const;
     expect(joinPrices(null, from)).toEqual({ prices: from, added: 2 });
     expect(joinPrices({ quality: 'basic', city: 'delhi', own: { floor: 150 } }, from)).toEqual({ prices: { quality: 'basic', city: 'delhi', own: { floor: 150, wall9: 180 } }, added: 1 });
+  });
+
+  it('calls a difference only when it means something', () => {
+    expect(compareCosts([6370000, 6300000, 6315000])).toEqual(['same', 'same', 'same']);
+    expect(compareCosts([7000000, 6300000, 6315000])).toEqual([700000, 'lowest', 'same']);
+    expect(compareCosts([5])).toEqual(['same']);
   });
 
   it('drops what a home does not have', () => {

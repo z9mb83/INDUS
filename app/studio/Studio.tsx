@@ -12,6 +12,7 @@ import { Prose, StudioHeader, useChatScroll, useDismiss } from '../components/ui
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
 import CostPanel from '../components/CostPanel';
+import { usePrices } from '../components/prices';
 import ReviewPanel from '../components/ReviewPanel';
 import AgentBuild, { CatalogPanel } from '../components/AgentBuild';
 import LiveSearch from '../components/LiveSearch';
@@ -20,6 +21,8 @@ import { plotSize } from '@/lib/solver/geometry';
 import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
+import { CITIES, compareCosts, estimate } from '@/lib/cost/estimate';
+import { fmtInr } from '@/lib/project/regs';
 import { openingsCsv, openingsOf } from '@/lib/solver/openings';
 import { isTerrace } from '@/lib/solver/roof';
 import { downloadDxf, downloadJson, downloadPng, downloadSvg, downloadText } from '../components/exporters';
@@ -703,6 +706,9 @@ export default function Studio() {
 }
 
 function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: number; onPick: (i: number) => void }) {
+  const [prices] = usePrices();
+  const costs = useMemo(() => layouts.map((l) => estimate(l, prices)), [layouts, prices]);
+  const against = compareCosts(costs.map((c) => c.total));
   return (
     <div className="paper blueprint-grid grid flex-1 gap-3 overflow-y-auto p-3 lg:min-h-0 lg:grid-cols-3">
       {layouts.map((l, i) => {
@@ -738,6 +744,19 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
                 </div>
               ))}
             </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-line/60 pt-2 text-xs">
+              <span className="text-ink-3">
+                Cost to build, {prices.quality}
+                {prices.city !== 'average' && `, ${CITIES[prices.city][0]}`}
+              </span>
+              <span className="shrink-0 text-right font-mono text-sm text-ink">{fmtInr(costs[i].total)}</span>
+            </div>
+            {layouts.length > 1 && (
+              <p className="flex justify-between gap-2 text-[11px] text-ink-3">
+                <span>{Math.round(costs[i].builtUp).toLocaleString('en-IN')} sq ft built</span>
+                <span className={against[i] === 'lowest' ? 'text-ok' : ''}>{against[i] === 'lowest' ? 'Lowest cost' : against[i] === 'same' ? (against.includes('lowest') ? 'Close to the lowest' : 'About the same') : `${fmtInr(against[i])} more`}</span>
+              </p>
+            )}
             <p className="mt-2 text-xs text-ink-2">{issues.length ? `${issues.length} thing${issues.length > 1 ? 's' : ''} to review: ${issues[0].message}` : 'All rule checks pass.'}</p>
             <span className="mt-2 text-xs font-medium text-accent">Open this variant →</span>
           </button>

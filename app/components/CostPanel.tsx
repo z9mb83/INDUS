@@ -1,30 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { Download, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
-import { CITIES, CITY_IDS, DEFAULT_PRICES, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
+import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City } from '@/lib/cost/estimate';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
-import { PRICES_EVENT, savedPrices, savePrices } from './prices';
+import { usePrices } from './prices';
 import { NumberInput } from './ui';
 
 const n0 = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 /** What the home would cost to build, by part; the full list opens over the page, with every rate open to change. */
 export default function CostPanel({ layout, file }: { layout: Layout; file: string }) {
-  const [prices, setPrices] = useState<Prices>(DEFAULT_PRICES);
+  const [prices, change] = usePrices();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const read = () => setPrices(savedPrices() ?? DEFAULT_PRICES);
-    read();
-    window.addEventListener(PRICES_EVENT, read);
-    return () => window.removeEventListener(PRICES_EVENT, read);
-  }, []);
-  const change = (p: Prices) => {
-    setPrices(p);
-    savePrices(p); // if that fails, the rates still hold until the page is closed
-  };
   const e = useMemo(() => estimate(layout, prices), [layout, prices]);
   const most = Math.max(...e.groups.map((g) => g.amount));
   const own = Object.keys(prices.own).length;

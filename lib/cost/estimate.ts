@@ -256,6 +256,14 @@ export function estimate(l: Layout, prices: Prices = DEFAULT_PRICES): Estimate {
   };
 }
 
+/** Each total against the lowest, in words. Under 2% apart is closer than a guide can tell. */
+export function compareCosts(totals: number[]): ('same' | 'lowest' | number)[] {
+  const least = Math.min(...totals);
+  const near = (t: number) => t - least < least * 0.02;
+  const apart = totals.some((t) => !near(t));
+  return totals.map((t) => (!near(t) ? t - least : t === least && apart ? 'lowest' : 'same'));
+}
+
 export const NOT_INCLUDED = 'land, GST, loose furniture, wardrobes and kitchen cabinets, AC, lift, borewell, solar and city charges';
 
 /** The estimate as a spreadsheet file. */
