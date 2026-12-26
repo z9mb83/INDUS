@@ -3,6 +3,7 @@ import { interior } from '../solver/furniture';
 import { plotSize } from '../solver/geometry';
 import { LINTEL, openingsOf, SILL } from '../solver/openings';
 import { PARAPET, roofOf, STAIR_ROOM } from '../solver/roof';
+import type { PaymentPlan } from './stages';
 
 /**
  * A guide to what a home costs to build: quantities measured from the plan, times a rate for each item.
@@ -285,7 +286,7 @@ export const shareOf = (id: ItemId) => (id === 'gst' ? 'of all the above' : 'of 
 export const notIncluded = (gst?: boolean) => `land, ${gst ? '' : 'GST, '}loose furniture, wardrobes and kitchen cabinets, AC, lift, borewell, solar and city charges`;
 
 /** The estimate as a spreadsheet file. */
-export function estimateCsv(e: Estimate, { quality, city, gst }: Prices): string {
+export function estimateCsv(e: Estimate, { quality, city, gst }: Prices, plan?: PaymentPlan): string {
   const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows: (string | number)[][] = [
     ['Part', 'Item', 'Quantity', 'Unit', 'Rate (Rs)', 'Amount (Rs)', 'Rate from'],
@@ -295,6 +296,14 @@ export function estimateCsv(e: Estimate, { quality, city, gst }: Prices): string
     ['', 'Built-up area', Math.round(e.builtUp), 'sq ft'],
     ['', 'House alone, per sq ft (no outside work, fees, reserve or GST)', '', '', Math.round(e.perSqft)],
     [],
+    ...(plan
+      ? [
+          ['Payment plan', 'Stage', '', '', '', 'Amount (Rs)', 'What is done'],
+          ...plan.stages.map((s) => ['', s.name, '', '', '', s.amount, s.work]),
+          ['', 'Reserve for surprises', '', '', '', plan.reserve, 'Keep aside; not owed at any stage'],
+          [],
+        ]
+      : []),
     [`A guide only, commonly ${SPREAD * 100}% off either way. Get contractors' quotes before you decide.`],
     [`Not included: ${notIncluded(gst)}.`],
   ];

@@ -5,6 +5,7 @@ import { Download, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
 import { checkBudget, parseBudget, sayBudget } from '@/lib/cost/budget';
 import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, notIncluded, QUALITIES, shareOf, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
+import { paymentPlan, runsOutAt, type PaymentPlan } from '@/lib/cost/stages';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
 import { usePrices } from './prices';
@@ -17,6 +18,12 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
   const [prices, change] = usePrices();
   const dialog = useRef<HTMLDialogElement>(null);
   const e = useMemo(() => estimate(layout, prices), [layout, prices]);
+  const plan = useMemo(() => paymentPlan(layout, e), [layout, e]);
+  const [view, setView] = useState<'list' | 'plan'>('list');
+  const show = (v: typeof view) => {
+    setView(v);
+    dialog.current?.showModal();
+  };
   const most = Math.max(...e.groups.map((g) => g.amount));
   const own = Object.keys(prices.own).length;
 
@@ -77,7 +84,10 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
           </div>
         ))}
       </div>
-      <button onClick={() => dialog.current?.showModal()} className="tap mt-3 w-full rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
+      <button onClick={() => show('plan')} className="tap mt-3 w-full rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
+        See the payment plan
+      </button>
+      <button onClick={() => show('list')} className="tap mt-2 w-full rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
         See the list and change rates{own ? ` (${own} yours)` : ''}
       </button>
       <p className="mt-2 text-[11px] leading-snug text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
@@ -101,13 +111,21 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
                 <X className="h-4 w-4" />
               </button>
             </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {city}
               {finish}
               <div className="sm:col-span-2">{gst}</div>
             </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+            <div className="mt-3 flex rounded-md border border-line bg-card p-0.5" role="group" aria-label="What to show">
+              {([['list', 'List and rates'], ['plan', 'Payment plan']] as const).map(([v, label]) => (
+                <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={`tap flex-1 rounded-md px-2 py-1 text-xs ${view === v ? 'bg-accent text-on-accent' : 'text-ink-2'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === 'plan' ? <Plan plan={plan} total={e.total} gst={!!prices.gst} budget={prices.budget} /> : (<>
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-popover text-left text-[11px] text-ink-3">
                 <tr>
@@ -168,19 +186,85 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
               Quantities are measured from this plan. Rates include material, labour and the contractor&apos;s margin; they are typical 2026 figures, not quotes, and real prices are often {SPREAD * 100}% higher or lower. The city moves all of them up or down by a rough step; if yours is not listed, pick one with similar prices. Put in your own contractor&apos;s rates for a closer figure.
               {e.builtUp < SMALL && ' A small home costs more per sq ft, because the kitchen, bathrooms and tanks are shared over less area.'}
             </p>
+            </>)}
             <p className="mt-1 text-xs leading-relaxed text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line p-3">
             <button onClick={() => change({ ...prices, own: {} })} disabled={!own} className="tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-ink-2 hover:bg-paper-2 disabled:opacity-40">
               <RotateCcw className="h-3.5 w-3.5" /> Undo my rates
             </button>
-            <button onClick={() => downloadText(estimateCsv(e, prices), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
+            <button onClick={() => downloadText(estimateCsv(e, prices, plan), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
               <Download className="h-3.5 w-3.5" /> Spreadsheet
             </button>
           </div>
         </div>
       </dialog>
     </section>
+  );
+}
+
+/** How much is needed at each stage of the building work. */
+function Plan({ plan, total, gst, budget }: { plan: PaymentPlan; total: number; gst: boolean; budget?: number }) {
+  const end = budget ? runsOutAt(plan, budget) : -1;
+  return (
+    <>
+      {budget && plan.stages.length > 0 && (
+        <p className={`mt-3 text-xs leading-snug ${end >= 0 ? 'text-err' : 'text-ink-2'}`}>
+          {end >= 0
+            ? `Your budget of ${sayBudget(budget)} runs out during stage ${end + 1}, ${plan.stages[end].name.toLowerCase()}.`
+            : budget < total
+              ? `Your budget of ${sayBudget(budget)} covers every stage, but not all of the reserve.`
+              : `Your budget of ${sayBudget(budget)} covers every stage and the reserve.`}
+        </p>
+      )}
+      <table className="w-full text-xs">
+        <thead className="sticky top-0 bg-popover text-left text-[11px] text-ink-3">
+          <tr>
+            <th className="py-2 font-normal">Stage</th>
+            <th className="py-2 pl-3 text-right font-normal">Amount</th>
+            <th className="py-2 pl-3 text-right font-normal">So far</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.stages.map((s, i) => (
+            <tr key={s.name} className="border-t border-line/60 align-top">
+              <td className="py-2 pr-2">
+                {i + 1}. {s.name}
+                <span className="block text-[11px] leading-snug text-ink-3">{s.work}</span>
+              </td>
+              <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">
+                {fmtInr(s.amount)}
+                <span className="block text-[11px] text-ink-3">{Math.round((100 * s.amount) / total)}%</span>
+              </td>
+              <td className={`whitespace-nowrap py-2 pl-3 text-right font-mono ${end >= 0 && i >= end ? 'text-err' : 'text-ink-2'}`}>{fmtInr(s.sofar)}</td>
+            </tr>
+          ))}
+          {plan.reserve > 0 && (
+            <tr className="border-t border-line/60 align-top">
+              <td className="py-2 pr-2">
+                Reserve for surprises
+                <span className="block text-[11px] leading-snug text-ink-3">Keep it aside. It is not owed at any stage.</span>
+              </td>
+              <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">
+                {fmtInr(plan.reserve)}
+                <span className="block text-[11px] text-ink-3">{Math.round((100 * plan.reserve) / total)}%</span>
+              </td>
+              <td className="whitespace-nowrap py-2 pl-3 text-right font-mono text-ink-2">{fmtInr(total)}</td>
+            </tr>
+          )}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-line font-semibold">
+            <td className="py-2">Total</td>
+            <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{fmtInr(total)}</td>
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+      <p className="mt-2 text-xs leading-relaxed text-ink-2">
+        Each amount is the cost of the work in that stage{gst ? ', with GST' : ''}. Contractors often ask for an advance; agree the stages in writing, and pay for each one once it is done and checked. A bank pays a home loan out in its own stages, after its own checks, so ask for its list before you sign.
+      </p>
+    </>
   );
 }
 
