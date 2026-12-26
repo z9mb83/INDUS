@@ -3,26 +3,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
-import { DEFAULT_PRICES, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, readPrices, SMALL, SPREAD, type Prices } from '@/lib/cost/estimate';
+import { CITIES, CITY_IDS, DEFAULT_PRICES, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
+import { PRICES_EVENT, savedPrices, savePrices } from './prices';
 import { NumberInput } from './ui';
 
-const KEY = 'indus:prices';
 const n0 = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 /** What the home would cost to build, by part; the full list opens over the page, with every rate open to change. */
 export default function CostPanel({ layout, file }: { layout: Layout; file: string }) {
   const [prices, setPrices] = useState<Prices>(DEFAULT_PRICES);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => setPrices(readPrices(localStorage.getItem(KEY))), []);
+  useEffect(() => {
+    const read = () => setPrices(savedPrices() ?? DEFAULT_PRICES);
+    read();
+    window.addEventListener(PRICES_EVENT, read);
+    return () => window.removeEventListener(PRICES_EVENT, read);
+  }, []);
   const change = (p: Prices) => {
     setPrices(p);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(p));
-    } catch {
-      // Storage full or off: the rates still hold until the page is closed.
-    }
+    savePrices(p); // if that fails, the rates still hold until the page is closed
   };
   const e = useMemo(() => estimate(layout, prices), [layout, prices]);
   const most = Math.max(...e.groups.map((g) => g.amount));
@@ -37,6 +38,15 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
       ))}
     </div>
   );
+  const city = (
+    <select value={prices.city} onChange={(ev) => change({ ...prices, city: ev.target.value as City })} aria-label="City" className="tap w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink">
+      {CITY_IDS.map((c) => (
+        <option key={c} value={c} className="bg-popover">
+          {CITIES[c][0]}
+        </option>
+      ))}
+    </select>
+  );
   const range = `${fmtInr(e.low)} to ${fmtInr(e.high)}`;
 
   return (
@@ -48,7 +58,10 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
       <p className="mt-1 text-xs text-ink-2">
         A guide: likely {range}. The house alone is about ₹{n0(e.perSqft)} per sq ft.
       </p>
-      <div className="mt-3">{finish}</div>
+      <div className="mt-3 space-y-2">
+        {city}
+        {finish}
+      </div>
       <div className="mt-3 space-y-2">
         {e.groups.map((g) => (
           <div key={g.name}>
@@ -86,7 +99,10 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 max-w-xs">{finish}</div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {city}
+              {finish}
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             <table className="w-full text-xs">
@@ -146,7 +162,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
               </tfoot>
             </table>
             <p className="mt-2 text-xs leading-relaxed text-ink-2">
-              Quantities are measured from this plan. Rates include material, labour and the contractor&apos;s margin; they are typical 2026 figures, not quotes, and real prices are often {SPREAD * 100}% higher or lower by city and season. Put in your own contractor&apos;s rates for a closer figure.
+              Quantities are measured from this plan. Rates include material, labour and the contractor&apos;s margin; they are typical 2026 figures, not quotes, and real prices are often {SPREAD * 100}% higher or lower. The city moves all of them up or down by a rough step; if yours is not listed, pick one with similar prices. Put in your own contractor&apos;s rates for a closer figure.
               {e.builtUp < SMALL && ' A small home costs more per sq ft, because the kitchen, bathrooms and tanks are shared over less area.'}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-ink-3">Not included: {NOT_INCLUDED}.</p>
@@ -155,7 +171,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
             <button onClick={() => change({ ...prices, own: {} })} disabled={!own} className="tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-ink-2 hover:bg-paper-2 disabled:opacity-40">
               <RotateCcw className="h-3.5 w-3.5" /> Undo my rates
             </button>
-            <button onClick={() => downloadText(estimateCsv(e, prices.quality), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
+            <button onClick={() => downloadText(estimateCsv(e, prices), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
               <Download className="h-3.5 w-3.5" /> Spreadsheet
             </button>
           </div>

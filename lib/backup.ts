@@ -1,6 +1,7 @@
+import { readPrices, type Prices } from './cost/estimate';
 import { hash, type MergeResult, type Recent } from './recents';
 
-/** One file holding the saved work of all three studios. */
+/** One file holding the saved work of all three studios, and the person's building rates. */
 export const KINDS = ['homes', 'projects', 'venues'] as const;
 export type Kind = (typeof KINDS)[number];
 type Source = { all: () => Recent<unknown>[]; merge: (items: unknown[]) => MergeResult; sign: (data: unknown) => string | null };
@@ -10,11 +11,25 @@ const APP = 'indus-backup';
 const VERSION = 1;
 
 /** The file's text, or null when there is nothing saved. */
-export function writeBackup(from: Sources, now = new Date()): { text: string; count: number } | null {
+export function writeBackup(from: Sources, now = new Date(), prices: Prices | null = null): { text: string; count: number } | null {
   const items = Object.fromEntries(KINDS.map((k) => [k, from[k].all()])) as Record<Kind, Recent<unknown>[]>;
   const count = KINDS.reduce((s, k) => s + items[k].length, 0);
   if (!count) return null;
-  return { text: JSON.stringify({ app: APP, version: VERSION, savedAt: now.toISOString(), check: hash(JSON.stringify(items)), items }), count };
+  return { text: JSON.stringify({ app: APP, version: VERSION, savedAt: now.toISOString(), check: hash(JSON.stringify(items)), ...(prices && { prices, pricesCheck: hash(JSON.stringify(prices)) }), items }), count };
+}
+
+/** The building rates in a backup; null when it has none, as in older ones. Throws when they were damaged. */
+export function backupPrices(text: string): Prices | null {
+  let f: { prices?: unknown; pricesCheck?: unknown } | null;
+  try {
+    f = JSON.parse(text);
+  } catch {
+    return null; // `readBackup` says what is wrong with the file
+  }
+  if (!f?.prices) return null;
+  const raw = JSON.stringify(f.prices);
+  if (f.pricesCheck !== hash(raw)) throw new Error('This INDUS backup is damaged or was edited, so nothing was added.');
+  return readPrices(raw);
 }
 
 /** Add a backup's work to what is saved here. Throws with a message for the user when the file is not usable. */
@@ -67,9 +82,10 @@ export function reminder(m: Mark, s: Sources, now: number): Reminder | null {
 
 const count = (n: number, k: Kind) => `${n} ${n === 1 ? k.slice(0, -1) : k}`;
 
-export function describeRestore(r: Record<Kind, MergeResult>): string {
+export function describeRestore(r: Record<Kind, MergeResult>, rates = 0): string {
   const sum = (f: keyof MergeResult) => KINDS.reduce((s, k) => s + r[k][f], 0);
   const added = KINDS.filter((k) => r[k].added).map((k) => count(r[k].added, k));
+  if (rates) added.push(`${rates} building ${rates === 1 ? 'rate' : 'rates'}`);
   const full = KINDS.filter((k) => r[k].full).map((k) => count(r[k].full, k));
   return [
     added.length ? `Added ${added.join(', ')}.` : 'Nothing new to add.',

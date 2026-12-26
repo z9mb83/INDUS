@@ -151,7 +151,7 @@ function Backup({ onRestored }: { onRestored: () => void }) {
         />
       </div>
       <p role="status" className={`mt-1.5 text-[11px] ${said?.error ? 'text-err' : said ? 'text-ink-2' : 'text-ink-3'}`}>
-        {said?.text ?? 'One file with all your homes, projects and venues, for safekeeping or another device.'}
+        {said?.text ?? 'One file with all your homes, projects, venues and building rates, for safekeeping or another device.'}
       </p>
     </div>
   );

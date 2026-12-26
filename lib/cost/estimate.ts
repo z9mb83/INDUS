@@ -58,13 +58,44 @@ const ITEMS = {
 export type ItemId = keyof typeof ITEMS;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 
+/**
+ * How a city's prices compare with the rates above. Published 2026 city figures disagree by more than
+ * 10%, so these are steps of 5% between them, not measurements.
+ */
+export const CITIES = {
+  average: ['Average for India', 1],
+  ahmedabad: ['Ahmedabad', 1],
+  bengaluru: ['Bengaluru', 1.15],
+  chennai: ['Chennai', 1.05],
+  delhi: ['Delhi NCR', 1.15],
+  hyderabad: ['Hyderabad', 1.05],
+  indore: ['Indore', 0.95],
+  jaipur: ['Jaipur', 0.95],
+  kolkata: ['Kolkata', 0.95],
+  lucknow: ['Lucknow', 0.95],
+  mumbai: ['Mumbai', 1.3],
+  patna: ['Patna', 0.9],
+  pune: ['Pune', 1.05],
+  ranchi: ['Ranchi', 0.9],
+  surat: ['Surat', 1],
+  vadodara: ['Vadodara', 1],
+} as const satisfies Record<string, readonly [string, number]>;
+export type City = keyof typeof CITIES;
+export const CITY_IDS = Object.keys(CITIES) as City[];
+
 export interface Prices {
   quality: Quality;
-  /** The person's own rates; they hold whatever the finish. */
+  city: City;
+  /** The person's own rates; they hold whatever the finish and city. */
   own: Partial<Record<ItemId, number>>;
 }
-export const DEFAULT_PRICES: Prices = { quality: 'standard', own: {} };
-export const rateOf = (id: ItemId, quality: Quality): number => ITEMS[id][3 + QUALITIES.indexOf(quality)] as number;
+export const DEFAULT_PRICES: Prices = { quality: 'standard', city: 'average', own: {} };
+export function rateOf(id: ItemId, { quality, city }: Pick<Prices, 'quality' | 'city'>): number {
+  const base = ITEMS[id][3 + QUALITIES.indexOf(quality)] as number;
+  if (ITEMS[id][2] === '%') return base; // a share of the work, which is already at the city's prices
+  const rate = base * CITIES[city][1];
+  return rate < 1000 ? Math.round(rate) : Math.round(rate / 50) * 50;
+}
 export const MAX_RATE = 1e7;
 export const validRate = (id: ItemId, v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= (ITEMS[id][2] === '%' ? 100 : MAX_RATE);
 
@@ -75,11 +106,18 @@ export function readPrices(raw: string | null): Prices {
     const own = (p?.own ?? {}) as Record<string, unknown>;
     return {
       quality: QUALITIES.find((q) => q === p?.quality) ?? DEFAULT_PRICES.quality,
+      city: CITY_IDS.find((c) => c === p?.city) ?? DEFAULT_PRICES.city,
       own: Object.fromEntries(ITEM_IDS.filter((id) => Object.hasOwn(own, id) && validRate(id, own[id])).map((id) => [id, own[id]])),
     };
   } catch {
     return DEFAULT_PRICES;
   }
+}
+
+/** Prices from a backup joined to the ones here: what is set here stays, and rates it lacks are added. */
+export function joinPrices(here: Prices | null, from: Prices): { prices: Prices; added: number } {
+  const own = { ...from.own, ...here?.own };
+  return { prices: { ...(here ?? from), own }, added: Object.keys(own).length - Object.keys(here?.own ?? {}).length };
 }
 
 const around = (r: Rect) => 2 * (r.w + r.h);
@@ -194,7 +232,7 @@ export function estimate(l: Layout, prices: Prices = DEFAULT_PRICES): Estimate {
   for (const id of ITEM_IDS) {
     const [group, label, unit] = ITEMS[id];
     const own = prices.own[id];
-    const rate = own ?? rateOf(id, prices.quality);
+    const rate = own ?? rateOf(id, prices);
     const line = { id, group, label, unit, rate, own: own !== undefined };
     if (id === 'fees' || id === 'reserve') {
       lines.push({ ...line, qty: works, amount: Math.round((works * rate) / 100) }); // both are a share of the building work
@@ -221,11 +259,11 @@ export function estimate(l: Layout, prices: Prices = DEFAULT_PRICES): Estimate {
 export const NOT_INCLUDED = 'land, GST, loose furniture, wardrobes and kitchen cabinets, AC, lift, borewell, solar and city charges';
 
 /** The estimate as a spreadsheet file. */
-export function estimateCsv(e: Estimate, quality: Quality): string {
+export function estimateCsv(e: Estimate, { quality, city }: Prices): string {
   const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows: (string | number)[][] = [
     ['Part', 'Item', 'Quantity', 'Unit', 'Rate (Rs)', 'Amount (Rs)', 'Rate from'],
-    ...e.lines.map((x) => [x.group, x.label, x.unit === '%' ? '' : x.qty, x.unit === '%' ? '% of the work above' : x.unit, x.rate, x.amount, x.own ? 'You' : `INDUS, ${quality}`]),
+    ...e.lines.map((x) => [x.group, x.label, x.unit === '%' ? '' : x.qty, x.unit === '%' ? '% of the work above' : x.unit, x.rate, x.amount, x.own ? 'You' : `INDUS, ${quality}, ${CITIES[city][0]}`]),
     [],
     ['', 'Total', '', '', '', e.total],
     ['', 'Built-up area', Math.round(e.builtUp), 'sq ft'],

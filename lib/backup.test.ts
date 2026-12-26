@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SNOOZE, describeRestore, markDownloaded, markRestored, readBackup, reminder, writeBackup, type Sources } from './backup';
+import { SNOOZE, backupPrices, describeRestore, markDownloaded, markRestored, readBackup, reminder, writeBackup, type Sources } from './backup';
 import { createRecents } from './recents';
 
 interface Data {
@@ -62,6 +62,19 @@ describe('backup', () => {
     expect(b.homes.list()[0].title).toBe('Family home');
     expect(b.homes.load('h')?.data).toEqual({ v: 'h' });
     expect(writeBackup(browser())).toBeNull();
+  });
+
+  it('carries the building rates, and does without them in older files', () => {
+    const a = browser();
+    a.homes.save(item('h'));
+    const prices = { quality: 'premium', city: 'pune', own: { floor: 200 } } as const;
+    const text = writeBackup(a, new Date(), prices)!.text;
+    expect(backupPrices(text)).toEqual(prices);
+    const r = readBackup(text, browser());
+    expect(describeRestore(r, 1)).toBe('Added 1 home, 1 building rate.');
+    expect(backupPrices(file(a))).toBeNull();
+    expect(backupPrices('not a file')).toBeNull();
+    expect(() => backupPrices(text.replace('"floor":200', '"floor":900'))).toThrow(/damaged/);
   });
 
   it('changes nothing when restored over the same work, and never overwrites newer work', () => {
