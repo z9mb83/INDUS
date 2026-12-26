@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, RotateCcw, X } from 'lucide-react';
+import { Download, FileText, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
 import { checkBudget, parseBudget, sayBudget } from '@/lib/cost/budget';
 import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, notIncluded, QUALITIES, shareOf, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
@@ -14,12 +14,22 @@ import { NumberInput } from './ui';
 const n0 = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 /** What the home would cost to build, by part; the full list opens over the page, with every rate open to change. */
-export default function CostPanel({ layout, file }: { layout: Layout; file: string }) {
+export default function CostPanel({ layout, file, name, brief }: { layout: Layout; file: string; name?: string; brief?: string }) {
   const [prices, change] = usePrices();
   const dialog = useRef<HTMLDialogElement>(null);
   const e = useMemo(() => estimate(layout, prices), [layout, prices]);
   const plan = useMemo(() => paymentPlan(layout, e), [layout, e]);
   const [view, setView] = useState<'list' | 'plan'>('list');
+  const [summary, setSummary] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const print = async () => {
+    setSummary('busy');
+    try {
+      await (await import('./costSheet')).downloadCostSheet(layout, prices, { name, brief }, `${file}-cost.pdf`);
+      setSummary('idle');
+    } catch {
+      setSummary('failed');
+    }
+  };
   const show = (v: typeof view) => {
     setView(v);
     dialog.current?.showModal();
@@ -190,12 +200,24 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
             <p className="mt-1 text-xs leading-relaxed text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line p-3">
-            <button onClick={() => change({ ...prices, own: {} })} disabled={!own} className="tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-ink-2 hover:bg-paper-2 disabled:opacity-40">
-              <RotateCcw className="h-3.5 w-3.5" /> Undo my rates
-            </button>
-            <button onClick={() => downloadText(estimateCsv(e, prices, plan), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90">
-              <Download className="h-3.5 w-3.5" /> Spreadsheet
-            </button>
+            {own > 0 && (
+              <button onClick={() => change({ ...prices, own: {} })} className="tap inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-ink-2 hover:bg-paper-2">
+                <RotateCcw className="h-3.5 w-3.5" /> Undo my rates
+              </button>
+            )}
+            <div className="ml-auto flex gap-2">
+              <button onClick={() => downloadText(estimateCsv(e, prices, plan), `${file}-cost.csv`, 'text/csv')} className="tap inline-flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:border-accent">
+                <Download className="h-3.5 w-3.5" /> Spreadsheet
+              </button>
+              <button onClick={print} disabled={summary === 'busy'} className="tap inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-ink/90 disabled:opacity-60">
+                <FileText className="h-3.5 w-3.5" /> Summary PDF
+              </button>
+            </div>
+            {summary === 'failed' && (
+              <p role="alert" className="w-full text-right text-xs text-err">
+                The summary could not be made. Try again, or use the spreadsheet.
+              </p>
+            )}
           </div>
         </div>
       </dialog>

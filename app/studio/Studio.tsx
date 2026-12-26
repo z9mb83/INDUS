@@ -693,7 +693,7 @@ export default function Studio() {
                 setSelected(id);
               }}
             >
-              <CostPanel layout={layout} file={planName} />
+              <CostPanel layout={layout} file={planName} name={name} brief={messages[briefIdx]?.text.replace(/^Edited brief: /, '')} />
             </ReviewPanel>}
           <div className="panel">
             <AgentTrace steps={trace} busy={busy} />

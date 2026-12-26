@@ -3,6 +3,8 @@ import { isRoof, isTerrace } from '../solver/roof';
 
 /** A3 landscape: the usual sheet for a set of house drawings. Sizes in millimetres. */
 export const SHEET = { w: 420, h: 297 };
+/** A4 upright: a page anyone can print. */
+export const A4 = { w: 210, h: 297 };
 
 export interface Sheet {
   title: string;

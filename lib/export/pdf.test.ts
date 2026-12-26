@@ -3,7 +3,7 @@ import { parseHeuristic } from '../agents/heuristic';
 import type { Layout } from '../schema';
 import { requirementsToConstraints } from '../solver/constraints';
 import { solve } from '../solver/layout';
-import { pdfOf, scaleFor, sheetsOf } from './pdf';
+import { A4, pdfOf, scaleFor, sheetsOf } from './pdf';
 
 const plan = (t: string): Layout => solve(requirementsToConstraints(parseHeuristic(t, { plot: { width: 30, depth: 40, roadSide: 'E', floors: 1 }, vastu: 'off' })), 1, 40)[0];
 
@@ -40,5 +40,6 @@ describe('the drawing set', () => {
     expect(text.split(Buffer.from(jpeg).toString('latin1'))).toHaveLength(3);
     expect(text).toContain('/MediaBox [0 0 1190.55 841.89]'); // A3
     expect(text).toContain('/Title <FEFF0918');
+    expect(Buffer.from(pdfOf([{ jpeg, w: 20, h: 10 }], 'x', A4)).toString('latin1')).toContain('/MediaBox [0 0 595.28 841.89]');
   });
 });

@@ -7,15 +7,13 @@ import { save, svgText } from './exporters';
 import { ftIn } from './format';
 import House3D from './landing/House3D';
 import PlanView from './PlanView';
+import { FONT, GREY, INK, page, put, wrap, type Ctx } from './sheetText';
 
 const PX = 9.6; // pixels per millimetre (244 dpi); an A3 page stays under the size a phone's browser can draw
 const M = 10; // margin
 const FOOT = 24; // title strip
 const BOX = { x: M + 4, y: M + 4, w: SHEET.w - 2 * M - 8, h: SHEET.h - 2 * M - FOOT - 8 };
 const SIDE = 112; // the text column beside the outside view
-const FONT = 'Helvetica, Arial, sans-serif';
-const INK = '#1b1f27';
-const GREY = '#5b6270';
 const ROAD = { N: 'north', S: 'south', E: 'east', W: 'west' } as const;
 
 export interface SetInfo {
@@ -96,42 +94,8 @@ export async function drawingSet(l: Layout, info: SetInfo): Promise<Uint8Array<A
   }
 }
 
-function page(canvas: HTMLCanvasElement) {
-  // Not toBlob: a browser puts that off for seconds a page while its tab is out of view.
-  const [type, data] = canvas.toDataURL('image/jpeg', 0.92).split(',');
-  if (!type.includes('jpeg') || !data) throw new Error('A page could not be saved.');
-  const made = { jpeg: Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0)), w: canvas.width, h: canvas.height };
-  canvas.width = 0; // give the memory back before the next page
-  return made;
-}
-
 export async function downloadSet(l: Layout, info: SetInfo, file: string) {
   save(new Blob([await drawingSet(l, info)], { type: 'application/pdf' }), file);
-}
-
-type Ctx = CanvasRenderingContext2D;
-
-function put(c: Ctx, text: string, x: number, y: number, size: number, { bold = false, color = INK, max = Infinity } = {}) {
-  c.font = `${bold ? 700 : 400} ${size}px ${FONT}`;
-  c.fillStyle = color;
-  let t = text;
-  while (t.length > 1 && c.measureText(t === text ? t : `${t}…`).width > max) t = t.slice(0, -1);
-  c.fillText(t === text ? t : `${t.trimEnd()}…`, x, y);
-}
-
-/** Text over several lines; returns the y under it. */
-function wrap(c: Ctx, text: string, x: number, y: number, size: number, max: number, lines: number, opts: { bold?: boolean; color?: string } = {}): number {
-  c.font = `${opts.bold ? 700 : 400} ${size}px ${FONT}`;
-  const words = text.trim().split(/\s+/);
-  let n = 0;
-  while (words.length && n < lines) {
-    let line = words.shift()!;
-    while (words.length && (n === lines - 1 || c.measureText(`${line} ${words[0]}`).width <= max)) line += ` ${words.shift()}`; // the last line takes the rest, cut short
-    put(c, line, x, y + n * size * 1.35, size, { ...opts, max });
-    c.font = `${opts.bold ? 700 : 400} ${size}px ${FONT}`;
-    n++;
-  }
-  return y + n * size * 1.35;
 }
 
 /** Frame and title strip. */
