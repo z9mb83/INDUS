@@ -10,6 +10,7 @@ import { paymentPlan, runsOutAt, type PaymentPlan } from '@/lib/cost/stages';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
 import { usePrices } from './prices';
+import QuotesDialog from './QuotesDialog';
 import { NumberInput } from './ui';
 
 const n0 = (n: number) => Math.round(n).toLocaleString('en-IN');
@@ -105,6 +106,7 @@ export default function CostPanel({ layout, file, name, brief }: { layout: Layou
         <Download className="h-3.5 w-3.5" /> Quote sheet for contractors
       </button>
       <p className="mt-1 text-[11px] leading-snug text-ink-3">The same list with the prices blank, to compare quotes fairly. Your rates and budget are not in it.</p>
+      <QuotesDialog estimate={e} />
       <p className="mt-2 text-[11px] leading-snug text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
 
       <dialog
