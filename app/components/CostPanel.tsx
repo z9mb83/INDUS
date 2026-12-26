@@ -5,6 +5,7 @@ import { Download, FileText, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
 import { checkBudget, parseBudget, sayBudget } from '@/lib/cost/budget';
 import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, notIncluded, QUALITIES, shareOf, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
+import { quoteCsv } from '@/lib/cost/quote';
 import { paymentPlan, runsOutAt, type PaymentPlan } from '@/lib/cost/stages';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
@@ -100,6 +101,10 @@ export default function CostPanel({ layout, file, name, brief }: { layout: Layou
       <button onClick={() => show('list')} className="tap mt-2 w-full rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
         See the list and change rates{own ? ` (${own} yours)` : ''}
       </button>
+      <button onClick={() => downloadText(quoteCsv(layout, prices, name), `${file}-quote-sheet.csv`, 'text/csv')} className="tap mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink hover:border-accent">
+        <Download className="h-3.5 w-3.5" /> Quote sheet for contractors
+      </button>
+      <p className="mt-1 text-[11px] leading-snug text-ink-3">The same list with the prices blank, to compare quotes fairly. Your rates and budget are not in it.</p>
       <p className="mt-2 text-[11px] leading-snug text-ink-3">Not included: {notIncluded(prices.gst)}.</p>
 
       <dialog

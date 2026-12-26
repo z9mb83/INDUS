@@ -287,7 +287,6 @@ export const notIncluded = (gst?: boolean) => `land, ${gst ? '' : 'GST, '}loose 
 
 /** The estimate as a spreadsheet file. */
 export function estimateCsv(e: Estimate, { quality, city, gst }: Prices, plan?: PaymentPlan): string {
-  const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows: (string | number)[][] = [
     ['Part', 'Item', 'Quantity', 'Unit', 'Rate (Rs)', 'Amount (Rs)', 'Rate from'],
     ...e.lines.map((x) => [x.group, x.label, x.unit === '%' ? '' : x.qty, x.unit === '%' ? `% ${shareOf(x.id)}` : x.unit, x.rate, x.amount, x.own ? 'You' : `INDUS, ${quality}, ${CITIES[city][0]}`]),
@@ -307,5 +306,11 @@ export function estimateCsv(e: Estimate, { quality, city, gst }: Prices, plan?: 
     [`A guide only, commonly ${SPREAD * 100}% off either way. Get contractors' quotes before you decide.`],
     [`Not included: ${notIncluded(gst)}.`],
   ];
+  return csvOf(rows);
+}
+
+/** Rows as a CSV that Excel reads as UTF-8. */
+export function csvOf(rows: (string | number)[][]): string {
+  const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   return `\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }
