@@ -757,6 +757,7 @@ function CompareGrid({ layouts, floor, onPick }: { layouts: Layout[]; floor: num
                 <span className={against[i] === 'lowest' ? 'text-ok' : ''}>{against[i] === 'lowest' ? 'Lowest cost' : against[i] === 'same' ? (against.includes('lowest') ? 'Close to the lowest' : 'About the same') : `${fmtInr(against[i])} more`}</span>
               </p>
             )}
+            {!!prices.budget && <p className={`text-[11px] ${costs[i].total > prices.budget ? 'text-err' : 'text-ok'}`}>{costs[i].total > prices.budget ? `${fmtInr(costs[i].total - prices.budget)} over your budget` : 'Inside your budget'}</p>}
             <p className="mt-2 text-xs text-ink-2">{issues.length ? `${issues.length} thing${issues.length > 1 ? 's' : ''} to review: ${issues[0].message}` : 'All rule checks pass.'}</p>
             <span className="mt-2 text-xs font-medium text-accent">Open this variant →</span>
           </button>

@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, RotateCcw, X } from 'lucide-react';
 import type { Layout } from '@/lib/schema';
-import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City } from '@/lib/cost/estimate';
+import { checkBudget, parseBudget, sayBudget } from '@/lib/cost/budget';
+import { CITIES, CITY_IDS, estimate, estimateCsv, GROUPS, MAX_RATE, NOT_INCLUDED, QUALITIES, SMALL, SPREAD, type City, type Prices } from '@/lib/cost/estimate';
 import { fmtInr } from '@/lib/project/regs';
 import { downloadText } from './exporters';
 import { usePrices } from './prices';
@@ -52,6 +53,7 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
         {city}
         {finish}
       </div>
+      <Budget layout={layout} prices={prices} onChange={change} />
       <div className="mt-3 space-y-2">
         {e.groups.map((g) => (
           <div key={g.name}>
@@ -168,5 +170,83 @@ export default function CostPanel({ layout, file }: { layout: Layout; file: stri
         </div>
       </dialog>
     </section>
+  );
+}
+
+/** What there is to spend: whether this home fits, and if not, what would bring it down. */
+function Budget({ layout, prices, onChange }: { layout: Layout; prices: Prices; onChange: (p: Prices) => void }) {
+  const { budget } = prices;
+  const [text, setText] = useState('');
+  useEffect(() => setText(budget ? sayBudget(budget) : ''), [budget]);
+  const v = useMemo(() => (budget ? checkBudget(layout, prices, budget) : null), [layout, prices, budget]);
+  const unclear = text.trim() !== '' && parseBudget(text) === null;
+  const commit = () => {
+    const n = parseBudget(text);
+    if (n === null && text.trim() !== '') return; // left as typed, with the hint
+    setText(n ? sayBudget(n) : '');
+    if (n !== (budget ?? null)) onChange({ ...prices, budget: n ?? undefined });
+  };
+  return (
+    <div className="mt-3 border-t border-line/60 pt-3 text-xs">
+      <label className="flex items-center justify-between gap-2">
+        <span className="shrink-0 text-ink-2">Your budget</span>
+        <span className="field flex w-36 items-center rounded-md border border-line bg-card pl-2.5">
+          <span className="text-ink-3">₹</span>
+          <input
+            value={text}
+            onChange={(ev) => setText(ev.target.value)}
+            onBlur={commit}
+            onKeyDown={(ev) => ev.key === 'Enter' && commit()}
+            placeholder="60 lakh"
+            aria-invalid={unclear}
+            aria-describedby="budget-says"
+            className="w-full min-w-0 bg-transparent px-1.5 py-1.5 text-right outline-none placeholder:text-ink-3"
+          />
+        </span>
+      </label>
+      <div id="budget-says" role="status">
+        {unclear ? (
+          <p className="mt-1.5 text-ink-3">Write it like 60 lakh or 1.2 crore.</p>
+        ) : v?.state === 'fits' ? (
+          <p className="mt-1.5 text-ok">Fits your budget, even if prices come out high.</p>
+        ) : v?.state === 'tight' ? (
+          <p className="mt-1.5 text-warn">Fits, with {fmtInr(v.left)} to spare. If prices come out high it could go over.</p>
+        ) : v ? (
+          <p className="mt-1.5 text-err">About {fmtInr(-v.left)} over your budget.</p>
+        ) : null}
+      </div>
+      {!unclear && v && v.savings.length > 0 && (
+        <>
+          <p className="mt-2 text-ink-2">What would bring it down:</p>
+          <ul className="mt-1 divide-y divide-line/60">
+            {v.savings.map((s) => {
+              const finish = s.id === 'basic' || s.id === 'standard' ? s.id : null;
+              return (
+                <li key={s.id} className="py-1.5">
+                  <div className="flex justify-between gap-2">
+                    <span>
+                      {s.label}
+                      {s.enough && <span className="text-ok"> · enough</span>}
+                    </span>
+                    <span className="shrink-0 font-mono">−{fmtInr(s.saves)}</span>
+                  </div>
+                  {s.note && <p className="text-[11px] leading-snug text-ink-3">{s.note}</p>}
+                  {finish && (
+                    <button onClick={() => onChange({ ...prices, quality: finish })} className="tap text-[11px] text-accent-2 underline underline-offset-2">
+                      Use this finish
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {!v.savings.some((s) => s.enough) && (
+            <p className="mt-1 text-ink-2">
+              {v.lowest <= (budget ?? 0) ? `No one change is enough, but all of them together come to about ${fmtInr(v.lowest)}, inside your budget.` : `Even all of them together come to about ${fmtInr(v.lowest)}. This budget needs a smaller home: fewer rooms, or a smaller built-up area.`}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }

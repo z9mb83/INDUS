@@ -88,6 +88,8 @@ export interface Prices {
   city: City;
   /** The person's own rates; they hold whatever the finish and city. */
   own: Partial<Record<ItemId, number>>;
+  /** What there is to spend on building, in rupees. */
+  budget?: number;
 }
 export const DEFAULT_PRICES: Prices = { quality: 'standard', city: 'average', own: {} };
 export function rateOf(id: ItemId, { quality, city }: Pick<Prices, 'quality' | 'city'>): number {
@@ -107,6 +109,7 @@ export function readPrices(raw: string | null): Prices {
     return {
       quality: QUALITIES.find((q) => q === p?.quality) ?? DEFAULT_PRICES.quality,
       city: CITY_IDS.find((c) => c === p?.city) ?? DEFAULT_PRICES.city,
+      ...(typeof p?.budget === 'number' && p.budget > 0 && p.budget <= 1e10 && { budget: p.budget }),
       own: Object.fromEntries(ITEM_IDS.filter((id) => Object.hasOwn(own, id) && validRate(id, own[id])).map((id) => [id, own[id]])),
     };
   } catch {
