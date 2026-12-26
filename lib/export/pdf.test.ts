@@ -10,11 +10,11 @@ const plan = (t: string): Layout => solve(requirementsToConstraints(parseHeurist
 describe('the drawing set', () => {
   it('has the outside view, every floor and the roof, once each', () => {
     const l = plan('30x40 west-facing 3BHK, G+2');
-    expect(sheetsOf(l).map((s) => s.title)).toEqual(['Outside view', 'Ground floor plan', 'Floor 1 plan', 'Floor 2 plan', 'Roof plan']);
-    expect(sheetsOf(l).at(-1)!.floor).toBe(3);
+    expect(sheetsOf(l).map((s) => s.title)).toEqual(['Outside view', 'Ground floor plan', 'Floor 1 plan', 'Floor 2 plan', 'Roof plan', 'Door and window list']);
+    expect(sheetsOf(l).at(-2)!.floor).toBe(3);
     const open = { ...l, floors: l.floors.map((f, k) => (k < 2 ? f : { ...f, rooms: [f.rooms[0], { ...f.rooms[0], id: 'terrace-2-0' }] })) };
-    expect(sheetsOf(open).map((s) => s.title)).toEqual(['Outside view', 'Ground floor plan', 'Floor 1 plan', 'Roof plan']);
-    expect(sheetsOf(plan('30x40 east-facing 2BHK'))).toHaveLength(3);
+    expect(sheetsOf(open).map((s) => s.title)).toEqual(['Outside view', 'Ground floor plan', 'Floor 1 plan', 'Roof plan', 'Door and window list']);
+    expect(sheetsOf(plan('30x40 east-facing 2BHK'))).toHaveLength(4);
   });
 
   it('picks the largest usual scale that fits', () => {

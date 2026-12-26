@@ -6,6 +6,7 @@ import { forwardRef } from 'react';
 import type { FloorPlan, Layout, PlacedRoom, Rect, RoomType } from '@/lib/schema';
 import { interior } from '@/lib/solver/furniture';
 import { plotSize } from '@/lib/solver/geometry';
+import { markSpot, openingsOf } from '@/lib/solver/openings';
 import { isRoof, PARAPET, roofOf, type Roof } from '@/lib/solver/roof';
 import { ftIn } from './format';
 import { DoorSymbol, FurnitureSymbol, INK, StairSymbol, WindowSymbol } from './symbols';
@@ -147,10 +148,12 @@ interface Props {
   embed?: { x: number; y: number; w: number; h: number };
   /** What the road band is called; a flat is entered from the corridor. */
   roadLabel?: string;
+  /** Write each door's and window's mark from the list (D1, W2...) beside it. */
+  marks?: boolean;
 }
 
 /** Scaled architectural plan; 1 SVG unit = 1 foot, north up. A home's `floor` one past the last is its roof. */
-const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed, embed, roadLabel = 'ROAD' }, ref) {
+const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, floor, highlight, onHover, showFurniture = true, selected, onSelect, compact = false, placed, embed, roadLabel = 'ROAD', marks = false }, ref) {
   const ACCENT = useAccent();
   const { plot, building } = layout;
   const own = roadLabel === 'ROAD'; // a house with its own roof, not a flat
@@ -167,6 +170,7 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
       }
     : (layout.floors[floor] ?? layout.floors[0]);
   const ground = f.level === 0;
+  const named = marks && own && !placed ? openingsOf(layout).marks[Math.min(floor, layout.floors.length)] : null;
   const pad = 8;
   const { W, D } = plotSize(plot);
   // A flat's balconies hang outside its own box, a home's over the plot: past the plot's edge the sheet, the measurements and the north arrow move out by their depth.
@@ -183,6 +187,13 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
         : plot.roadSide === 'W'
           ? { x: -pad + 0.5, y: -pad, w: pad - 3, h: D + pad * 2 }
           : { x: W + 2.5, y: -pad, w: pad - 3, h: D + pad * 2 };
+  const tags = named
+    ? [...f.doors.map((d, i) => ({ d, mark: named.doors[i], r: 0.55 })), ...f.windows.map((d, i) => ({ d, mark: named.windows[i], r: 0 }))].map(({ d, mark, r }) => {
+        const [x, y] = markSpot(d);
+        const w = 0.55 + mark.length * 0.42;
+        return { mark, r, x: x - w / 2, y: y - 0.5, w, h: 1 };
+      })
+    : [];
   const vertical = plot.roadSide === 'E' || plot.roadSide === 'W';
   const scaleLen = W >= 40 ? 10 : 5;
   const interiors = new Map(f.rooms.map((r) => [r.id, interior(r, building)]));
@@ -349,7 +360,15 @@ const PlanView = forwardRef<SVGSVGElement, Props>(function PlanView({ layout, fl
 
       {/* labels and hover */}
       {shownRooms.map((r) => (
-        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={roof?.stair ? [roof.stair.tank] : showFurniture ? f.furniture.filter((x) => x.roomId === r.id && x.kind !== 'decor') : []} />
+        <RoomLabel key={r.id} r={r} inner={interiors.get(r.id)!} items={[...tags, ...(roof?.stair ? [roof.stair.tank] : showFurniture ? f.furniture.filter((x) => x.roomId === r.id && x.kind !== 'decor') : [])]} />
+      ))}
+      {tags.map((t, i) => (
+        <g key={`m${i}`} pointerEvents="none">
+          <rect x={t.x} y={t.y} width={t.w} height={t.h} rx={t.r} fill="#ffffff" stroke={INK} strokeWidth={0.06} />
+          <text x={t.x + t.w / 2} y={t.y + 0.74} textAnchor="middle" fontSize={0.66} fontWeight={700} fill={INK} style={{ fontFamily: 'var(--font-sans)' }}>
+            {t.mark}
+          </text>
+        </g>
       ))}
       {highlight &&
         f.rooms

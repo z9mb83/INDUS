@@ -19,8 +19,9 @@ import { plotSize } from '@/lib/solver/geometry';
 import { DraftBoard, LiveCursors } from '../components/LiveAgents';
 import SetupWizard, { DEFAULT_SETUP, briefFrom, setupFromPrompt, setupFromRequirements, type Setup } from '../components/SetupWizard';
 import type { AgentEvent, Layout } from '@/lib/schema';
+import { openingsCsv, openingsOf } from '@/lib/solver/openings';
 import { isTerrace } from '@/lib/solver/roof';
-import { downloadDxf, downloadJson, downloadPng, downloadSvg } from '../components/exporters';
+import { downloadDxf, downloadJson, downloadPng, downloadSvg, downloadText } from '../components/exporters';
 import { useMode } from '../components/mode/ModeToggle';
 import { Composer, ExportMenu } from '../components/StudioParts';
 import RecentList, { SetupNotice } from '../components/RecentList';
@@ -55,6 +56,7 @@ export default function Studio() {
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
   const [showFurniture, setShowFurniture] = useState(true);
+  const [showMarks, setShowMarks] = useState(false); // door and window marks on the plan
   // The measured drawing or the 3D house; `turn` walks the 3D camera round it a quarter at a time.
   const [dim, setDim] = useState<'plan' | '3d'>('plan');
   const [turn, setTurn] = useState(0);
@@ -536,6 +538,12 @@ export default function Studio() {
                     <input type="checkbox" checked={showFurniture} onChange={(e) => setShowFurniture(e.target.checked)} className="accent-[var(--c-accent)]" />
                     Furniture
                   </label>
+                  {!solid && !compare && (
+                    <label className="tap flex cursor-pointer items-center gap-1.5 text-xs text-ink-2" title="Number the doors and windows, as in the list under Export">
+                      <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} className="accent-[var(--c-accent)]" />
+                      Door numbers
+                    </label>
+                  )}
                   <button
                     onClick={() => setCatalogOpen((o) => !o)}
                     disabled={building}
@@ -554,6 +562,11 @@ export default function Studio() {
                         label: 'PDF, all drawings',
                         hint: 'A3, to scale',
                         fn: async () => (await import('../components/drawingSet')).downloadSet(layout, { name, brief: messages[briefIdx]?.text.replace(/^Edited brief: /, ''), furniture: showFurniture }, `${planName}-drawings.pdf`),
+                      },
+                      {
+                        label: 'Door and window list',
+                        hint: 'Spreadsheet (CSV)',
+                        fn: () => downloadText(openingsCsv(openingsOf(layout)), `${planName}-doors-windows.csv`, 'text/csv'),
                       },
                       { group: `CAD drawing (DXF)${onTop ? ', roof plan' : ''}`, label: 'Feet & inches', hint: 'AutoCAD architectural units', fn: () => downloadDxf(layout, planFloor, 'in', `${fileBase}.dxf`) },
                       { label: 'Millimetres', hint: 'Metric CAD', fn: () => downloadDxf(layout, planFloor, 'mm', `${fileBase}-mm.dxf`) },
@@ -620,6 +633,7 @@ export default function Studio() {
                         ref={svgRef}
                         layout={layout}
                         floor={planFloor}
+                        marks={showMarks}
                         highlight={hover}
                         onHover={setHover}
                         showFurniture={showFurniture}

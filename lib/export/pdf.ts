@@ -8,14 +8,17 @@ export interface Sheet {
   title: string;
   /** Which floor of the plan (one past the last is the roof); none for the outside view. */
   floor?: number;
+  /** The table of doors and windows. */
+  list?: true;
 }
 
-/** The drawings in a home's set, in order: the finished house, every floor, the roof. */
+/** The drawings in a home's set, in order: the finished house, every floor, the roof, the door and window list. */
 export function sheetsOf(l: Layout): Sheet[] {
   const n = l.floors.some((_, i) => isTerrace(l, i)) ? l.floors.length : l.floors.length + 1;
   return [
     { title: 'Outside view' },
     ...Array.from({ length: n }, (_, floor) => ({ floor, title: isRoof(l, floor) ? 'Roof plan' : floor === 0 ? 'Ground floor plan' : `Floor ${floor} plan` })),
+    { title: 'Door and window list', list: true },
   ];
 }
 

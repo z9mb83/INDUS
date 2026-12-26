@@ -3,6 +3,7 @@ import { CATALOG_BY_ID } from '../catalog/items';
 import { WALL } from '../schema';
 import { interior } from '../solver/furniture';
 import { plotSize } from '../solver/geometry';
+import { markSpot, openingsOf } from '../solver/openings';
 import { isRoof, PARAPET, roofOf } from '../solver/roof';
 
 /**
@@ -30,6 +31,7 @@ const LAYERS: [name: string, color: number, ltype: string][] = [
   ['A-ROOF', 6, 'CONTINUOUS'],
   ['A-ANNO-TEXT', 7, 'CONTINUOUS'],
   ['A-ANNO-DIMS', 1, 'CONTINUOUS'],
+  ['A-ANNO-MARK', 2, 'CONTINUOUS'],
 ];
 
 const FURN_LABEL: Partial<Record<Furniture['kind'], string>> = { fridge: 'REF', washing_machine: 'WM', tv_unit: 'TV', wardrobe: 'WARDROBE' };
@@ -416,6 +418,18 @@ export function layoutToDxf(layout: Layout, floorIndex: number, units: DxfUnits 
     const name = r.label.replace(/^Bath \((.*)\)$/, 'Bath').toUpperCase();
     w.text('A-ANNO-TEXT', cx, cy - hName * 0.7, hName, name);
     if (short > 4) w.text('A-ANNO-TEXT', cx, cy + hName * 0.75, hName * 0.75, units === 'in' ? `${ftIn(i.w)} x ${ftIn(i.h)}` : `${mm(i.w)} x ${mm(i.h)}`);
+  }
+
+  // Marks from the door and window list.
+  if (own) {
+    const m = openingsOf(layout).marks[Math.min(floorIndex, layout.floors.length)];
+    const all = [...f.doors.map((d, i) => [d, m.doors[i]] as const), ...f.windows.map((d, i) => [d, m.windows[i]] as const)];
+    for (const [d, mark] of all) {
+      const [x, y] = markSpot(d);
+      const half = 0.25 + mark.length * 0.24;
+      w.rect('A-ANNO-MARK', { x: x - half, y: y - 0.45, w: half * 2, h: 0.9 });
+      w.text('A-ANNO-MARK', x, y, 0.45, mark);
+    }
   }
 
   // Dimension strings: building and plot, on the sides away from the road.

@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import type { Layout } from '@/lib/schema';
 import { pdfOf, scaleFor, SHEET, sheetsOf } from '@/lib/export/pdf';
+import { openingsOf } from '@/lib/solver/openings';
 import { roofLevel } from '@/lib/solver/roof';
 import { save, svgText } from './exporters';
 import { ftIn } from './format';
@@ -48,7 +49,7 @@ export async function drawingSet(l: Layout, info: SetInfo): Promise<Uint8Array<A
       const Ready = () => <i ref={(el) => void (el && setTimeout(done, 60))} />;
       root.render(
         <>
-          {sheets.map((s) => (s.floor === undefined ? <House3D key="out" layout={l} outside stacked start="done" /> : <PlanView key={s.floor} layout={l} floor={s.floor} showFurniture={info.furniture} />))}
+          {sheets.map((s) => (s.list ? null : s.floor === undefined ? <House3D key="out" layout={l} outside stacked start="done" /> : <PlanView key={s.floor} layout={l} floor={s.floor} showFurniture={info.furniture} marks />))}
           <Ready />
         </>,
       );
@@ -68,6 +69,12 @@ export async function drawingSet(l: Layout, info: SetInfo): Promise<Uint8Array<A
       c.fillStyle = '#ffffff';
       c.fillRect(0, 0, SHEET.w, SHEET.h);
 
+      if (sheet.list) {
+        table(c, l);
+        strip(c, name, sheet.title, l.name, 'No scale', `${i + 1} of ${sheets.length}`);
+        pages.push(page(canvas));
+        continue;
+      }
       const outside = sheet.floor === undefined;
       const vb = svgs[i].viewBox.baseVal;
       const box = outside ? { ...BOX, w: BOX.w - SIDE } : BOX;
@@ -80,17 +87,22 @@ export async function drawingSet(l: Layout, info: SetInfo): Promise<Uint8Array<A
       if (outside) cover(c, l, name, info.brief, sheets.map((s) => s.title), plot);
       strip(c, name, sheet.title, l.name, outside ? 'Not to scale' : `1:${scale} at A3`, `${i + 1} of ${sheets.length}`);
 
-      // Not toBlob: a browser puts that off for seconds a page while its tab is out of view.
-      const [type, data] = canvas.toDataURL('image/jpeg', 0.92).split(',');
-      if (!type.includes('jpeg') || !data) throw new Error('A page could not be saved.');
-      pages.push({ jpeg: Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0)), w: canvas.width, h: canvas.height });
-      canvas.width = 0; // give the memory back before the next page
+      pages.push(page(canvas));
     }
     return pdfOf(pages, `${name} - drawings`);
   } finally {
     root.unmount();
     host.remove();
   }
+}
+
+function page(canvas: HTMLCanvasElement) {
+  // Not toBlob: a browser puts that off for seconds a page while its tab is out of view.
+  const [type, data] = canvas.toDataURL('image/jpeg', 0.92).split(',');
+  if (!type.includes('jpeg') || !data) throw new Error('A page could not be saved.');
+  const made = { jpeg: Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0)), w: canvas.width, h: canvas.height };
+  canvas.width = 0; // give the memory back before the next page
+  return made;
 }
 
 export async function downloadSet(l: Layout, info: SetInfo, file: string) {
@@ -152,6 +164,73 @@ function strip(c: Ctx, name: string, title: string, variant: string, scale: stri
     put(c, value, cols[i] + 3, top + 13, i < 2 ? 5.5 : 4.4, { bold: true, max });
     if (note) put(c, note, cols[i] + 3, top + 19.5, 2.9, { color: GREY, max });
   });
+}
+
+/** The door and window list: what each mark on the plans stands for, and how many there are. */
+function table(c: Ctx, l: Layout) {
+  const { levels, types } = openingsOf(l);
+  const x0 = BOX.x + 6;
+  const x1 = BOX.x + BOX.w - 6;
+  put(c, 'Door and window list', x0, BOX.y + 13, 7, { bold: true });
+  put(c, 'The marks are written beside each door and window on the plans.', x0, BOX.y + 20, 3.4, { color: GREY });
+
+  const cols: { head: string; at: number; right?: boolean }[] = [];
+  let x = x0;
+  const col = (head: string, w: number, right = false) => {
+    cols.push({ head, at: right ? x + w - 6 : x, right });
+    x += w;
+  };
+  col('MARK', 18);
+  col('TYPE', 58);
+  col('WIDTH × HEIGHT', 38);
+  col('IN MM', 34);
+  col('SILL', 20);
+  const each = Math.min(20, 90 / (levels.length + 1));
+  for (const v of levels) col(v.toUpperCase(), each, true);
+  col('TOTAL', each, true);
+  col('ROOMS', x1 - x);
+  const cell = (i: number, y: number, text: string, size: number, opts: { bold?: boolean; color?: string } = {}) => {
+    const { at, right } = cols[i];
+    const max = right ? each - 1 : (cols[i + 1]?.at ?? x1) - at - 3;
+    c.textAlign = right ? 'right' : 'left';
+    put(c, text, at, y, size, { ...opts, max });
+    c.textAlign = 'left';
+  };
+  const line = (y: number, color: string, width: number) => {
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.beginPath();
+    c.moveTo(x0, y);
+    c.lineTo(x1, y);
+    c.stroke();
+  };
+
+  const top = BOX.y + 34;
+  const h = Math.min(10, (BOX.h - 34 - 34) / (types.length + 1));
+  const size = Math.min(3.9, h * 0.42);
+  cols.forEach((k, i) => cell(i, top - 3, k.head, 2.5, { bold: true, color: GREY }));
+  line(top, INK, 0.4);
+  const mm = (ft: number) => Math.round(ft * 304.8);
+  types.forEach((t, r) => {
+    const y = top + r * h + h * 0.62;
+    const row = [t.mark, t.type, `${ftIn(t.width)} × ${ftIn(t.height)}`, `${mm(t.width)} × ${mm(t.height)}`, t.sill === undefined ? '–' : ftIn(t.sill), ...t.counts.map((n) => (n ? String(n) : '–')), String(t.total)];
+    row.forEach((text, i) => cell(i, y, text, size, { bold: i === 0 || i === row.length - 1, color: text === '–' ? '#a3a8b3' : INK }));
+    // Many rooms take a second, smaller line.
+    const at = cols[cols.length - 1].at;
+    c.font = `400 ${size}px ${FONT}`;
+    const rooms = t.rooms.join(', ');
+    if (c.measureText(rooms).width <= x1 - at) put(c, rooms, at, y, size);
+    else wrap(c, rooms, at, y - h * 0.18, size * 0.78, x1 - at, 2);
+    line(top + (r + 1) * h, '#d5d8de', 0.2);
+  });
+  const end = top + types.length * h;
+  line(end, INK, 0.4);
+  const sum = (i: number) => types.reduce((n, t) => n + t.counts[i], 0);
+  cell(1, end + h * 0.62, 'All openings', size, { bold: true });
+  levels.forEach((_, i) => cell(5 + i, end + h * 0.62, String(sum(i)), size, { bold: true }));
+  cell(5 + levels.length, end + h * 0.62, String(types.reduce((n, t) => n + t.total, 0)), size, { bold: true });
+  put(c, 'Sizes are of the openings in the wall; frames and shutters are made to fit inside them.', x0, end + h + 9, 3.2, { color: GREY });
+  put(c, 'The plan fixes the widths. Heights and sills are usual ones: confirm them, and measure on site, before ordering.', x0, end + h + 14.5, 3.2, { color: GREY });
 }
 
 /** The first sheet's text column: what the home is, and the list of drawings. */

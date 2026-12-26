@@ -1,6 +1,7 @@
 import { WALL, type Furniture, type Layout, type RoomType } from '@/lib/schema';
 import { CATALOG_BY_ID, type Shape } from '@/lib/catalog/items';
 import { interior } from '@/lib/solver/furniture';
+import { LINTEL, SILL } from '@/lib/solver/openings';
 import { PARAPET, roofOf, STAIR_ROOM } from '@/lib/solver/roof';
 import type { Block, Rect } from './engine';
 
@@ -278,7 +279,7 @@ export function storeyShell(l: Layout, floorIdx: number, { t0 = 0, grow = 0 } = 
     const here = (d: { x: number; y: number; orientation: 'h' | 'v' }) => d.orientation === o && Math.abs((o === 'h' ? d.y : d.x) - at) < 0.7;
     const openings = [
       ...floor.doors.filter(here).map((d) => ({ d, sill: 0, fill: d.kind === 'sliding' ? GLASS : DARK_WOOD })),
-      ...floor.windows.filter(here).map((d) => ({ d, sill: 2.6, fill: GLASS })),
+      ...floor.windows.filter(here).map((d) => ({ d, sill: SILL[d.kind], fill: GLASS })),
     ]
       .map(({ d, ...x }) => ({ ...x, c: o === 'h' ? d.x : d.y, w: d.width }))
       .sort((a, b) => a.c - b.c);
@@ -290,8 +291,8 @@ export function storeyShell(l: Layout, floorIdx: number, { t0 = 0, grow = 0 } = 
       if (b <= a) continue;
       add(s, a, lift, top, wall);
       if (sill) add(a, b, lift, lift + sill, wall);
-      add(a, b, lift + sill, lift + 7, fill);
-      add(a, b, lift + 7, top, wall);
+      add(a, b, lift + sill, lift + LINTEL, fill);
+      add(a, b, lift + LINTEL, top, wall);
       s = b;
     }
     add(s, to, lift, top, wall);
@@ -328,7 +329,7 @@ export function roofScene(l: Layout, t0 = 0): { rim: Block[]; cabin: Block[]; do
   return {
     rim,
     cabin: [{ key: 'cabin', r: c, z0: z, z1: z + STAIR_ROOM, colors: WHOLE, start: start + 0.2, grow: 0.5 }],
-    door: leaf && { key: 'cabindoor', r: leaf, z0: z, z1: z + 6.8, colors: DARK_WOOD, start: start + 0.7 },
+    door: leaf && { key: 'cabindoor', r: leaf, z0: z, z1: z + LINTEL, colors: DARK_WOOD, start: start + 0.7 },
     top: [
       { key: 'cabinroof', r: { x: c.x - 0.5, y: c.y - 0.5, w: c.w + 1, h: c.h + 1 }, z0: z + STAIR_ROOM, z1: z + STAIR_ROOM + 0.5, colors: ['#bfae97', '#ad9b82', '#f3eadc'], start: start + 0.7 },
       { key: 'tank', r: stair.tank, z0: z + STAIR_ROOM + 0.5, z1: z + STAIR_ROOM + 4, colors: ['#5d6b73', '#4f5b63', '#75848c'], start: start + 0.8, grow: 0.3 },
