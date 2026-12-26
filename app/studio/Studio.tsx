@@ -11,6 +11,7 @@ import PlotSummary, { type FormState } from '../components/PlotForm';
 import { Prose, StudioHeader, useChatScroll, useDismiss } from '../components/ui';
 import AgentTrace, { type TraceStep } from '../components/AgentTrace';
 import ProgressTimeline, { recordDuration } from '../components/ProgressTimeline';
+import CostPanel from '../components/CostPanel';
 import ReviewPanel from '../components/ReviewPanel';
 import AgentBuild, { CatalogPanel } from '../components/AgentBuild';
 import LiveSearch from '../components/LiveSearch';
@@ -688,7 +689,9 @@ export default function Studio() {
                 setCompare(false);
                 setSelected(id);
               }}
-            />}
+            >
+              <CostPanel layout={layout} file={planName} />
+            </ReviewPanel>}
           <div className="panel">
             <AgentTrace steps={trace} busy={busy} />
           </div>

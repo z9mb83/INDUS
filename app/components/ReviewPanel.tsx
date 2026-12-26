@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { Citation, Layout } from '@/lib/schema';
 
@@ -16,7 +16,7 @@ function tone(v: number) {
   return v >= 80 ? 'bg-ok' : v >= 60 ? 'bg-warn' : 'bg-err';
 }
 
-export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRoom }: { layout: Layout; citations: Citation[]; onHoverRoom: (id: string | null) => void; onSelectRoom?: (id: string) => void }) {
+export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRoom, children }: { layout: Layout; citations: Citation[]; onHoverRoom: (id: string | null) => void; onSelectRoom?: (id: string) => void; /** Shown under the checks. */ children?: ReactNode }) {
   const [openCite, setOpenCite] = useState<string | null>(null);
   const issues = layout.issues.filter((i) => i.severity !== 'info');
   const notes = layout.issues.filter((i) => i.severity === 'info');
@@ -72,6 +72,8 @@ export default function ReviewPanel({ layout, citations, onHoverRoom, onSelectRo
           </p>
         ))}
       </section>
+
+      {children}
 
       <section className="panel">
         <h2 className="kicker mb-2">Rooms <span className="font-normal normal-case tracking-normal text-ink-3">· {Math.round(total)} sq ft</span></h2>
